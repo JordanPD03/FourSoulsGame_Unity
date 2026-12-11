@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using DG.Tweening;
@@ -62,7 +62,7 @@ public class DrawCardController : MonoBehaviour
 
         if (drawnCard == null)
         {
-            Debug.Log("DrawCardController: no hay más cartas en el deck.");
+            // Debug.Log("DrawCardController: no hay más cartas en el deck.");
             return;
         }
 

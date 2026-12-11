@@ -120,17 +120,14 @@ public class Targetable : MonoBehaviour, IPointerClickHandler, IPointerEnterHand
             // Outline de énfasis
             if (useOutlineDuringTargeting)
             {
-                if (outline == null) outline = gameObject.AddComponent<Outline>();
-                outline.effectColor = outlineColor;
-                outline.effectDistance = outlineDistance;
-                outline.enabled = true;
+                outline = UIPulseBorder.Apply(gameObject, 4f); // borde pulsante (estándar de todos los efectos de selección)
             }
         }
         else
         {
             // volver a la escala base
             transform.DOScale(baseScale, 0.2f).SetEase(Ease.OutQuad);
-            if (outline != null) outline.enabled = false;
+            UIPulseBorder.Remove(outline);
         }
     }
 

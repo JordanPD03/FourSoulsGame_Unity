@@ -37,7 +37,7 @@ public class AddMonsterSlotEffect : CardEffect
 
         if (slotsAdded > 0)
         {
-            Debug.Log($"[AddMonsterSlotEffect] {player.playerName} añadió {slotsAdded} slot(s) de monstruo. Total: {MonsterSlotManager.Instance.GetSlotCount()}");
+            // Pruned verbose log
         }
     }
 }

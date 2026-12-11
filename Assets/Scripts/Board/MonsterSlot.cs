@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using TMPro;
 using DG.Tweening;
 using System.Collections.Generic;
@@ -324,7 +324,7 @@ public class MonsterSlot : MonoBehaviour
             
             if (updatedCount > 0)
             {
-                Debug.Log($"[MonsterSlot] Overlay '{monsterData.cardName}' añadido a pila (nivel {overlayStack.Count}): Actualizados {updatedCount} textos internos");
+                // Debug.Log($"[MonsterSlot] Overlay '{monsterData.cardName}' añadido a pila (nivel {overlayStack.Count}): Actualizados {updatedCount} textos internos");
             }
 
             PlaySpawnAnimationFor(cardObject);
@@ -868,6 +868,25 @@ public class MonsterSlot : MonoBehaviour
         return CurrentMonster;
     }
 
+    private static Sprite s_monsterHeartNormal, s_monsterHeartBlue;
+
+    /// <summary>Yum Heart: cambia el icono de corazón de la carta (HealthIcon) a su versión azul / normal.</summary>
+    public void SetDamageShieldVisual(bool on)
+    {
+        var obj = GetTopCardObject();
+        if (obj == null) return;
+        if (s_monsterHeartNormal == null) s_monsterHeartNormal = Resources.Load<Sprite>("Elementos/monster_icon_heart");
+        if (s_monsterHeartBlue == null) s_monsterHeartBlue = Resources.Load<Sprite>("Elementos/monster_icon_heart_blue");
+        foreach (var sr in obj.GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (sr.gameObject.name == "HealthIcon")
+            {
+                var s = on ? s_monsterHeartBlue : s_monsterHeartNormal;
+                if (s != null) sr.sprite = s;
+            }
+        }
+    }
+
     /// <summary>
     /// Obtiene el GameObject visual del monstruo
     /// </summary>
@@ -1055,7 +1074,7 @@ public class MonsterSlot : MonoBehaviour
                 col.size = sizeLocal;
                 col.offset = centerLocal;
                 
-                Debug.Log($"[MonsterSlot] Collider recalibrado tras spawn: size={col.size}, offset={col.offset}");
+                // Debug.Log($"[MonsterSlot] Collider recalibrado tras spawn: size={col.size}, offset={col.offset}");
             }
         });
 

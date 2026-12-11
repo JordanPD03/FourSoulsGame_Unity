@@ -12,10 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
   m_Name: TheBone
   m_EditorClassIdentifier: 
-  cardId: 1003
+  cardId: 1006
   cardName: TheBone
   cardType: 1
-  description: 
+  description:
   frontSprite: {fileID: 21300000, guid: 44bfb3094fe589e42bc4facabf70ab35, type: 3}
   backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
   health: 0
@@ -40,5 +40,47 @@ MonoBehaviour:
   lootConvertsToTreasure: 0
   lootTreasureResult: {fileID: 0}
   treasureDestroyable: 0
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 0
+  counters: 0
+  abilities:
+  - label: Pon 1 contador
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.592
+    cardRegionBottom: 0.667
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 95763f26040642f79f92a9d0851a684d, type: 2}
+  - label: '+1 a una tirada'
+    activationType: 2
+    costType: 4
+    costAmount: 1
+    cardRegionTop: 0.669
+    cardRegionBottom: 0.744
+    usableInResponse: 1
+    effects:
+    - {fileID: 11400000, guid: b01f805dc05f47b8b68b133f4a774539, type: 2}
+  - label: 1 de daño
+    activationType: 2
+    costType: 4
+    costAmount: 2
+    cardRegionTop: 0.746
+    cardRegionBottom: 0.821
+    effects:
+    - {fileID: 11400000, guid: 99615995214e423181fa069ab584caf7, type: 2}
+  - label: Conviértete en un alma
+    activationType: 2
+    costType: 4
+    costAmount: 5
+    cardRegionTop: 0.823
+    cardRegionBottom: 0.898
+    effects:
+    - {fileID: 11400000, guid: 360cad8ccec949b191f4a4cdb40e453a, type: 2}
   monsterRank: 0
   bossSouls: 0

@@ -36,6 +36,12 @@ public abstract class CardEffect : ScriptableObject
     /// <summary>
     /// Verifica si el efecto puede ser ejecutado.
     /// </summary>
+    /// <summary>
+    /// ¿Tiene sentido jugar la carta ahora? (p.ej. una carta de cancelar sin nada que cancelar no se
+    /// puede jugar). Se consulta al jugarla y al decidir si abre una ventana de respuesta.
+    /// </summary>
+    public virtual bool CanPlayNow(GameManager gameManager) { return true; }
+
     public virtual bool CanExecute(PlayerData player, CardData card, GameManager gameManager)
     {
         return true;

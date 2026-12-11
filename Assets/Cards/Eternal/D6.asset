@@ -40,5 +40,21 @@ MonoBehaviour:
   lootConvertsToTreasure: 0
   lootTreasureResult: {fileID: 0}
   treasureDestroyable: 0
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 1
+  counters: 0
+  abilities:
+  - label: Volver a tirar
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.9
+    usableInResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 591617e9ffc243718b3928793c44b374, type: 2}
   monsterRank: 0
   bossSouls: 0

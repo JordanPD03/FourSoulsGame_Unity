@@ -15,7 +15,7 @@ MonoBehaviour:
   cardId: 504
   cardName: DonationMachine
   cardType: 1
-  description: 
+  description: Paga - dale otro objeto no eterno que controles a otro jugador - ganas 8 monedas.
   frontSprite: {fileID: 21300000, guid: 9db7cbe01ebe91e41ad37889273c15c7, type: 3}
   backSprite: {fileID: 0}
   health: 0
@@ -33,7 +33,7 @@ MonoBehaviour:
   combatTriggerMonsterHeal: 0
   isUnique: 1
   canPlayOnOtherTurn: 1
-  isSingleUse: 1
+  isSingleUse: 0
   isPassive: 0
   isEternal: 0
   autoAssignBackSprite: 1
@@ -42,3 +42,23 @@ MonoBehaviour:
   treasureDestroyable: 1
   monsterRank: 0
   bossSouls: 0
+  itemActivationType: 2
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 0
+  counters: 0
+  abilities:
+  - label: Donar un objeto (ganas 8c)
+    activationType: 2
+    costType: 6
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.92
+    cardRegionLeft: 0.02
+    cardRegionRight: 0.95
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    showAsButton: 0
+    effects:
+    - {fileID: 11400000, guid: b2e0c0de000000000000000000000020, type: 2}

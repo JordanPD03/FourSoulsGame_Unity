@@ -40,5 +40,22 @@ MonoBehaviour:
   lootConvertsToTreasure: 0
   lootTreasureResult: {fileID: 0}
   treasureDestroyable: 0
+  itemActivationType: 1
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 0
+  counters: 0
+  abilities:
+  - label: Mirar mazo
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.9
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: f1103045717a4aad80fd6d878c5067ca, type: 2}
   monsterRank: 0
   bossSouls: 0

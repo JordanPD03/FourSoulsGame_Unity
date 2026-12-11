@@ -21,7 +21,7 @@ public class DrawCardEffect : CardEffect
             return;
         }
 
-        Debug.Log($"[DrawCardEffect] {player.playerName} roba {cardCount} carta(s)");
+    // Pruned verbose log
 
         for (int i = 0; i < cardCount; i++)
         {
@@ -30,7 +30,7 @@ public class DrawCardEffect : CardEffect
             CardData drawnCard = gameManager.DrawCard(DeckType.Loot, player);
             if (drawnCard != null)
             {
-                Debug.Log($"[DrawCardEffect] Carta robada: {drawnCard.cardName}");
+                // Pruned verbose log
             }
         }
     }

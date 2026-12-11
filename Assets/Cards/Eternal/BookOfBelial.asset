@@ -40,5 +40,38 @@ MonoBehaviour:
   lootConvertsToTreasure: 0
   lootTreasureResult: {fileID: 0}
   treasureDestroyable: 0
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 1
+  counters: 0
+  abilities:
+  - label: '+1'
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.92
+    cardRegionLeft: 0.02
+    cardRegionRight: 0.5
+    usableInResponse: 1
+    showAsButton: 1
+    buttonColor: {r: 0.2, g: 0.7, b: 0.25, a: 1}
+    effects:
+    - {fileID: 11400000, guid: ba88f4301dfe48d4bd1b80074ed8a66d, type: 2}
+  - label: '-1'
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.92
+    cardRegionLeft: 0.5
+    cardRegionRight: 0.95
+    usableInResponse: 1
+    showAsButton: 1
+    buttonColor: {r: 0.95, g: 0.55, b: 0.1, a: 1}
+    effects:
+    - {fileID: 11400000, guid: 71775b6860ce4cd5bb1440a4f35e6233, type: 2}
   monsterRank: 0
   bossSouls: 0

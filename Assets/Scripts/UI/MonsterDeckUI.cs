@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using DG.Tweening;
 
 /// <summary>
@@ -62,7 +62,9 @@ public class MonsterDeckUI : MonoBehaviour
 
     private void OnMouseDown()
     {
-        // Ignorar si estamos en targeting
+        if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
+        // Ignorar si estamos en targeting (o si este mismo clic acaba de elegir el mazo como objetivo)
+        if (TargetingManager.CompletedThisFrame) return;
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
         {
             return;
@@ -71,6 +73,16 @@ public class MonsterDeckUI : MonoBehaviour
         // Intentar iniciar ataque al tope del mazo
         var gm = GameManager.Instance;
         if (gm == null) return;
+
+        if (!NetworkPrototypeHelper.IsMyTurn())
+        {
+            // Antes este chequeo no existía acá: en el prototipo de red, cualquier jugador
+            // (no solo el del turno) podía hacer click y disparar BeginAttackDeckTop() de forma
+            // puramente local, sin pasar por el servidor — el mazo de monstruos de cada
+            // pantalla terminaba desincronizándose porque cada cliente robaba y colocaba una
+            // carta distinta de su propia copia del mazo, sin que el servidor se enterara.
+            return;
+        }
 
         var player = gm.GetCurrentPlayer();
         if (player == null)
@@ -85,12 +97,20 @@ public class MonsterDeckUI : MonoBehaviour
             return;
         }
 
-        Debug.Log("[MonsterDeckUI] Click en mazo de Monstruos: iniciando ataque al tope.");
-        gm.BeginAttackDeckTop(player);
+        // Debug.Log("[MonsterDeckUI] Click en mazo de Monstruos: iniciando ataque al tope.");
+        if (NetworkPrototypeHelper.IsRemoteClient)
+        {
+            NetworkGameBridge.Instance?.RequestAttackDeckTopServerRpc();
+        }
+        else
+        {
+            gm.BeginAttackDeckTop(player);
+        }
     }
 
     private void OnMouseEnter()
     {
+        if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
         if (!enableHover) return;
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting) return;
         if (deckRenderer == null) return;

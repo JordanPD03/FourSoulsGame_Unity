@@ -15,7 +15,7 @@ MonoBehaviour:
   cardId: 503
   cardName: Brimstone
   cardType: 1
-  description: 
+  description: +1 ataque. Cada vez que causes daño de combate a un monstruo, causa 1 de daño a otro jugador.
   frontSprite: {fileID: 21300000, guid: 282681f8ade1a3442aeba89c6f56f871, type: 3}
   backSprite: {fileID: 0}
   health: 0
@@ -42,3 +42,18 @@ MonoBehaviour:
   treasureDestroyable: 1
   monsterRank: 0
   bossSouls: 0
+  passiveModifiers:
+  - modifierType: 0
+    statType: 1
+    modifierValue: 1
+    triggerDescription: 
+    triggerDiceValue: 0
+    triggerEffect: {fileID: 0}
+  passiveTriggers:
+  - trigger: 5
+    oncePerTurn: 0
+    onlyOnOwnTurn: 0
+    replacesGain: 0
+    effects:
+    - {fileID: 11400000, guid: b2e0c0de00000000000000000000001f, type: 2}
+    description: Brimstone: 1 de daño a otro jugador

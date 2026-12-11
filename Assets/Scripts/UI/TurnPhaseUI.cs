@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 
@@ -127,6 +127,15 @@ public class TurnPhaseUI : MonoBehaviour
         if (endTurnButton != null)
         {
             bool canEndTurn = phase == GamePhase.Action;
+
+            // Prototipo de red: en un cliente remoto, solo interactuable si el turno
+            // actual es el del jugador que este cliente controla.
+            if (canEndTurn && NetworkGameBridge.Instance != null && NetworkPrototypeHelper.IsRemoteClient)
+            {
+                var currentPlayer = GameManager.Instance != null ? GameManager.Instance.GetCurrentPlayer() : null;
+                canEndTurn = currentPlayer != null && currentPlayer.playerId == NetworkGameBridge.Instance.LocalPlayerIndex;
+            }
+
             endTurnButton.gameObject.SetActive(phase == GamePhase.Action);
             endTurnButton.interactable = canEndTurn;
         }
@@ -199,10 +208,17 @@ public class TurnPhaseUI : MonoBehaviour
             Debug.LogWarning("[TurnPhaseUI] Ya robaste una carta en este turno!");
             return;
         }
+        if (!NetworkPrototypeHelper.IsMyTurn()) return;
+
+        if (NetworkPrototypeHelper.IsRemoteClient)
+        {
+            NetworkGameBridge.Instance?.RequestDrawCardServerRpc();
+            return;
+        }
 
         // Robar carta usando el GameManager
         GameManager.Instance?.TryDrawCardWithAnimation();
-        
+
         // Nota: hasDrawnCard se actualizará en HandleCardDrawn
     }
 
@@ -212,8 +228,16 @@ public class TurnPhaseUI : MonoBehaviour
     private void OnEndTurnButtonClicked()
     {
         if (GameManager.Instance == null) return;
+        if (!NetworkPrototypeHelper.IsMyTurn()) return;
 
-        Debug.Log("[TurnPhaseUI] Terminando turno...");
+        // Debug.Log("[TurnPhaseUI] Terminando turno...");
+
+        if (NetworkPrototypeHelper.IsRemoteClient)
+        {
+            NetworkGameBridge.Instance?.RequestEndTurnServerRpc();
+            return;
+        }
+
         GameManager.Instance.EndCurrentTurn();
     }
 

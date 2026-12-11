@@ -1,0 +1,42 @@
+using System;
+using UnityEngine;
+
+/// <summary>
+/// Gira una carta del tablero entre 0° (lista) y 90° (tapeada/gastada) según CardData.isReady. Corre en Update (sin tweens):
+/// ningún otro script puede dejarla a medio girar, y si el estado cambia sin que llegue un refresh igual converge al ángulo correcto.
+/// </summary>
+public class TapRotationDriver : MonoBehaviour
+{
+    private const float DegreesPerSecond = 90f / 0.35f;
+
+    private CardData _item;
+    private float _angle;
+    private Action<float> _report;
+
+    public void Bind(CardData item, float startAngle, Action<float> report)
+    {
+        _item = item;
+        _angle = startAngle;
+        _report = report;
+        enabled = true;
+        Apply();
+    }
+
+    private void Update()
+    {
+        if (_item == null) return;
+        float target = _item.isReady ? 0f : 90f;
+        if (Mathf.Approximately(_angle, target)) return;
+        // Suavizado (más lento cerca de los extremos) con velocidad mínima para que siempre llegue
+        float remaining = Mathf.Abs(target - _angle);
+        float speed = Mathf.Max(DegreesPerSecond * 0.35f, DegreesPerSecond * Mathf.Sin(Mathf.Clamp01(remaining / 90f) * Mathf.PI) * 1.4f);
+        _angle = Mathf.MoveTowards(_angle, target, speed * Time.unscaledDeltaTime);
+        Apply();
+    }
+
+    private void Apply()
+    {
+        transform.localRotation = Quaternion.Euler(0f, 0f, _angle);
+        _report?.Invoke(_angle);
+    }
+}

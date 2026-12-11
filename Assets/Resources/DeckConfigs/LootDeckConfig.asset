@@ -29,4 +29,18 @@ MonoBehaviour:
     quantity: 3
   - card: {fileID: 11400000, guid: 0e180b8c921f1b745ae31b3864e107b3, type: 2}
     quantity: 10
-  totalCards: 35
+  - card: {fileID: 11400000, guid: 4ac7e216217e4ceab9cd1ad677d0fca7, type: 2}
+    quantity: 3
+  - card: {fileID: 11400000, guid: b2e0c0de000000000000000000000017, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: b2e0c0de000000000000000000000018, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: b2e0c0de000000000000000000000019, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: b2e0c0de00000000000000000000001a, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: b2e0c0de00000000000000000000001d, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: b2e0c0de00000000000000000000001e, type: 2}
+    quantity: 1
+  totalCards: 44

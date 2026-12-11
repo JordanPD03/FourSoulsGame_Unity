@@ -1,5 +1,5 @@
 using UnityEngine;
-using UnityEngine.UI;
+//using UnityEngine.UI;
 using TMPro;
 using System.Collections.Generic;
 using DG.Tweening;
@@ -22,55 +22,55 @@ public class PlayerBoardDisplay : MonoBehaviour
         BottomLeft
     }
 
-    [Header("Carta de Personaje e Ítem Eterno")]
-    public Image characterCardImage;
-    public Image eternalItemImage;
+    [Header("Carta de Personaje e Ítem Eterno (World-Space)")]
+    // Carta de personaje--
+    public SpriteRenderer characterCardRenderer;
+    public SpriteRenderer eternalItemRenderer;
 
-    [Header("Nombre del Jugador")]
-    public TMP_Text playerNameText;
+    [Header("Nombre del Jugador (Texto 3D)")]
+    public TMP_Text playerNameText3D;
+    [Tooltip("Multiplicador para ajustar el offset del nombre en jugadores del lado izquierdo (aumentar si se sale de pantalla, reducir si está muy dentro)")]
+    [Range(0f, 3f)]
+    public float nameOffsetMultiplier = 1.5f;
 
-    [Header("Stats (iconos ya deben tener sprites asignados en prefab)")]
-    public RectTransform statsPanel; // Panel contenedor de todas las stats (recomendado asignar)
-    [Tooltip("RectTransform objetivo para animaciones de monedas (si no se asigna, usará coinsText o statsPanel)")]
-    public RectTransform coinsTargetRect;
-    [Tooltip("Icono de monedas (opcional) para coincidir sprite/animación")]
-    public Image coinsIconImage;
-    public TMP_Text coinsText;
-    public TMP_Text healthText;
-    public TMP_Text attackText;
-    [Tooltip("Icono de almas (opcional) para animación y visibilidad")] 
-    public Image soulsIconImage;
-    [Tooltip("Texto de almas. Sugerido formato: current/goal")] 
-    public TMP_Text soulsText;
+    [Header("Stats (World-Space)")]
+    [Tooltip("GameObject padre que contiene todos los stats (iconos y textos). Si se asigna, solo este objeto se moverá.")]
+    public Transform statsContainer;
+    public SpriteRenderer coinsIconRenderer;
+    public TMP_Text coinsText3D;
+    public TMP_Text healthText3D;
+    public TMP_Text attackText3D;
+    public SpriteRenderer soulsIconRenderer;
+    public TMP_Text soulsText3D;
 
     [Header("Tesoros (instanciar durante partida)")]
     public Transform itemsContainer;
     public GameObject itemCardPrefab;
-    public Vector2 itemCardSize = new Vector2(150f, 210f);
-    public float itemSpacing = 20f;
+    [Tooltip("Escala aplicada a cada carta de item al instanciarla (1 = tamaño del prefab, 0.5 = mitad, etc.)")]
+    public float itemCardScale = 1f;
+    [Tooltip("Espaciado horizontal entre cartas de tesoro (en unidades locales del container)")]
+    public float itemSpacing = 0.2f;
+    [Tooltip("Hueco entre la carta de objeto eterno y el primer tesoro (unidades locales del container)")]
+    public float itemsStartGap = 0.6f;
+    [Tooltip("Máximo de tesoros por fila antes de envolver a la siguiente")]
+    public int maxItemsPerRow = 5;
+    [Tooltip("Espaciado vertical entre filas de tesoros (en unidades locales del container)")]
+    public float rowSpacing = 0.12f;
 
     [Header("Abanico de Mano (cartas bocabajo)")]
     public Transform handFanContainer;
     public GameObject handCardPrefab; // carta bocabajo genérica
-    public Vector2 handCardSize = new Vector2(100f, 140f);
-    public float handCardSpacing = 15f;
+    public Vector2 handCardSize = new Vector2(1.0f, 1.4f); // world units
+    public float handCardSpacing = 0.15f;
     public float handCardRotationStep = 5f; // grados entre cartas
     [Tooltip("Separación extra para TOP (positivo = más lejos del borde superior)")]
-    public float handFanExtraYTop = 20f;
+    public float handFanExtraYTop = 0.2f;
     [Tooltip("Separación extra para BOTTOM (positivo = más lejos del borde inferior)")]
-    public float handFanExtraYBottom = 20f;
+    public float handFanExtraYBottom = 0.2f;
 
-    [Header("Layout (offsets en pixeles del RectTransform)")]
-    public float sideMargin = 16f;
-    public float topMargin = 16f;
-    public float bottomMargin = 16f;
-    public float betweenCards = 12f;
-    [Tooltip("Separación horizontal desde la carta de personaje hacia el panel de stats")]
-    public float characterToStatsX = 220f;
-    [Tooltip("Separación horizontal desde la carta de personaje hacia el ítem eterno")]
-    public float characterToEternalX = 180f;
-    [Tooltip("Separación vertical del panel de stats respecto al centro (arriba para top, abajo para bottom)")]
-    public float statsOffsetY = 120f;
+    [Header("Layout (world-space)")]
+    [Tooltip("Si está activo, reposiciona elementos en X según la esquina (izquierda/derecha). Las posiciones locales del prefab determinan alturas y distancias.")]
+    public bool repositionByCorner = true;
 
     private PlayerData boundPlayer;
     private CharacterDataSO boundCharSO;
@@ -78,9 +78,46 @@ public class PlayerBoardDisplay : MonoBehaviour
     private readonly List<GameObject> spawnedHandCards = new List<GameObject>();
     private Corner currentCorner = Corner.BottomRight;
 
+    // Flag para suprimir RefreshItems durante animaciones de compra
+    private bool suppressItemRefresh = false;
+
+    // Posiciones originales del prefab para aplicar flip correctamenta
+    private Vector3 originalCharacterPos;
+    private Vector3 originalEternalPos;
+    private Vector3 originalNamePos;
+    private float nameRectWidth; // Ancho del RectTransform del nombre para calcular offset
+    private Vector3 originalStatsContainerPos; // Nueva: posición del container de stats
+    private Vector3 originalItemsContainerPos;
+    private Vector3 originalHandFanPos;
+    private bool originalPositionsCaptured = false;
+
     private void OnEnable()
     {
+        CaptureOriginalPositions();
         Subscribe();
+    }
+
+    private void CaptureOriginalPositions()
+    {
+        if (originalPositionsCaptured) return;
+        
+        if (characterCardRenderer != null) originalCharacterPos = characterCardRenderer.transform.localPosition;
+        if (eternalItemRenderer != null) originalEternalPos = eternalItemRenderer.transform.localPosition;
+        if (playerNameText3D != null)
+        {
+            originalNamePos = playerNameText3D.transform.localPosition;
+            // Capturar el ancho del RectTransform para calcular offset
+            var nameRect = playerNameText3D.GetComponent<RectTransform>();
+            if (nameRect != null)
+            {
+                nameRectWidth = nameRect.rect.width;
+            }
+        }
+        if (statsContainer != null) originalStatsContainerPos = statsContainer.localPosition;
+        if (itemsContainer != null) originalItemsContainerPos = itemsContainer.localPosition;
+        if (handFanContainer != null) originalHandFanPos = handFanContainer.localPosition;
+        
+    originalPositionsCaptured = true;
     }
 
     private void OnDisable()
@@ -97,6 +134,7 @@ public class PlayerBoardDisplay : MonoBehaviour
     {
         boundPlayer = player;
         boundCharSO = charSO;
+        _lastKnownHealthForDamageAnim = player != null ? player.health : int.MinValue;
 
         UpdateCharacterCard();
         UpdateEternalItem();
@@ -104,9 +142,11 @@ public class PlayerBoardDisplay : MonoBehaviour
         UpdateStats();
         RefreshItems();
         RefreshHandFan();
+        UpdateDeadStateVisual();
+        ApplyHeartShieldVisual(boundPlayer != null && boundPlayer.damageShield);
 
-        // Reaplicar layout por si Bind se llama antes de SetOrientation
-        ApplyCornerLayout(currentCorner);
+        // Aplicar layout world-space tras Bind
+        ApplyWorldSpaceLayout();
 
         // Registrar este board como destino de UI para este jugador (requiere boundPlayer)
         if (UIRegistry.Instance != null && boundPlayer != null)
@@ -120,10 +160,18 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (GameManager.Instance == null) return;
         GameManager.Instance.OnPlayerHealthChanged += HandleHealthChanged;
         GameManager.Instance.OnPlayerCoinsChanged += HandleCoinsChanged;
+        GameManager.Instance.OnPlayerAttackChanged += HandleAttackChanged;
         GameManager.Instance.OnSoulCollected += HandleSoulCollected;
         GameManager.Instance.OnCardDrawn += HandleCardDrawn;
         GameManager.Instance.OnCardPlayed += HandleCardPlayed;
+        GameManager.Instance.OnItemsChanged += HandleItemsChanged;
         GameManager.Instance.OnCardDiscarded += HandleCardDiscarded;
+        GameManager.Instance.OnHandCountChanged += HandleHandCountChanged;
+        GameManager.Instance.OnItemCountersChanged += HandleItemCountersChanged;
+        GameManager.Instance.OnPlayerLootStateChanged += HandleLootStateChanged;
+        GameManager.Instance.OnDamageShieldChanged += HandleDamageShieldChanged;
+        GameManager.Instance.OnPlayerTurnChanged += HandleTurnChangedForNameColor;
+        GameManager.Instance.OnPhaseChanged += HandlePhaseChangedForNameColor;
     }
 
     private void Unsubscribe()
@@ -131,10 +179,57 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (GameManager.Instance == null) return;
         GameManager.Instance.OnPlayerHealthChanged -= HandleHealthChanged;
         GameManager.Instance.OnPlayerCoinsChanged -= HandleCoinsChanged;
+        GameManager.Instance.OnPlayerAttackChanged -= HandleAttackChanged;
         GameManager.Instance.OnSoulCollected -= HandleSoulCollected;
         GameManager.Instance.OnCardDrawn -= HandleCardDrawn;
         GameManager.Instance.OnCardPlayed -= HandleCardPlayed;
+        GameManager.Instance.OnItemsChanged -= HandleItemsChanged;
         GameManager.Instance.OnCardDiscarded -= HandleCardDiscarded;
+        GameManager.Instance.OnHandCountChanged -= HandleHandCountChanged;
+        GameManager.Instance.OnItemCountersChanged -= HandleItemCountersChanged;
+        GameManager.Instance.OnPlayerLootStateChanged -= HandleLootStateChanged;
+        GameManager.Instance.OnDamageShieldChanged -= HandleDamageShieldChanged;
+        GameManager.Instance.OnPlayerTurnChanged -= HandleTurnChangedForNameColor;
+        GameManager.Instance.OnPhaseChanged -= HandlePhaseChangedForNameColor;
+    }
+
+    // ---- Battle Royale: la carta de personaje de un jugador atacable se resalta (borde verde pulsante) para el jugador activo ----
+    private bool _attackHighlighted;
+    private float _nextAttackHighlightCheck;
+
+    private void Update()
+    {
+        if (Time.unscaledTime < _nextAttackHighlightCheck) return;
+        _nextAttackHighlightCheck = Time.unscaledTime + 0.25f;
+        UpdateAttackableHighlight();
+    }
+
+    private void UpdateAttackableHighlight()
+    {
+        if (characterCardRenderer == null || boundPlayer == null) return;
+        var gm = GameManager.Instance;
+        bool want = false;
+        // Durante una selección de objetivos (bomba, etc.) el TargetingManager controla el resaltado de esta carta:
+        // no se toca (antes se apagaba aquí y el jugador no aparecía como objetivo) y se olvida el estado propio.
+        if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
+        {
+            _attackHighlighted = false;
+            return;
+        }
+        if (gm != null && gm.IsBattleRoyaleActive && NetworkPrototypeHelper.IsMyTurn()
+            && gm.GetCurrentPhase() == GamePhase.Action && !gm.IsInCombatNow)
+        {
+            var me = gm.GetCurrentPlayer();
+            want = me != null && me != boundPlayer && me.health > 0 && boundPlayer.health > 0
+                   && (gm.IsPvpInProgress ? gm.PvpTargetId == boundPlayer.playerId : (NetworkPrototypeHelper.IsRemoteClient || gm.GetRemainingAttacks(me) > 0));
+        }
+        if (want == _attackHighlighted) return;
+        _attackHighlighted = want;
+        var wt = characterCardRenderer.GetComponent<WorldTargetable>();
+        if (wt == null) return;
+        wt.Highlight(want);
+        // Highlight cancela los tweens del transform: se restaura el giro de la carta (habilidad gastada = 90°)
+        characterCardRenderer.transform.localRotation = Quaternion.Euler(0f, 0f, boundPlayer.characterAbilityReady ? 0f : 90f);
     }
 
     private bool IsMyPlayer(PlayerData player)
@@ -143,13 +238,117 @@ public class PlayerBoardDisplay : MonoBehaviour
     }
 
     // Eventos
+    private int _lastKnownHealthForDamageAnim = int.MinValue;
+
     private void HandleHealthChanged(PlayerData player, int newHealth)
+    {
+        if (!IsMyPlayer(player)) return;
+
+        // Estos paneles (uno por jugador, en las esquinas del tablero) nunca tuvieron ninguna
+        // animación al recibir daño, ni siquiera en hotseat — solo actualizaban el texto. El
+        // punch del icono de vida animado que sí existe (PlayerStatsUI) vive en un panel
+        // separado que no se usa durante la partida en red. Se agrega acá un shake + flash
+        // rojo sobre la carta de personaje (mismo criterio que MonsterSlot.PlayTakeDamageAnimation
+        // para monstruos), disparado cuando la vida baja.
+        bool tookDamage = _lastKnownHealthForDamageAnim != int.MinValue && newHealth < _lastKnownHealthForDamageAnim;
+        _lastKnownHealthForDamageAnim = newHealth;
+
+        // Actualizar el tinte de "muerto" ANTES del flash de daño, para que si este golpe fue
+        // el que lo mató, el flash capture el gris como color al que volver (en vez de blanco).
+        UpdateDeadStateVisual();
+        ApplyHeartShieldVisual(boundPlayer != null && boundPlayer.damageShield);
+
+        if (tookDamage)
+        {
+            PlayDamageAnimation();
+        }
+
+        UpdateStats();
+    }
+
+    private static readonly Color DeadCharacterTint = new Color(0.45f, 0.45f, 0.45f, 1f);
+
+    // ---- Yum Heart: corazón de vida azul mientras el jugador tiene "prevenir la próxima instancia de daño" ----
+    private SpriteRenderer _heartRenderer;
+    private Sprite _heartNormalSprite;
+    private static Sprite s_heartBlueSprite;
+
+    private void HandleDamageShieldChanged(PlayerData p, CardData monster, bool on)
+    {
+        if (p == null || p != boundPlayer) return;
+        ApplyHeartShieldVisual(on);
+    }
+
+    private void ApplyHeartShieldVisual(bool on)
+    {
+        if (_heartRenderer == null && healthText3D != null && healthText3D.transform.parent != null)
+        {
+            foreach (var sr in healthText3D.transform.parent.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (sr.sprite != null && sr.sprite.name.IndexOf("Heart", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    _heartRenderer = sr;
+                    _heartNormalSprite = sr.sprite;
+                    break;
+                }
+            }
+        }
+        if (_heartRenderer == null) return;
+        if (s_heartBlueSprite == null) s_heartBlueSprite = Resources.Load<Sprite>("Elementos/Icon_Large_HeartFull_WhiteOutline_Blue");
+        if (on && s_heartBlueSprite != null) _heartRenderer.sprite = s_heartBlueSprite;
+        else if (_heartNormalSprite != null) _heartRenderer.sprite = _heartNormalSprite;
+    }
+
+    /// <summary>
+    /// Un jugador a 0 de vida se queda así (no se cura solo) hasta el próximo final de turno
+    /// (ver GameManager.ProcessEndTurnEffects) — la regla oficial no lo revive de inmediato al
+    /// pagar la penalización de muerte. Esta carta atenuada es la única señal visual de que
+    /// sigue "muerto"/incapacitado hasta entonces.
+    /// </summary>
+    private void UpdateDeadStateVisual()
+    {
+        if (characterCardRenderer == null || boundPlayer == null) return;
+        characterCardRenderer.DOKill();
+        characterCardRenderer.color = boundPlayer.health <= 0 ? DeadCharacterTint : Color.white;
+    }
+
+    // Los tweens de la carta de personaje usan IDs propios: antes giro (habilidad gastada) y sacudida
+    // (daño) se mataban entre sí con transform.DOKill() — una carta girada de lado que recibía daño
+    // quedaba a medio girar o descentrada, porque la sacudida cortada no restauraba su posición.
+    private string CharShakeId => "charShake_" + GetInstanceID();
+    private string CharRotId => "charRot_" + GetInstanceID();
+    private Vector3 _charShakeBasePos;
+
+    private void PlayDamageAnimation()
+    {
+        if (characterCardRenderer == null) return;
+
+        var t = characterCardRenderer.transform;
+        // Si ya había una sacudida en curso, volver a la posición base antes de empezar otra
+        if (DOTween.IsTweening(CharShakeId))
+        {
+            DOTween.Kill(CharShakeId);
+            t.localPosition = _charShakeBasePos;
+        }
+        _charShakeBasePos = t.localPosition;
+        t.DOShakePosition(0.3f, strength: new Vector3(0.12f, 0.06f, 0f), vibrato: 20, randomness: 90)
+            .SetId(CharShakeId)
+            .OnKill(() => { if (t != null) t.localPosition = _charShakeBasePos; });
+
+        characterCardRenderer.DOKill();
+        Color originalColor = characterCardRenderer.color;
+        Sequence flash = DOTween.Sequence();
+        flash.Append(characterCardRenderer.DOColor(new Color(1f, 0.3f, 0.3f, originalColor.a), 0.1f));
+        flash.Append(characterCardRenderer.DOColor(originalColor, 0.25f));
+    }
+
+    private void HandleCoinsChanged(PlayerData player, int newCoins)
     {
         if (!IsMyPlayer(player)) return;
         UpdateStats();
     }
 
-    private void HandleCoinsChanged(PlayerData player, int newCoins)
+    private void HandleAttackChanged(PlayerData player, int newAttack)
     {
         if (!IsMyPlayer(player)) return;
         UpdateStats();
@@ -164,13 +363,115 @@ public class PlayerBoardDisplay : MonoBehaviour
     private void HandleCardDrawn(PlayerData player, CardData card)
     {
         if (!IsMyPlayer(player)) return;
+        RefreshHandFanNextFrame();
+    }
+
+    private bool _fanRefreshQueued;
+    /// <summary>Refresca el abanico un frame después: el vuelo de la carta arranca en el mismo fotograma que el evento y hay que contarlo antes de dibujar.</summary>
+    private void RefreshHandFanNextFrame()
+    {
+        if (_fanRefreshQueued || !isActiveAndEnabled) { if (!isActiveAndEnabled) RefreshHandFan(); return; }
+        _fanRefreshQueued = true;
+        StartCoroutine(RefreshHandFanRoutine());
+    }
+
+    private System.Collections.IEnumerator RefreshHandFanRoutine()
+    {
+        yield return null;
+        _fanRefreshQueued = false;
         RefreshHandFan();
+    }
+
+    /// <summary>Tesoros (no eternos) y Trinkets (Loot que se volvió objeto) se muestran en la fila de objetos.</summary>
+    private static bool IsBoardItem(CardData item)
+    {
+        if (item == null || item.isEternal) return false;
+        return item.cardType == CardType.Treasure || (item.cardType == CardType.Loot && !item.isSingleUse);
+    }
+
+    private void HandleItemsChanged(PlayerData player)
+    {
+        if (!IsMyPlayer(player)) return;
+        RefreshItems();
+    }
+
+    private static Sprite s_spentXSprite;
+    private static Sprite GetSpentXSprite()
+    {
+        if (s_spentXSprite != null) return s_spentXSprite;
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color[n * n];
+        Vector2 a1 = new Vector2(10f, 10f), b1 = new Vector2(54f, 54f), a2 = new Vector2(10f, 54f), b2 = new Vector2(54f, 10f);
+        const float stroke = 6.5f, outline = 2.5f;
+        for (int y = 0; y < n; y++)
+        {
+            for (int x = 0; x < n; x++)
+            {
+                var p = new Vector2(x + 0.5f, y + 0.5f);
+                float d = Mathf.Min(DistToSegment(p, a1, b1), DistToSegment(p, a2, b2));
+                float fill = Mathf.Clamp01(stroke * 0.5f + 0.5f - d);
+                float edge = Mathf.Clamp01(stroke * 0.5f + outline + 0.5f - d);
+                var c = Color.Lerp(new Color(0.12f, 0f, 0f, edge), new Color(0.92f, 0.08f, 0.08f, 1f), fill);
+                c.a = Mathf.Max(edge, fill);
+                px[y * n + x] = c;
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply();
+        s_spentXSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+        return s_spentXSprite;
+    }
+
+    private static float DistToSegment(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+        return Vector2.Distance(p, a + ab * t);
+    }
+
+    /// <summary>X roja sobre el objeto cuando su efecto de "una vez por turno" ya se usó (se quita al empezar el turno de su dueño).</summary>
+    private void EnsureSpentMark(GameObject itemGO, CardData item)
+    {
+        if (itemGO == null) return;
+        var existing = itemGO.transform.Find("SpentX");
+        bool show = item != null && item.triggerSpent;
+        if (!show)
+        {
+            if (existing != null) existing.gameObject.SetActive(false);
+            return;
+        }
+        var cardSR = itemGO.GetComponent<SpriteRenderer>();
+        SpriteRenderer xr;
+        if (existing != null) xr = existing.GetComponent<SpriteRenderer>();
+        else
+        {
+            var go = new GameObject("SpentX");
+            go.transform.SetParent(itemGO.transform, false);
+            xr = go.AddComponent<SpriteRenderer>();
+            xr.sprite = GetSpentXSprite();
+        }
+        xr.gameObject.SetActive(true);
+        if (cardSR != null && cardSR.sprite != null)
+        {
+            Vector2 size = cardSR.sprite.bounds.size;
+            float target = Mathf.Min(size.x, size.y) * 0.8f;
+            float s = target / Mathf.Max(0.0001f, xr.sprite.bounds.size.x);
+            xr.transform.localScale = new Vector3(s, s, 1f);
+            xr.sortingLayerID = cardSR.sortingLayerID;
+            xr.sortingOrder = cardSR.sortingOrder + 20;
+        }
+        xr.transform.localPosition = Vector3.zero;
     }
 
     private void HandleCardPlayed(PlayerData player, CardData card)
     {
         if (!IsMyPlayer(player)) return;
         RefreshItems();
+        // Ítems eternos (D6, Blood Lust, etc.) viven en eternalItemRenderer, no en
+        // itemsContainer — sin esto, activar/tapear uno no se veía hasta el próximo
+        // ForceRefreshItems() (recarga de turno).
+        UpdateEternalItem();
         RefreshHandFan();
     }
 
@@ -180,49 +481,275 @@ public class PlayerBoardDisplay : MonoBehaviour
         RefreshHandFan();
     }
 
+    // Cambios de contadores que no pasan por un tapeo/destapado completo (ej: The Bone gastando
+    // contadores en una habilidad PaidActive) igual necesitan refrescar el badge del tablero.
+    // La habilidad del personaje (loot extra / responder fuera de turno) gastada = carta de personaje girada 90°.
+    private void HandleLootStateChanged(PlayerData player)
+    {
+        if (!IsMyPlayer(player) || characterCardRenderer == null) return;
+        var t = characterCardRenderer.transform;
+        DOTween.Kill(CharRotId); // solo el giro anterior; la sacudida de daño sigue su curso
+        t.DOLocalRotate(new Vector3(0f, 0f, player.characterAbilityReady ? 0f : 90f), 0.35f).SetEase(Ease.InOutSine).SetId(CharRotId);
+    }
+
+    private void HandleItemCountersChanged(PlayerData player, CardData item)
+    {
+        if (!IsMyPlayer(player)) return;
+        RefreshItems();
+        UpdateEternalItem();
+    }
+
+    // Prototipo de red: la mano de OTRO jugador se sincroniza solo por conteo (nunca se ve
+    // su contenido), así que ese camino no pasa por OnCardDrawn/OnCardDiscarded — sin este
+    // handler, el abanico de mini-cartas de los demás jugadores nunca se actualizaba.
+    private void HandleHandCountChanged(PlayerData player)
+    {
+        if (!IsMyPlayer(player)) return;
+        RefreshHandFanNextFrame();
+    }
+
     // Actualización de elementos
     private void UpdateCharacterCard()
+{
+    if (characterCardRenderer == null) return;
+    // Mientras este jugador todavía no confirmó su elección real (o no llegó la reasignación
+    // del servidor), no mostrar el valor por defecto de PlayerData.character (Isaac) — eso se
+    // veía como si ya hubiera elegido cuando en realidad los demás seguían esperando.
+    if (boundPlayer != null && !boundPlayer.hasChosenCharacter)
     {
-        if (characterCardImage == null) return;
-        if (boundCharSO != null && boundCharSO.characterCardFront != null)
-        {
-            characterCardImage.enabled = true;
-            characterCardImage.sprite = boundCharSO.characterCardFront;
-            characterCardImage.preserveAspect = true;
-            characterCardImage.color = Color.white;
-            characterCardImage.raycastTarget = true; // permitir hover para preview
+        characterCardRenderer.enabled = false;
+        return;
+    }
+    if (boundCharSO != null && boundCharSO.characterCardFront != null)
+    {
+        characterCardRenderer.enabled = true;
+        characterCardRenderer.sprite = boundCharSO.characterCardFront;
+        characterCardRenderer.color = Color.white;
 
-            // Adjuntar preview target (usa el SO del personaje)
-            AttachPreviewTarget(characterCardImage.gameObject, so: null, sprite: boundCharSO.characterCardFront, data: null);
-            // Hacer targeteable al jugador (bombas pueden seleccionar jugadores)
-            AttachPlayerTargetable(characterCardImage.gameObject);
-        }
-        else
+        // Asegurar collider y preview por click para la carta de personaje
+        var go = characterCardRenderer.gameObject;
+        var col = go.GetComponent<BoxCollider2D>();
+        if (col == null) col = go.AddComponent<BoxCollider2D>();
+        var preview = go.GetComponent<PlayerItemPreview>();
+        if (preview == null) preview = go.AddComponent<PlayerItemPreview>();
+        preview.Initialize(boundCharSO.characterCardFront);
+        preview.characterOwner = boundPlayer;
+
+        // === Asegurar WorldTargetable para permitir que cartas de loot (ej: bombas) apunten a jugadores ===
+        // Usamos WorldTargetable porque el personaje vive en world-space con SpriteRenderer, no en UI.
+        var worldTarget = go.GetComponent<WorldTargetable>();
+        if (worldTarget == null) worldTarget = go.AddComponent<WorldTargetable>();
+        worldTarget.targetType = TargetType.Player;
+        worldTarget.playerIndex = boundPlayer != null ? boundPlayer.playerId : -1;
+        // Ajustar collider al sprite (WorldTargetable ya lo hace en Awake/OnValidate, pero forzamos si se añadió ahora)
+        var wtCollider = go.GetComponent<BoxCollider2D>();
+        if (wtCollider != null && characterCardRenderer.sprite != null)
         {
-            characterCardImage.enabled = false;
+            // Nada extra necesario aquí porque WorldTargetable.FitColliderToSprite() se ejecutará.
         }
+    }
+    else
+    {
+        characterCardRenderer.enabled = false;
+    }
+}
+
+    /// <summary>
+    /// Crea (si no existe) y actualiza un badge de texto world-space con la cantidad de
+    /// contadores de 'item', como hijo de 'itemGO'. Visible para TODOS los jugadores (no solo
+    /// el dueño) porque vive directamente sobre la carta en el tablero, no en un popup. Se llama
+    /// tanto para ítems normales (RefreshItems, en itemsContainer) como para el ítem eterno
+    /// (UpdateEternalItem, que vive en eternalItemRenderer aparte). Si item es null o no tiene
+    /// contadores, oculta el badge existente (si lo hay) en vez de crear uno para nada.
+    /// </summary>
+    private void EnsureCounterBadge(GameObject itemGO, CardData item)
+    {
+        if (itemGO == null) return;
+        var existing = itemGO.transform.Find("CounterBadge");
+
+        if (item == null || item.counters <= 0)
+        {
+            if (existing != null) existing.gameObject.SetActive(false);
+            return;
+        }
+
+        TextMeshPro badge = existing != null ? existing.GetComponent<TextMeshPro>() : null;
+        if (badge == null)
+        {
+            var badgeGO = new GameObject("CounterBadge");
+            badgeGO.transform.SetParent(itemGO.transform, false);
+            badge = badgeGO.AddComponent<TextMeshPro>();
+            badge.alignment = TextAlignmentOptions.Center;
+            badge.color = Color.white;
+            badge.fontStyle = FontStyles.Bold;
+            badge.rectTransform.sizeDelta = new Vector2(10f, 10f);
+            badgeGO.AddComponent<CounterBadgeKeepUpright>();
+
+            // Contorno negro: se configura directo sobre la instancia del material (los setters
+            // outlineColor/outlineWidth no lo activaban de forma fiable en un TMP creado por código).
+            var mat = badge.fontMaterial; // instancia propia, no toca el material compartido
+            mat.EnableKeyword(ShaderUtilities.Keyword_Outline);
+            mat.SetColor(ShaderUtilities.ID_OutlineColor, Color.black);
+            mat.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.35f);
+            mat.SetFloat(ShaderUtilities.ID_OutlineSoftness, 0f);
+            badge.UpdateMeshPadding();
+
+            // Círculo verde semitransparente de fondo (sprite generado por código, sin archivo).
+            var circleGO = new GameObject("Circle");
+            circleGO.transform.SetParent(badgeGO.transform, false);
+            var circleSR = circleGO.AddComponent<SpriteRenderer>();
+            circleSR.sprite = GetCounterCircleSprite();
+            circleSR.color = new Color(0.1f, 0.75f, 0.25f, 0.7f);
+        }
+        var circleTr = badge.transform.Find("Circle");
+
+        // Tamaño/posición/rotación en MEDIDAS DE MUNDO, recalculados en cada refresh: el
+        // ítem puede tener escala arbitraria (itemCardScale, prefab del eterno) y estar
+        // rotado 90° cuando está tapeado — un offset/tamaño en unidades locales dejaba el
+        // texto diminuto, gigante o fuera de cámara.
+        var sr = itemGO.GetComponent<SpriteRenderer>();
+        Vector3 ls = itemGO.transform.lossyScale;
+        float cardW = 1f, cardH = 1.4f;
+        if (sr != null && sr.sprite != null)
+        {
+            cardW = sr.sprite.bounds.size.x * Mathf.Abs(ls.x);
+            cardH = sr.sprite.bounds.size.y * Mathf.Abs(ls.y);
+        }
+        var bt = badge.transform;
+        bt.rotation = Quaternion.identity; // siempre derecho, aunque la carta esté tapeada
+        bt.localScale = new Vector3(
+            ls.x != 0f ? 1f / Mathf.Abs(ls.x) : 1f,
+            ls.y != 0f ? 1f / Mathf.Abs(ls.y) : 1f,
+            ls.z != 0f ? 1f / Mathf.Abs(ls.z) : 1f);
+        // Centrado en el centro REAL de la carta (bounds en mundo): funciona igual vertical u
+        // horizontal (tapeada), sin depender del pivot del sprite.
+        float diameter = Mathf.Min(cardW, cardH) * 0.5f;
+        badge.fontSize = Mathf.Max(2f, diameter * 7f);
+        Vector3 center = sr != null ? sr.bounds.center : itemGO.transform.position;
+        bt.position = new Vector3(center.x, center.y, itemGO.transform.position.z - 0.5f);
+
+        if (circleTr != null)
+        {
+            // bt ya está en escala 1 mundo => localScale del círculo = diámetro en mundo.
+            circleTr.localScale = new Vector3(diameter, diameter, 1f);
+            circleTr.localPosition = new Vector3(0f, 0f, 0.01f);
+            var circleSR = circleTr.GetComponent<SpriteRenderer>();
+            if (circleSR != null && sr != null)
+            {
+                circleSR.sortingLayerID = sr.sortingLayerID;
+                circleSR.sortingOrder = sr.sortingOrder + 19;
+            }
+        }
+
+        var badgeRenderer = badge.GetComponent<Renderer>();
+        if (badgeRenderer != null && sr != null)
+        {
+            badgeRenderer.sortingLayerID = sr.sortingLayerID;
+            badgeRenderer.sortingOrder = sr.sortingOrder + 20;
+        }
+
+        badge.text = item.counters.ToString();
+        badge.gameObject.SetActive(true);
+    }
+
+    // ---- Volteo suave al tapear/recargar un objeto ----
+    // El giro lo maneja un componente (TapRotationDriver) que cada frame acerca la carta al ángulo que le toca según
+    // item.isReady: no depende de tweens (nada puede matarlos a medias) y se corrige solo aunque no llegue ningún refresh.
+    // RefreshItems recrea los objetos, así que el último ángulo mostrado se guarda por carta para continuar desde ahí.
+    private readonly Dictionary<CardData, float> _tapAngles = new Dictionary<CardData, float>();
+
+    private void ApplyTapRotation(Transform t, CardData item)
+    {
+        if (t == null || item == null) return;
+        DOTween.Kill(t.gameObject); // por si quedó un giro antiguo basado en tween
+        float target = item.isReady ? 0f : 90f;
+        if (!_tapAngles.TryGetValue(item, out var start)) start = target;
+        var driver = t.GetComponent<TapRotationDriver>();
+        if (driver == null) driver = t.gameObject.AddComponent<TapRotationDriver>();
+        driver.Bind(item, start, a => _tapAngles[item] = a);
+    }
+
+    private static Sprite s_counterCircleSprite;
+
+    /// <summary>Círculo blanco antialiased de 1 unidad de diámetro (se tiñe con SpriteRenderer.color).</summary>
+    internal static Sprite GetCounterCircleSprite()
+    {
+        if (s_counterCircleSprite != null) return s_counterCircleSprite;
+        const int size = 128;
+        var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+        float r = size * 0.5f;
+        var px = new Color[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(r, r));
+                float a = Mathf.Clamp01(r - d); // borde suave de ~1px
+                px[y * size + x] = new Color(1f, 1f, 1f, a);
+            }
+        }
+        tex.SetPixels(px);
+        tex.Apply();
+        s_counterCircleSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+        return s_counterCircleSprite;
     }
 
     private void UpdateEternalItem()
     {
-        if (eternalItemImage == null) return;
-        if (boundCharSO != null && boundCharSO.eternalItems != null && boundCharSO.eternalItems.Count > 0)
+        if (eternalItemRenderer == null) return;
+        if (boundPlayer != null && !boundPlayer.hasChosenCharacter)
         {
-            var firstEternal = boundCharSO.eternalItems[0];
-            if (firstEternal != null && firstEternal.frontSprite != null)
-            {
-                eternalItemImage.enabled = true;
-                eternalItemImage.sprite = firstEternal.frontSprite;
-                eternalItemImage.preserveAspect = true;
-                eternalItemImage.color = Color.white;
-                eternalItemImage.raycastTarget = true; // permitir hover para preview
+            eternalItemRenderer.enabled = false;
+            return;
+        }
+        var firstEternal = (boundCharSO != null && boundCharSO.eternalItems != null && boundCharSO.eternalItems.Count > 0)
+            ? boundCharSO.eternalItems[0]
+            : null;
+        if (firstEternal != null && firstEternal.frontSprite != null)
+        {
+            eternalItemRenderer.enabled = true;
+            eternalItemRenderer.sprite = firstEternal.frontSprite;
+            eternalItemRenderer.color = Color.white;
 
-                // Adjuntar preview target (usa CardDataSO del eterno)
-                AttachPreviewTarget(eternalItemImage.gameObject, so: firstEternal, sprite: null, data: null);
-                return;
+            // Buscar la instancia REAL en juego (con isReady/estado mutable) que
+            // GrantCharacterEternals agregó a activeItems/passiveItems — firstEternal de arriba
+            // es solo el CardDataSO de diseño del personaje, desconectado del runtime. Sin esto,
+            // el ítem eterno se mostraba (sprite) pero el botón "Usar" nunca podía activarlo:
+            // el PlayerItemPreview solo tenía un Sprite, sin CardData ni dueño.
+            CardData runtimeEternal = null;
+            if (boundPlayer != null)
+            {
+                runtimeEternal = boundPlayer.activeItems.Find(c => c != null && c.isEternal && c.cardName == firstEternal.cardName)
+                    ?? boundPlayer.passiveItems.Find(c => c != null && c.isEternal && c.cardName == firstEternal.cardName);
+            }
+
+            var go = eternalItemRenderer.gameObject;
+            var col = go.GetComponent<BoxCollider2D>();
+            if (col == null) col = go.AddComponent<BoxCollider2D>();
+            var preview = go.GetComponent<PlayerItemPreview>();
+            if (preview == null) preview = go.AddComponent<PlayerItemPreview>();
+            if (runtimeEternal != null)
+            {
+                preview.Initialize(runtimeEternal, boundPlayer);
+                // Mismo criterio que los objetos normales en itemsContainer: volteado 90° si
+                // está tapeado (isReady == false).
+                ApplyTapRotation(go.transform, runtimeEternal);
+                EnsureCounterBadge(go, runtimeEternal);
+            }
+            else
+            {
+                preview.Initialize(firstEternal.frontSprite);
+                var oldDrv = go.GetComponent<TapRotationDriver>(); if (oldDrv != null) { oldDrv.enabled = false; Destroy(oldDrv); }
+                go.transform.localRotation = Quaternion.identity;
+                EnsureCounterBadge(go, null);
             }
         }
-        eternalItemImage.enabled = false;
+        else
+        {
+            eternalItemRenderer.enabled = false;
+            EnsureCounterBadge(eternalItemRenderer.gameObject, null);
+        }
     }
 
     private void AttachPlayerTargetable(GameObject go)
@@ -235,281 +762,564 @@ public class PlayerBoardDisplay : MonoBehaviour
         t.playerIndex = boundPlayer.playerId;
     }
 
-    private void UpdatePlayerName()
+private void UpdatePlayerName()
+{
+    if (playerNameText3D != null && boundPlayer != null)
     {
-        if (playerNameText != null && boundPlayer != null)
-        {
-            playerNameText.text = boundPlayer.playerName;
-        }
+        playerNameText3D.text = boundPlayer.playerName;
+        UpdateNameTurnColor();
+    }
+}
+
+private static readonly Color TurnNameColor = new Color(1f, 0.85f, 0.1f, 1f);
+
+private void HandleTurnChangedForNameColor(int playerIndex) { UpdateNameTurnColor(); }
+private void HandlePhaseChangedForNameColor(GamePhase phase) { UpdateNameTurnColor(); }
+
+/// <summary>Nombre en amarillo si es el turno de este jugador, blanco si no.</summary>
+private void UpdateNameTurnColor()
+{
+    if (playerNameText3D == null || boundPlayer == null || GameManager.Instance == null) return;
+    var current = GameManager.Instance.GetCurrentPlayer();
+    bool isTurn = current != null && current.playerId == boundPlayer.playerId;
+    playerNameText3D.color = isTurn ? TurnNameColor : Color.white;
+}
+
+private void UpdateStats()
+{
+    if (boundPlayer == null) return;
+    // Igual que el personaje/ítem eterno: mientras este jugador no eligió de verdad, no mostrar
+    // los valores de PlayerData (vida/monedas/ataque por defecto de la clase) como si ya fueran
+    // los reales — eso es lo que se veía como "el host empieza con 50 monedas" antes de que el
+    // servidor terminara de aplicar la selección de personaje real.
+    if (!boundPlayer.hasChosenCharacter)
+    {
+        if (healthText3D != null) healthText3D.text = "";
+        if (coinsText3D != null) coinsText3D.text = "";
+        if (attackText3D != null) attackText3D.text = "";
+        UpdateSoulsUI();
+        return;
+    }
+    if (healthText3D != null) healthText3D.text = $"{boundPlayer.health}/{Mathf.Max(1, boundPlayer.maxHealth)}";
+    if (coinsText3D != null) coinsText3D.text = boundPlayer.coins.ToString();
+    if (attackText3D != null) attackText3D.text = boundPlayer.attackDamage.ToString();
+    UpdateSoulsUI();
+}
+
+    private void UpdateSoulsUI(bool pulse = false)
+{
+    if (soulsText3D == null && soulsIconRenderer == null) return;
+    if (boundPlayer == null || GameManager.Instance == null) return;
+    if (!boundPlayer.hasChosenCharacter)
+    {
+        if (soulsText3D != null) soulsText3D.text = "";
+        return;
     }
 
-    private void UpdateStats()
+    int currentSouls = boundPlayer.souls;
+    int soulsToWin = GameManager.Instance.GetSoulsToWin();
+    if (soulsText3D != null)
+        soulsText3D.text = $"{currentSouls}/{soulsToWin}";
+    // Mantener el icono siempre visible (comentado: soulsIconRenderer.enabled = currentSouls > 0;)
+    if (pulse && soulsIconRenderer != null)
     {
-        if (boundPlayer == null) return;
-        if (healthText != null) healthText.text = $"{boundPlayer.health}/{Mathf.Max(1, boundPlayer.maxHealth)}";
-        if (coinsText != null) coinsText.text = boundPlayer.coins.ToString();
-        if (attackText != null) attackText.text = boundPlayer.attackDamage.ToString();
-        UpdateSoulsUI(pulse:false);
+        var t = soulsIconRenderer.transform;
+        t.DOKill(complete: true);
+        var baseScale = t.localScale;
+        t.localScale = baseScale;
+        t.DOPunchScale(Vector3.one * 0.12f, 0.18f, 10, 0.9f);
     }
+}
 
-    private void UpdateSoulsUI(bool pulse)
+
+
+    private Vector2 GetPrefabCardLocalSize()
     {
-        if (soulsText == null && soulsIconImage == null) return; // nada que actualizar
-        if (boundPlayer == null || GameManager.Instance == null) return;
-
-        // Texto: "X/Y" si existe el campo
-        if (soulsText != null)
+        if (itemCardPrefab == null) return new Vector2(1f, 1.4f);
+        var sr = itemCardPrefab.GetComponent<SpriteRenderer>();
+        if (sr != null && sr.sprite != null)
         {
-            int currentSouls = boundPlayer.souls;
-            int soulsToWin = GameManager.Instance.GetSoulsToWin();
-            soulsText.text = $"{currentSouls}/{soulsToWin}";
+            var spriteBounds = sr.sprite.bounds;
+            var prefabScale = itemCardPrefab.transform.localScale;
+            return new Vector2(spriteBounds.size.x * prefabScale.x, spriteBounds.size.y * prefabScale.y);
         }
-
-        // Pequeño punch opcional en el icono
-        if (pulse)
-        {
-            Transform t = null;
-            if (soulsIconImage != null) t = soulsIconImage.transform;
-            else if (soulsText != null) t = soulsText.transform;
-            else if (statsPanel != null) t = statsPanel.transform;
-            if (t != null)
-            {
-                t.DOKill(complete: true);
-                var baseScale = t.localScale;
-                t.localScale = baseScale;
-                t.DOPunchScale(Vector3.one * 0.12f, 0.18f, 10, 0.9f);
-            }
-        }
+        return new Vector2(1f, 1.4f);
     }
 
     private void RefreshItems()
+{
+    // Si el refresh está suprimido (durante animación de compra), ignorar
+    if (suppressItemRefresh)
     {
-        // Limpiar tesoros anteriores
-        foreach (var go in spawnedItems)
-            if (go != null) Destroy(go);
-        spawnedItems.Clear();
+        return;
+    }
+    
+    foreach (var go in spawnedItems)
+        if (go != null) Destroy(go);
+    spawnedItems.Clear();
 
-        if (itemsContainer == null || itemCardPrefab == null || boundPlayer == null) return;
+    if (itemsContainer == null)
+    {
+        Debug.LogWarning($"[PlayerBoardDisplay] itemsContainer es NULL");
+        return;
+    }
+    if (itemCardPrefab == null)
+    {
+        Debug.LogWarning($"[PlayerBoardDisplay] itemCardPrefab es NULL");
+        return;
+    }
+    if (boundPlayer == null)
+    {
+        Debug.LogWarning($"[PlayerBoardDisplay] boundPlayer es NULL");
+        return;
+    }
 
-        // Mostrar tesoros (activos + pasivos)
+    // Mostrar tesoros (activos + pasivos)
+    List<CardData> treasures = new List<CardData>();
+    if (boundPlayer.activeItems != null)
+    {
+    // Active items iteration
+        foreach (var item in boundPlayer.activeItems)
+        {
+            if (item == null)
+            {
+                Debug.LogWarning($"[PlayerBoardDisplay] Item activo NULL encontrado");
+                continue;
+            }
+            // Filtering active treasure
+            if (IsBoardItem(item))
+                treasures.Add(item);
+        }
+    }
+    if (boundPlayer.passiveItems != null)
+    {
+    // Passive items iteration
+        foreach (var item in boundPlayer.passiveItems)
+        {
+            if (item == null)
+            {
+                Debug.LogWarning($"[PlayerBoardDisplay] Item pasivo NULL encontrado");
+                continue;
+            }
+            // Filtering passive treasure
+            if (IsBoardItem(item))
+                treasures.Add(item);
+        }
+    }
+
+
+    int count = treasures.Count;
+    if (maxItemsPerRow <= 0) maxItemsPerRow = 5;
+    
+    // ORDEN DE TESOROS CORRECTO:
+    // LADO DERECHO (BottomRight/TopRight): Primera carta cerca del personaje (X=0), siguientes hacia la IZQUIERDA (X-)
+    //   → Visual: De DERECHA a IZQUIERDA (primer tesoro más a la derecha)
+    // LADO IZQUIERDO (BottomLeft/TopLeft): Primera carta cerca del personaje (X=0), siguientes hacia la DERECHA (X+)
+    //   → Visual: De IZQUIERDA a DERECHA (primer tesoro más a la izquierda)
+    
+    bool isLeftSide = (currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft);
+    bool isTopSide = (currentCorner == Corner.TopLeft || currentCorner == Corner.TopRight);
+    
+    // Dirección horizontal: izquierda va hacia derecha (+), derecha va hacia izquierda (-)
+    float xDir = isLeftSide ? 1f : -1f;
+    
+    // Dirección vertical: bottom va hacia arriba (+), top va hacia abajo (-)
+    float yDir = isTopSide ? -1f : 1f;
+    
+    int totalRows = Mathf.CeilToInt(count / (float)maxItemsPerRow);
+    
+    // Medir tamaño del prefab en unidades locales del container
+    Vector2 cardSizeLocal = GetPrefabCardLocalSize();
+
+    float accumulatedY = 0f;
+    int globalIndex = 0;
+    for (int row = 0; row < totalRows; row++)
+    {
+        int itemsInRow = Mathf.Min(maxItemsPerRow, count - globalIndex);
+        if (itemsInRow <= 0) break;
+
+        float horizStep = cardSizeLocal.x + itemSpacing;
+        float rowHeight = cardSizeLocal.y;
+        float scaledRowSpacing = rowSpacing;
+
+        for (int col = 0; col < itemsInRow; col++)
+        {
+            var treasure = treasures[globalIndex++];
+            
+            // Primera carta a itemsStartGap del eterno, siguientes se alejan según xDir
+            float x = (itemsStartGap + col * horizStep) * xDir;
+            float y = accumulatedY * yDir;
+
+            
+            var go = Instantiate(itemCardPrefab, itemsContainer);
+            go.transform.localPosition = new Vector3(x, y, 0f);
+
+            // Aplicar escala configurada
+            go.transform.localScale = Vector3.one * itemCardScale;
+
+            // Objetos activos "gastados" (isReady == false) se muestran volteados 90° hasta
+            // que se recarguen (inicio del turno del dueño, o antes por algún efecto).
+            ApplyTapRotation(go.transform, treasure);
+
+            var sr = go.GetComponent<SpriteRenderer>();
+            if (sr == null) sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = treasure.frontSprite;
+            sr.color = Color.white;
+            
+            // Verificar sorting layer para asegurar visibilidad
+            if (characterCardRenderer != null)
+            {
+                sr.sortingLayerID = characterCardRenderer.sortingLayerID;
+                sr.sortingOrder = characterCardRenderer.sortingOrder;
+            }
+            
+            // Agregar collider para detectar mouse hover
+            var collider = go.GetComponent<BoxCollider2D>();
+            if (collider == null) collider = go.AddComponent<BoxCollider2D>();
+            
+            // Agregar componente de preview
+            var previewComponent = go.GetComponent<PlayerItemPreview>();
+            if (previewComponent == null) previewComponent = go.AddComponent<PlayerItemPreview>();
+            previewComponent.Initialize(treasure, boundPlayer);
+            EnsureCounterBadge(go, treasure);
+            EnsureSpentMark(go, treasure);
+
+            // Treasure instantiated
+            
+            spawnedItems.Add(go);
+        }
+        accumulatedY += rowHeight + scaledRowSpacing;
+    }
+    // Un refresh en medio de la selección de descarte por muerte (p.ej. otro evento cualquiera
+    // forzando ForceRefreshItems) recrea los sprites en blanco — reaplicar el resaltado si seguía activo.
+    if (itemsHighlightedForDiscard) SetItemsHighlighted(true);
+}
+
+    /// <summary>
+    /// Calcula la posición world-space donde aparecerá el próximo item a agregar
+    /// </summary>
+    public Vector3 GetNextItemWorldPosition()
+    {
+        return GetItemWorldPositionAtIndex(-1); // -1 = próximo item
+    }
+
+    /// <summary>
+    /// Calcula la posición world-space de un item en un índice específico
+    /// </summary>
+    /// <param name="index">Índice del item. Si es -1, calcula la posición del próximo item a agregar</param>
+    public Vector3 GetItemWorldPositionAtIndex(int index)
+    {
+        if (itemsContainer == null || boundPlayer == null)
+            return itemsContainer != null ? itemsContainer.position : Vector3.zero;
+
+        // Contar cuántos items actuales hay
         List<CardData> treasures = new List<CardData>();
         if (boundPlayer.activeItems != null)
         {
             foreach (var item in boundPlayer.activeItems)
-                if (item != null && item.cardType == CardType.Treasure && !item.isEternal)
+            {
+                if (item != null && IsBoardItem(item))
                     treasures.Add(item);
+            }
         }
         if (boundPlayer.passiveItems != null)
         {
             foreach (var item in boundPlayer.passiveItems)
-                if (item != null && item.cardType == CardType.Treasure && !item.isEternal)
+            {
+                if (item != null && IsBoardItem(item))
                     treasures.Add(item);
+            }
         }
 
-        float x = 0f;
-        foreach (var treasure in treasures)
+        // Si index es -1, usar el próximo índice (conteo actual)
+        // Si index >= 0, usar ese índice
+        int targetIndex = (index == -1) ? treasures.Count : index;
+        
+        if (maxItemsPerRow <= 0) maxItemsPerRow = 5;
+
+        // Calcular fila y columna
+        int row = targetIndex / maxItemsPerRow;
+        int col = targetIndex % maxItemsPerRow;
+
+        // Direcciones según corner
+        bool isLeftSide = (currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft);
+        bool isTopSide = (currentCorner == Corner.TopLeft || currentCorner == Corner.TopRight);
+        float xDir = isLeftSide ? 1f : -1f;
+        float yDir = isTopSide ? -1f : 1f;
+
+        // Calcular posición local
+        Vector2 cardSizeLocal = GetPrefabCardLocalSize();
+        float horizStep = cardSizeLocal.x + itemSpacing;
+        float rowHeight = cardSizeLocal.y;
+        float scaledRowSpacing = rowSpacing;
+
+        float x = (itemsStartGap + col * horizStep) * xDir;
+        float y = row * (rowHeight + scaledRowSpacing) * yDir;
+
+        // Convertir a world position
+        Vector3 localPos = new Vector3(x, y, 0f);
+        Vector3 worldPos = itemsContainer.TransformPoint(localPos);
+
+        return worldPos;
+    }
+
+    /// <summary>
+    /// Calcula la posición del último item agregado (útil cuando la compra ya se realizó)
+    /// </summary>
+    public Vector3 GetLastItemWorldPosition()
+    {
+        if (itemsContainer == null || boundPlayer == null)
+            return itemsContainer != null ? itemsContainer.position : Vector3.zero;
+
+        // Contar items actuales en el MISMO ORDEN que RefreshItems
+        int itemCount = 0;
+        if (boundPlayer.activeItems != null)
         {
-            var go = Instantiate(itemCardPrefab, itemsContainer);
-            var rt = go.GetComponent<RectTransform>();
-            if (rt != null)
+            foreach (var item in boundPlayer.activeItems)
             {
-                rt.anchorMin = new Vector2(0f, 0.5f);
-                rt.anchorMax = new Vector2(0f, 0.5f);
-                rt.pivot = new Vector2(0f, 0.5f);
-                rt.anchoredPosition = new Vector2(x, 0f);
-                rt.sizeDelta = itemCardSize;
+                if (item != null && IsBoardItem(item))
+                    itemCount++;
             }
+        }
+        if (boundPlayer.passiveItems != null)
+        {
+            foreach (var item in boundPlayer.passiveItems)
+            {
+                if (item != null && IsBoardItem(item))
+                    itemCount++;
+            }
+        }
 
-            var img = go.GetComponent<Image>();
-            if (img == null) img = go.AddComponent<Image>();
-            img.preserveAspect = true;
-            img.raycastTarget = true; // habilitar raycasts para hover y preview
-            img.sprite = treasure.frontSprite;
-            img.color = Color.white;
+        // El último item está en el índice (itemCount - 1)
+        int lastIndex = Mathf.Max(0, itemCount - 1);
+        return GetItemWorldPositionAtIndex(lastIndex);
+    }
 
-            // Adjuntar preview target para cada tesoro
-            AttachPreviewTarget(go, so: treasure.sourceScriptableObject, sprite: treasure.frontSprite, data: treasure);
+    /// <summary>
+    /// Suprime el refresh automático de items (para animaciones de compra)
+    /// </summary>
+    public void SuppressItemRefresh(bool suppress)
+    {
+        suppressItemRefresh = suppress;
+    }
 
-            spawnedItems.Add(go);
-            x += itemCardSize.x + itemSpacing;
+    /// <summary>
+    /// Fuerza un refresh de items ignorando el flag de supresión
+    /// </summary>
+    public void ForceRefreshItems()
+    {
+        bool wasSuppressed = suppressItemRefresh;
+        suppressItemRefresh = false;
+        RefreshItems();
+        // El objeto eterno vive en un renderer aparte (no en itemsContainer) — sin esto, se
+        // desincronizaba de isReady cada vez que algo forzaba un refresh de items (recarga de
+        // inicio/fin de turno, etc.).
+        UpdateEternalItem();
+    }
+
+    private static readonly Color ItemDiscardHighlightColor = new Color(1f, 0.85f, 0.35f, 1f);
+    private const float ItemHighlightScaleMultiplier = 1.1f;
+    private const float ItemHighlightPulseScale = 1.08f;
+    private const float ItemHighlightPulseDuration = 0.6f;
+    private bool itemsHighlightedForDiscard = false;
+
+    /// <summary>
+    /// Resalta (tinte + pulso, mismo criterio que WorldTargetable.Highlight con las bombas)
+    /// todos los objetos mostrados en itemsContainer — usado durante la selección de descarte
+    /// por penalización de muerte, que antes solo cambiaba el color sin ningún movimiento,
+    /// dando una señal mucho más débil que el resaltado de objetivos de una bomba.
+    /// Todos los items que se muestran acá ya son válidos (RefreshItems solo pinta tesoros no
+    /// eternos), así que no hace falta filtrar cuáles resaltar.
+    /// </summary>
+    public void SetItemsHighlighted(bool on)
+    {
+        itemsHighlightedForDiscard = on;
+        foreach (var go in spawnedItems)
+        {
+            if (go == null) continue;
+            var sr = go.GetComponent<SpriteRenderer>();
+            var t = go.transform;
+            t.DOKill();
+            if (on)
+            {
+                if (sr != null) sr.color = ItemDiscardHighlightColor;
+                Vector3 baseScale = t.localScale;
+                t.DOScale(baseScale * ItemHighlightScaleMultiplier, 0.2f).SetEase(Ease.OutQuad);
+                t.DOScale(baseScale * ItemHighlightScaleMultiplier * ItemHighlightPulseScale, ItemHighlightPulseDuration)
+                    .SetEase(Ease.InOutSine)
+                    .SetLoops(-1, LoopType.Yoyo);
+            }
+            else
+            {
+                if (sr != null) sr.color = Color.white;
+            }
         }
     }
 
     private void RefreshHandFan()
+{
+    foreach (var go in spawnedHandCards)
+        if (go != null) Destroy(go);
+    spawnedHandCards.Clear();
+
+    if (handFanContainer == null || handCardPrefab == null || boundPlayer == null) return;
+
+    int handCount = boundPlayer.hand != null ? boundPlayer.hand.Count : 0;
+    // las cartas que aún van volando desde el mazo no cuentan hasta aterrizar
+    if (GameManager.Instance != null) handCount = Mathf.Max(0, handCount - GameManager.Instance.LootInFlightTo(boundPlayer.playerId));
+    if (handCount == 0) return;
+
+    for (int i = 0; i < handCount; i++)
     {
-        // Limpiar abanico anterior
-        foreach (var go in spawnedHandCards)
-            if (go != null) Destroy(go);
-        spawnedHandCards.Clear();
-
-        if (handFanContainer == null || handCardPrefab == null || boundPlayer == null) return;
-
-        int handCount = boundPlayer.hand != null ? boundPlayer.hand.Count : 0;
-        if (handCount == 0) return;
-
-        // Crear abanico de cartas bocabajo
-        for (int i = 0; i < handCount; i++)
+        var go = Instantiate(handCardPrefab, handFanContainer);
+        float offset = (i - (handCount - 1) * 0.5f) * handCardSpacing;
+        go.transform.localPosition = new Vector3(offset, 0f, 0f);
+        go.transform.localScale = new Vector3(handCardSize.x, handCardSize.y, 1f);
+        float rotation = (i - (handCount - 1) * 0.5f) * handCardRotationStep;
+        float dir = (currentCorner == Corner.BottomLeft || currentCorner == Corner.BottomRight) ? -1f : 1f;
+        go.transform.localRotation = Quaternion.Euler(0f, 0f, rotation * dir);
+        // Orden de render tipo "escalera": la carta más a la derecha (mayor i) queda arriba
+        var sr = go.GetComponent<SpriteRenderer>();
+        if (sr == null) sr = go.AddComponent<SpriteRenderer>();
+        if (characterCardRenderer != null)
         {
-            var go = Instantiate(handCardPrefab, handFanContainer);
-            var rt = go.GetComponent<RectTransform>();
-            if (rt != null)
-            {
-                rt.anchorMin = new Vector2(0.5f, 0.5f);
-                rt.anchorMax = new Vector2(0.5f, 0.5f);
-                rt.pivot = new Vector2(0.5f, 0.5f);
-
-                // Posición en abanico horizontal
-                float offset = (i - (handCount - 1) * 0.5f) * handCardSpacing;
-                rt.anchoredPosition = new Vector2(offset, 0f);
-                rt.sizeDelta = handCardSize;
-
-                // Rotación para efecto abanico
-                float rotation = (i - (handCount - 1) * 0.5f) * handCardRotationStep;
-                // Top corners: arco abierto hacia abajo (rotación normal positiva)
-                // Bottom corners: arco abierto hacia arriba (rotación invertida)
-                float dir = (currentCorner == Corner.BottomLeft || currentCorner == Corner.BottomRight) ? -1f : 1f;
-                rt.localRotation = Quaternion.Euler(0f, 0f, rotation * dir);
-            }
-
-            var img = go.GetComponent<Image>();
-            if (img == null) img = go.AddComponent<Image>();
-            img.preserveAspect = true;
-            img.raycastTarget = false;
-            img.color = Color.white;
-            // El sprite debe ser el dorso genérico de carta (asignar en prefab handCardPrefab)
-
-            spawnedHandCards.Add(go);
+            sr.sortingLayerID = characterCardRenderer.sortingLayerID;
+            sr.sortingOrder = characterCardRenderer.sortingOrder + 10 + i;
         }
+        else
+        {
+            sr.sortingOrder = 10 + i;
+        }
+        // Pequeño offset en Z para reforzar orden de selección de colliders
+        go.transform.localPosition += new Vector3(0f, 0f, -0.001f * i);
+        spawnedHandCards.Add(go);
     }
+}
 
     public void SetOrientation(Corner corner)
     {
         currentCorner = corner;
-        ApplyCornerLayout(corner);
+        ApplyWorldSpaceLayout();
     }
 
-    private void ApplyCornerLayout(Corner corner)
+    /// <summary>
+    /// Aplica el layout world-space según la esquina asignada.
+    /// Si autoLayout está desactivado pero repositionByCorner activo, reposiciona elementos según la esquina manteniendo distancias relativas.
+    /// Si autoLayout está activo, calcula posiciones absolutas según offsets configurados.
+    /// </summary>
+    private void ApplyWorldSpaceLayout()
     {
-        var nameRT = playerNameText != null ? playerNameText.rectTransform : null;
-        var charRT = characterCardImage != null ? characterCardImage.rectTransform : null;
-        var eternalRT = eternalItemImage != null ? eternalItemImage.rectTransform : null;
-        var statsRT = GetStatsPanelRect();
-        var itemsRT = itemsContainer as RectTransform;
-        var handRT = handFanContainer as RectTransform;
+        // Reposicionar en X según la esquina (izquierda/derecha) y en Y para abanicos (arriba/abajo)
+        bool isLeftSide = (currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft);
+        bool isTopSide = (currentCorner == Corner.TopLeft || currentCorner == Corner.TopRight);
+        float flipX = isLeftSide ? -1f : 1f; // izquierda = X negativo, derecha = X positivo
+        float flipY = isTopSide ? -1f : 1f; // arriba = Y negativo, abajo = Y positivo
 
-        switch (corner)
-        {
-            case Corner.TopLeft:
-                // Nombre arriba izquierda
-                Place(nameRT, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(sideMargin, -topMargin));
-                // Carta personaje izquierda centro
-                Place(charRT, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(sideMargin, 0f));
-                // Ítem eterno a la derecha del personaje
-                if (eternalRT != null)
-                    Place(eternalRT, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(sideMargin + characterToEternalX, 0f));
-                // Stats arriba (para jugadores top)
-                if (statsRT != null)
-                    Place(statsRT, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(sideMargin + characterToStatsX, statsOffsetY));
-                // Tesoros a la derecha
-                Place(itemsRT, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-sideMargin, 0f));
-                // Mano arriba centro
-                Place(handRT, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -(topMargin + handFanExtraYTop)));
-                break;
-            case Corner.TopRight:
-                Place(nameRT, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-sideMargin, -topMargin));
-                // Para respetar "eterno a la derecha del personaje", ubicamos eterno más cerca del borde y el personaje a su izquierda
-                Place(eternalRT, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-sideMargin, 0f));
-                Place(charRT, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-(sideMargin + characterToEternalX), 0f));
-                // Stats arriba (para jugadores top)
-                if (statsRT != null)
-                    Place(statsRT, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-(sideMargin + characterToStatsX), statsOffsetY));
-                // Tesoros a la izquierda
-                Place(itemsRT, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(sideMargin, 0f));
-                // Mano arriba centro
-                Place(handRT, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -(topMargin + handFanExtraYTop)));
-                break;
-            case Corner.BottomLeft:
-                Place(nameRT, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(sideMargin, bottomMargin));
-                Place(charRT, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(sideMargin, 0f));
-                if (eternalRT != null)
-                    Place(eternalRT, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(sideMargin + characterToEternalX, 0f));
-                // Stats abajo (para jugadores bottom)
-                if (statsRT != null)
-                    Place(statsRT, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(sideMargin + characterToStatsX, -statsOffsetY));
-                // Tesoros a la derecha
-                Place(itemsRT, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-sideMargin, 0f));
-                // Mano abajo centro
-                Place(handRT, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, bottomMargin - handFanExtraYBottom));
-                break;
-            case Corner.BottomRight:
-            default:
-                Place(nameRT, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-sideMargin, bottomMargin));
-                // Eterno al borde derecho, personaje a su izquierda
-                Place(eternalRT, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-sideMargin, 0f));
-                Place(charRT, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-(sideMargin + characterToEternalX), 0f));
-                // Stats abajo (para jugadores bottom)
-                if (statsRT != null)
-                    Place(statsRT, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-(sideMargin + characterToStatsX), -statsOffsetY));
-                // Tesoros a la izquierda
-                Place(itemsRT, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(sideMargin, 0f));
-                // Mano abajo centro
-                Place(handRT, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, bottomMargin - handFanExtraYBottom));
-                break;
-        }
 
-        if (statsRT == null)
+        if (!repositionByCorner) return;
+
+        // Aplicar flip sobre las posiciones ORIGINALES del prefab
+        
+        // Elementos principales
+        if (characterCardRenderer != null)
         {
-            Debug.LogWarning("[PlayerBoardDisplay] statsPanel no asignado ni detectado; el StatsPanel conservará su posición por defecto del prefab (posible centro). Asigna el campo 'statsPanel' en el prefab.");
+            characterCardRenderer.transform.localPosition = new Vector3(originalCharacterPos.x * flipX, originalCharacterPos.y, originalCharacterPos.z);
         }
-        if (handRT == null)
+        if (eternalItemRenderer != null)
         {
-            Debug.LogWarning("[PlayerBoardDisplay] handFanContainer no asignado; el abanico conservará su posición por defecto.");
+            eternalItemRenderer.transform.localPosition = new Vector3(originalEternalPos.x * flipX, originalEternalPos.y, originalEternalPos.z);
+        }
+        if (playerNameText3D != null)
+        {
+            // Aplicar flip X base
+            float baseX = originalNamePos.x * flipX;
+            
+            // Si está en el lado izquierdo Y el pivot está configurado para derecha (X=1),
+            // necesitamos compensar moviendo el texto hacia la derecha
+            var nameRect = playerNameText3D.GetComponent<RectTransform>();
+            if (nameRect != null && isLeftSide)
+            {
+                // Si el pivot está en 1 (derecha), el texto se extiende completamente a la izquierda
+                // Al voltear con flipX, necesitamos mover el texto hacia la derecha
+                float pivotX = nameRect.pivot.x;
+                if (pivotX > 0.5f) // Pivot en derecha
+                {
+                    // Compensar con el ancho multiplicado por el factor ajustable
+                    baseX += (nameRectWidth * nameRect.localScale.x * nameOffsetMultiplier);
+                }
+            }
+            
+            playerNameText3D.transform.localPosition = new Vector3(baseX, originalNamePos.y, originalNamePos.z);
+        }
+        
+        // Stats Container: mover TODO EL CONTENEDOR en X (todos los stats se mueven juntos)
+        if (statsContainer != null)
+        {
+            statsContainer.localPosition = new Vector3(originalStatsContainerPos.x * flipX, originalStatsContainerPos.y, originalStatsContainerPos.z);
+        }
+        
+        // Items container: se mueve en X
+        if (itemsContainer != null)
+        {
+            itemsContainer.localPosition = new Vector3(originalItemsContainerPos.x * flipX, originalItemsContainerPos.y, originalItemsContainerPos.z);
+        }
+        
+        // Hand fan container: se mueve en X según izq/der Y en Y según top/bottom
+        if (handFanContainer != null)
+        {
+            handFanContainer.localPosition = new Vector3(originalHandFanPos.x * flipX, originalHandFanPos.y * flipY, originalHandFanPos.z);
+        }
+        
+        // Configurar alineación de textos según el lado
+        // Alinear solo el nombre del jugador según el lado
+        if (playerNameText3D != null)
+        {
+            playerNameText3D.horizontalAlignment = isLeftSide 
+                ? TMPro.HorizontalAlignmentOptions.Left 
+                : TMPro.HorizontalAlignmentOptions.Right;
         }
     }
 
-    private RectTransform GetStatsPanelRect()
+    // === Métodos de soporte para animación de monedas (world-space) ===
+    /// <summary>
+    /// Devuelve el Transform world-space que representa el icono de monedas.
+    /// Se usa para convertir su posición a coordenadas locales del layer UI que hace la animación.
+    /// </summary>
+    public Transform GetCoinsWorldTransform()
     {
-        // Preferimos el panel asignado explícitamente
-        if (statsPanel != null) return statsPanel;
-
-        // Si no está asignado, intentamos encontrar el ancestro común de coins/health/attack
-        var coinsRT = coinsText != null ? coinsText.rectTransform : null;
-        var healthRT = healthText != null ? healthText.rectTransform : null;
-        var attackRT = attackText != null ? attackText.rectTransform : null;
-        if (coinsRT == null || healthRT == null || attackRT == null) return null;
-
-        // Subir desde coins hasta encontrar un padre que contenga a health y attack
-        Transform cursor = coinsRT.transform;
-        while (cursor != null)
-        {
-            var crt = cursor as RectTransform;
-            if (crt != null && IsAncestorOf(crt, healthRT) && IsAncestorOf(crt, attackRT))
-                return crt;
-            cursor = cursor.parent;
-        }
-        return null;
+        if (coinsIconRenderer != null) return coinsIconRenderer.transform;
+        if (coinsText3D != null) return coinsText3D.transform;
+        return transform; // fallback al root del board
     }
 
-    private bool IsAncestorOf(RectTransform ancestor, RectTransform desc)
+    /// <summary>
+    /// Sprite de la moneda para usar en la animación (icono asignado al jugador).
+    /// </summary>
+    public Sprite GetCoinSprite()
     {
-        if (ancestor == null || desc == null) return false;
-        Transform t = desc.transform;
-        while (t != null)
-        {
-            if (t == ancestor.transform) return true;
-            t = t.parent;
-        }
-        return false;
+        return coinsIconRenderer != null ? coinsIconRenderer.sprite : null;
     }
 
-    private void Place(RectTransform rt, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 anchoredPosition)
+    /// <summary>
+    /// Pequeño "pop" sobre el icono de monedas al recibir una moneda (feedback).
+    /// </summary>
+    public void PulseCoins()
     {
-        if (rt == null) return;
-        rt.anchorMin = anchorMin;
-        rt.anchorMax = anchorMax;
-        rt.pivot = pivot;
-        rt.anchoredPosition = anchoredPosition;
+        Transform t = GetCoinsWorldTransform();
+        if (t == null) return;
+        t.DOKill(complete: true);
+        var baseScale = t.localScale;
+        t.localScale = baseScale;
+        t.DOPunchScale(Vector3.one * 0.12f, 0.18f, 10, 0.9f);
     }
+
+
+
+
+
+
+
+
 
     /// <summary>
     /// Asegura y configura un CardPreviewTarget sobre un objeto dado.
@@ -523,8 +1333,9 @@ public class PlayerBoardDisplay : MonoBehaviour
         target.cardData = data;
         target.cardDataSO = (data == null) ? so : null; // si hay data, no usamos SO
         target.spriteOverride = (data == null && so == null) ? sprite : null;
-        target.showOnHover = false; // hover solo animación; preview al click
+        target.showOnHover = false; // solo click, no hover
         target.showOnClick = true;
+        target.preferLargePreview = true; // usar SIEMPRE la preview grande a la izquierda
         target.hoverScaleEnabled = true;
         // Offset por orientación del borde (levemente hacia el centro de la mesa)
         switch (currentCorner)
@@ -545,42 +1356,21 @@ public class PlayerBoardDisplay : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Hace un pequeño "pop" en el icono/rect de monedas como feedback al recibir monedas.
-    /// </summary>
-    public void PulseCoins()
-    {
-        Transform t = null;
-        if (coinsIconImage != null) t = coinsIconImage.transform;
-        else if (coinsTargetRect != null) t = coinsTargetRect.transform;
-        else if (coinsText != null) t = coinsText.transform;
-        else if (statsPanel != null) t = statsPanel.transform;
-        if (t == null) return;
 
-        // Cancelar tweens previos sobre el mismo transform para evitar acumulación
-        t.DOKill(complete: true);
-        Vector3 baseScale = t.localScale;
-        t.localScale = baseScale; // asegurar base
-        // Pequeño punch
-        t.DOPunchScale(Vector3.one * 0.12f, 0.18f, 10, 0.9f);
-    }
 
-    /// <summary>
-    /// Devuelve el RectTransform objetivo ideal para apuntar monedas voladoras.
-    /// </summary>
-    public RectTransform GetCoinsTargetRect()
-    {
-        if (coinsTargetRect != null) return coinsTargetRect;
-        if (coinsText != null) return coinsText.rectTransform;
-        if (coinsIconImage != null) return coinsIconImage.rectTransform;
-        return statsPanel;
-    }
 
-    /// <summary>
-    /// Devuelve el sprite del icono de monedas si está disponible (para que la moneda animada coincida).
-    /// </summary>
-    public Sprite GetCoinSprite()
+
+
+}
+
+/// <summary>
+/// Mantiene el badge de contadores siempre derecho en mundo aunque la carta padre gire (volteo de
+/// tapeado/recarga): sin esto, el número quedaba rotado 90° tras recargarse el objeto.
+/// </summary>
+public class CounterBadgeKeepUpright : MonoBehaviour
+{
+    private void LateUpdate()
     {
-        return coinsIconImage != null ? coinsIconImage.sprite : null;
+        transform.rotation = Quaternion.identity;
     }
 }

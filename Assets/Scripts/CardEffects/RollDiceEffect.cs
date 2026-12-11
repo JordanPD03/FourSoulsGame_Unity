@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
 /// Efecto que permite tirar un dado.
@@ -22,15 +22,15 @@ public class RollDiceEffect : CardEffect
             return;
         }
 
-        Debug.Log($"[RollDiceEffect] {player.playerName} tira un dado de {diceSides} caras");
+        // Debug.Log($"[RollDiceEffect] {player.playerName} tira un dado de {diceSides} caras");
 
         gameManager.RollDice(diceSides, (result) =>
         {
-            Debug.Log($"[RollDiceEffect] Resultado: {result}");
+            // Debug.Log($"[RollDiceEffect] Resultado: {result}");
             // Los efectos específicos basados en el resultado se implementarán
             // con efectos más específicos o en las cartas individuales
             ProcessDiceResult(result, player, card, gameManager);
-        });
+        }, player);
     }
 
     /// <summary>
@@ -39,7 +39,7 @@ public class RollDiceEffect : CardEffect
     /// </summary>
     protected virtual void ProcessDiceResult(int result, PlayerData player, CardData card, GameManager gameManager)
     {
-        Debug.Log($"[RollDiceEffect] Procesando resultado {result} (sin efecto específico)");
+        // Debug.Log($"[RollDiceEffect] Procesando resultado {result} (sin efecto específico)");
         // Las cartas específicas pueden tener su propia lógica
     }
 

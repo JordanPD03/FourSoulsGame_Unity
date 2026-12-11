@@ -161,16 +161,26 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         lastClickTime = now;
 
         // Si doble click y es Loot, intentar jugarla inmediatamente (si es legal)
-        if (isDouble && cardData != null && cardData.cardType == CardType.Loot && GameManager.Instance != null)
+        if (isDouble && cardData != null && cardData.cardType == CardType.Loot && GameManager.Instance != null
+            && NetworkPrototypeHelper.CanPlayLootNow())
         {
             var gm = GameManager.Instance;
             // No interferir si estamos en selección de descarte (muerte) u otra selección
             if (!gm.IsAwaitingLootDiscardSelection() && !gm.IsAwaitingItemDiscardSelection())
             {
-                var player = gm.GetCurrentPlayer();
+                var player = NetworkPrototypeHelper.LocalActingPlayer();
                 if (player != null)
                 {
-                    gm.RequestPlayCard(player, cardData);
+                    if (NetworkPrototypeHelper.IsRemoteClient)
+                    {
+                        int handIndex = player.hand.IndexOf(cardData);
+                        Debug.Log($"[CardUI][DIAG] Doble click en '{cardData.cardName}': handIndex={handIndex}, NetworkGameBridge.Instance={(NetworkGameBridge.Instance == null ? "NULL" : "ok")}");
+                        if (handIndex >= 0) NetworkGameBridge.Instance?.RequestPlayCardServerRpc(handIndex);
+                    }
+                    else
+                    {
+                        gm.RequestPlayCard(player, cardData);
+                    }
                     // Cerrar cualquier preview para no tapar el overlay/targeting
                     if (CardPreviewUI.Instance != null)
                     {
@@ -192,15 +202,30 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
     public void Select()
     {
         if (isSelected) return;
-        
+
+        // Asegurar selección única: deseleccionar cualquier otra carta seleccionada en la misma mano
+        if (hand != null)
+        {
+            for (int i = 0; i < hand.transform.childCount; i++)
+            {
+                var child = hand.transform.GetChild(i);
+                if (child == null || child == transform) continue;
+                var otherCard = child.GetComponent<CardUI>();
+                if (otherCard != null && otherCard != this && otherCard.IsSelected)
+                {
+                    otherCard.Deselect();
+                }
+            }
+        }
+
         isSelected = true;
-        
-        // Mostrar en el CardPreviewUI
+
+        // Evitar reabrir preview si se encuentra suprimida por una acción reciente
         if (CardPreviewUI.Instance != null)
         {
             CardPreviewUI.Instance.ShowCard(this);
         }
-        
+
         // Mantener el hover individual activo
         if (cardHover != null)
         {

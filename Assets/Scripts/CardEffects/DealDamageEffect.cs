@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using DG.Tweening;
 
 /// <summary>
@@ -39,7 +39,7 @@ public class DealDamageEffect : CardEffect
                 {
                     // Integración básica: restar vida
                     gameManager.ChangePlayerHealth(target.targetPlayer, -damageAmount);
-                    Debug.Log($"[DealDamageEffect] {target.targetPlayer.playerName} recibe {damageAmount} de daño");
+                    // Debug.Log($"[DealDamageEffect] {target.targetPlayer.playerName} recibe {damageAmount} de daño");
                 }
                 break;
             case TargetType.Monster:
@@ -52,7 +52,7 @@ public class DealDamageEffect : CardEffect
                         if (slot.HasMonster() && slot.GetMonsterData() == target.targetMonsterCard)
                         {
                             // Animar daño primero
-                            slot.PlayTakeDamageAnimation();
+                            if (!target.targetMonsterCard.damageShield) slot.PlayTakeDamageAnimation(); // con escudo (Yum Heart) no recibe daño
                             
                             // Aplicar daño después de un pequeño delay (para que se vea la animación)
                             DOVirtual.DelayedCall(0.3f, () =>
@@ -63,7 +63,7 @@ public class DealDamageEffect : CardEffect
                                 }
                             });
                             
-                            Debug.Log($"[DealDamageEffect] Monstruo '{target.targetMonsterCard.cardName}' recibe {damageAmount} de daño");
+                            // Debug.Log($"[DealDamageEffect] Monstruo '{target.targetMonsterCard.cardName}' recibe {damageAmount} de daño");
                             break;
                         }
                     }

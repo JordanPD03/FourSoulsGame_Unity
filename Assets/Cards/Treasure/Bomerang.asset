@@ -26,21 +26,39 @@ MonoBehaviour:
   rewardTreasure: 0
   rewardSoulsMin: 0
   rewardSoulsMax: 0
-  effects:
-  - {fileID: 11400000, guid: c6e718e9cf87e2c488e2ffcc8587d634, type: 2}
-  - {fileID: 11400000, guid: 0161cf85018b10b48a5cc2871b292fb3, type: 2}
+  effects: []
   hasCombatTrigger: 0
   combatTriggerRollValue: 0
   combatTriggerAttackerDamage: 0
   combatTriggerMonsterHeal: 0
   isUnique: 1
   canPlayOnOtherTurn: 1
-  isSingleUse: 1
+  isSingleUse: 0
   isPassive: 0
   isEternal: 0
   autoAssignBackSprite: 1
   lootConvertsToTreasure: 0
   lootTreasureResult: {fileID: 0}
   treasureDestroyable: 1
+  itemActivationType: 1
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 1
+  counters: 0
+  abilities:
+  - label: Robar Loot
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.92
+    cardRegionLeft: 0.02
+    cardRegionRight: 0.95
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    showAsButton: 0
+    effects:
+    - {fileID: 11400000, guid: b2e0c0de000000000000000000000011, type: 2}
   monsterRank: 0
   bossSouls: 0

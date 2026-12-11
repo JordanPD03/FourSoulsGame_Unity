@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using System.Collections.Generic;
 
 /// <summary>
@@ -176,7 +176,7 @@ public class BoardUIManager : MonoBehaviour
 
             if (debugLayoutLogs)
             {
-                Debug.Log($"[BoardUIManager] PlayerId={p.playerId} ('{p.playerName}') en lista i={i} -> offset={offset} -> corner={corner}");
+                // Debug.Log($"[BoardUIManager] PlayerId={p.playerId} ('{p.playerName}') en lista i={i} -> offset={offset} -> corner={corner}");
             }
         }
     }

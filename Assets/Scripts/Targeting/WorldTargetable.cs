@@ -11,9 +11,13 @@ public class WorldTargetable : MonoBehaviour
     [Header("Target Info")]
     public TargetType targetType;
     public int playerIndex = -1; // Para jugadores en el mundo (si aplica)
+    public DeckType deckType = DeckType.Loot; // Para objetivos de mazo (TargetType.Deck)
     
     [Header("Monster Info")]
     public CardData monsterCardUI; // Referencia al CardData del monstruo (si es un slot de monstruo)
+
+    /// <summary>Frame en que un doble clic lanzó un ataque a un jugador (para que la vista previa de la carta no se abra encima).</summary>
+    public static int AttackClickFrame = -1;
 
     private SpriteRenderer spriteRenderer;
     private BoxCollider2D boxCollider;
@@ -40,6 +44,13 @@ public class WorldTargetable : MonoBehaviour
     public float targetingPulseScale = 1.08f;
     public float targetingPulseDuration = 0.6f;
     private Tween targetingPulseTween;
+
+    [Header("Borde verde brillante (selección)")]
+    public bool useGlowBorder = true;
+    public Color glowColor = new Color(0.55f, 1f, 0.6f, 1f);
+    [Range(0.02f, 0.2f)] public float glowMargin = 0.07f; // grosor del borde (fracción del lado menor)
+    private SpriteRenderer glowRenderer;
+    private Tween glowTween;
 
     // Double click detection
     [Header("Click Settings")]
@@ -73,6 +84,17 @@ public class WorldTargetable : MonoBehaviour
         TryRegister();
     }
 
+    /// <summary>Cambia la escala "de reposo" a la que vuelven el resaltado y el hover (si la escala del objeto la define otro script).</summary>
+    public void SetBaseScale(Vector3 s) { baseScale = s; }
+
+    /// <summary>Solo TargetType.Item: índice de este objeto en la lista de opciones de la selección en curso (ItemBoardPicker).</summary>
+    [System.NonSerialized] public int pickIndex = -1;
+
+    private void OnDestroy()
+    {
+        if (glowRenderer != null) Destroy(glowRenderer.gameObject);
+    }
+
     private void OnDisable()
     {
         if (isRegistered && TargetingManager.Instance != null)
@@ -80,6 +102,7 @@ public class WorldTargetable : MonoBehaviour
             TargetingManager.Instance.Unregister(this);
         }
         isRegistered = false;
+        if (glowRenderer != null) glowRenderer.gameObject.SetActive(false);
     }
 
     private void OnValidate()
@@ -102,6 +125,7 @@ public class WorldTargetable : MonoBehaviour
 
     private void OnMouseDown()
     {
+        if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
         // Si estamos en modo targeting, procesar como objetivo
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
         {
@@ -121,7 +145,24 @@ public class WorldTargetable : MonoBehaviour
                 MonsterSlot selSlot = GetComponentInParent<MonsterSlot>();
                 if (selSlot != null)
                 {
-                    gmSel.ConfirmDeckOverlayPlacement(selSlot);
+                    if (NetworkPrototypeHelper.IsRemoteClient)
+                    {
+                        // La colocación real (y el combate que sigue) los resuelve el servidor;
+                        // acá solo se manda el índice elegido y se limpia la UI local de espera,
+                        // sin mutar el MonsterSlotManager de este cliente directamente (eso
+                        // dejaría el slot desincronizado del resto de las pantallas).
+                        var slotsList = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
+                        int slotIdx = slotsList != null ? slotsList.IndexOf(selSlot) : -1;
+                        if (slotIdx >= 0)
+                        {
+                            NetworkGameBridge.Instance?.SubmitDeckOverlaySlotServerRpc(slotIdx);
+                        }
+                        gmSel.ClearLocalDeckOverlayPendingUIOnly();
+                    }
+                    else
+                    {
+                        gmSel.ConfirmDeckOverlayPlacement(selSlot);
+                    }
                     return;
                 }
             }
@@ -136,11 +177,27 @@ public class WorldTargetable : MonoBehaviour
                 lastClickTime = now;
 
                 var gm = GameManager.Instance;
-                if (gm != null)
+                if (gm != null && NetworkPrototypeHelper.IsMyTurn())
                 {
                     var player = gm.GetCurrentPlayer();
                     if (isDouble)
                     {
+                        if (NetworkPrototypeHelper.IsRemoteClient)
+                        {
+                            if (gm.IsInCombatSlot(slot))
+                            {
+                                NetworkGameBridge.Instance?.RequestCombatRollServerRpc();
+                                return;
+                            }
+                            var slotsList = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
+                            int slotIdx = slotsList != null ? slotsList.IndexOf(slot) : -1;
+                            if (slotIdx >= 0)
+                            {
+                                NetworkGameBridge.Instance?.RequestAttackServerRpc(slotIdx);
+                                return;
+                            }
+                        }
+
                         // Si ya estamos en combate con este slot, solicitar siguiente tirada
                         if (gm.IsInCombatSlot(slot))
                         {
@@ -165,10 +222,36 @@ public class WorldTargetable : MonoBehaviour
                 CardPreviewUI.Instance.ShowMonster(slot);
             }
         }
+        // Battle Royale: doble clic sobre la carta de otro jugador = atacarlo
+        if (targetType == TargetType.Player && playerIndex >= 0)
+        {
+            float t = Time.unscaledTime;
+            bool dbl = (t - lastClickTime) <= doubleClickThreshold;
+            lastClickTime = t;
+            if (dbl) TryAttackThisPlayer();
+        }
+    }
+
+    /// <summary>Battle Royale: ataca al jugador de esta carta si es legal (en red, lo valida el servidor).</summary>
+    private void TryAttackThisPlayer()
+    {
+        var gm = GameManager.Instance;
+        if (gm == null || !NetworkPrototypeHelper.IsMyTurn() || !gm.IsBattleRoyaleActive) return;
+        var attacker = gm.GetCurrentPlayer();
+        var target = gm.GetPlayer(playerIndex);
+        if (attacker == null || target == null || attacker == target || target.health <= 0) return;
+        if (NetworkPrototypeHelper.IsRemoteClient)
+        {
+            NetworkGameBridge.Instance?.RequestAttackPlayerServerRpc(playerIndex);
+        }
+        else if (!gm.AttackPlayer(attacker, target)) return;
+        AttackClickFrame = Time.frameCount;
+        if (CardPreviewUI.Instance != null) CardPreviewUI.Instance.HidePreview();
     }
 
     private void OnMouseEnter()
     {
+        if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
         if (!enableHoverEffect) return;
         
         bool inTargeting = (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting);
@@ -197,12 +280,70 @@ public class WorldTargetable : MonoBehaviour
         }
     }
 
+
+    private static Sprite s_glowSprite;
+
+    /// <summary>Marco suave y claro (9-slice) que se estira alrededor del objeto.</summary>
+    private static Sprite GetGlowSprite()
+    {
+        if (s_glowSprite != null) return s_glowSprite;
+        const int N = 32, B = 12;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        for (int y = 0; y < N; y++)
+        {
+            for (int x = 0; x < N; x++)
+            {
+                float d = Mathf.Min(Mathf.Min(x, N - 1 - x), Mathf.Min(y, N - 1 - y)); // distancia al borde exterior
+                float a = Mathf.Clamp01(d / B);          // 0 en el borde exterior -> 1 hacia dentro
+                a = a * a * (3f - 2f * a);               // suavizado
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+        }
+        tex.Apply();
+        s_glowSprite = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 32f, 0, SpriteMeshType.FullRect, new Vector4(B, B, B, B));
+        return s_glowSprite;
+    }
+
+    /// <summary>Borde verde claro que brilla (alfa pulsante) detrás del objeto mientras es un objetivo elegible.</summary>
+    private void UpdateGlowBorder(bool on)
+    {
+        if (glowTween != null && glowTween.IsActive()) glowTween.Kill();
+        glowTween = null;
+        if (!on || !useGlowBorder || spriteRenderer == null || spriteRenderer.sprite == null)
+        {
+            if (glowRenderer != null) glowRenderer.gameObject.SetActive(false);
+            return;
+        }
+        if (glowRenderer == null)
+        {
+            var go = new GameObject("TargetGlow");
+            go.transform.SetParent(spriteRenderer.transform, false);
+            glowRenderer = go.AddComponent<SpriteRenderer>();
+            glowRenderer.sprite = GetGlowSprite();
+            glowRenderer.drawMode = SpriteDrawMode.Sliced;
+        }
+        glowRenderer.gameObject.SetActive(true);
+        glowRenderer.transform.localPosition = Vector3.zero;
+        glowRenderer.transform.localRotation = Quaternion.identity;
+        glowRenderer.transform.localScale = Vector3.one;
+        var size = spriteRenderer.sprite.bounds.size;
+        float margin = Mathf.Min(size.x, size.y) * glowMargin;
+        glowRenderer.size = new Vector2(size.x + margin * 2f, size.y + margin * 2f);
+        glowRenderer.sortingLayerID = spriteRenderer.sortingLayerID;
+        glowRenderer.sortingOrder = spriteRenderer.sortingOrder - 1; // detrás: solo asoma como borde
+        var c = glowColor; c.a = 1f;
+        glowRenderer.color = c;
+        var gr = glowRenderer;
+        glowTween = DOTween.To(() => gr.color.a, a => { var col = gr.color; col.a = a; gr.color = col; }, 0.45f, 0.5f)
+            .SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine).SetLink(gr.gameObject);
+    }
     /// <summary>
     /// Resalta el objeto (cambia color y escala)
     /// </summary>
     public void Highlight(bool highlight)
     {
         isHighlighted = highlight;
+        UpdateGlowBorder(highlight);
 
         // Cancelar animaciones previas
         transform.DOKill();
@@ -216,12 +357,12 @@ public class WorldTargetable : MonoBehaviour
         {
             spriteRenderer.color = highlightColor;
             // NO modificar baseScale, aplicar highlight sobre la escala base original
-            transform.DOScale(baseScale * highlightScaleMultiplier, 0.2f).SetEase(Ease.OutQuad);
+            transform.DOScale(baseScale * Mathf.Min(highlightScaleMultiplier, 1.04f), 0.2f).SetEase(Ease.OutQuad);
             
             // Añadir pulso si está habilitado
             if (enableTargetingPulse)
             {
-                targetingPulseTween = transform.DOScale(baseScale * highlightScaleMultiplier * targetingPulseScale, targetingPulseDuration)
+                targetingPulseTween = transform.DOScale(baseScale * Mathf.Min(highlightScaleMultiplier, 1.04f) * Mathf.Min(targetingPulseScale, 1.03f), targetingPulseDuration)
                     .SetEase(Ease.InOutSine)
                     .SetLoops(-1, LoopType.Yoyo);
             }
@@ -267,8 +408,16 @@ public class WorldTargetable : MonoBehaviour
                 selection.targetMonsterCard = monsterCardUI;
                 break;
 
+            case TargetType.Deck:
+                selection.targetDeck = deckType;
+                break;
+
             case TargetType.DiscardPile:
                 // No necesita datos adicionales
+                break;
+
+            case TargetType.Item:
+                selection.targetIndex = pickIndex;
                 break;
         }
 

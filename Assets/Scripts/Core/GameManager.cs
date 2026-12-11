@@ -1,15 +1,16 @@
-using UnityEngine;
+﻿using UnityEngine;
 using System.Collections.Generic;
 using System.Collections;
 using System;
 using DG.Tweening;
 using UnityEngine.UI;
+using Unity.Netcode;
 
 /// <summary>
 /// GameManager centralizado que controla el flujo del juego
 /// Preparado para multiplayer: separa lógica de vista y emite eventos
 /// </summary>
-public class GameManager : MonoBehaviour
+public partial class GameManager : MonoBehaviour
 {
     // Singleton
     public static GameManager Instance { get; private set; }
@@ -37,6 +38,8 @@ public class GameManager : MonoBehaviour
     [SerializeField] private DeckConfiguration treasureDeckConfig;
     [Tooltip("Configuración del mazo de Monster")]
     [SerializeField] private DeckConfiguration monsterDeckConfig;
+    [Tooltip("Configuración del mazo de habitaciones (si está vacía se carga Resources/DeckConfigs/RoomDeckConfig)")]
+    [SerializeField] private DeckConfiguration roomDeckConfig;
     
     [Header("Game Start Settings")]
     [Tooltip("Cartas que cada jugador roba al inicio de la partida")]
@@ -109,6 +112,35 @@ public class GameManager : MonoBehaviour
     public event Action<PlayerData, CardData> OnCardDiscarded;
     public event Action<PlayerData, int> OnPlayerHealthChanged;  // Player, nueva vida
     public event Action<PlayerData, int> OnPlayerCoinsChanged;   // Player, nuevas monedas
+    public event Action<PlayerData, int> OnPlayerAttackChanged;  // Player, nuevo ataque (buffs temporales, p.ej. Blood Lust)
+    public event Action<CardData> OnMonsterAttackChanged;        // Carta del monstruo cuyo attackDamage cambió (buff temporal)
+    /// <summary>Yum Heart: un jugador (p) o monstruo recibió / perdió el escudo que previene la próxima instancia de daño.</summary>
+    public event Action<PlayerData, CardData, bool> OnDamageShieldChanged;
+    // Se dispara cuando un objeto ACTIVO se usa (UseActiveItem/ResolveActiveItemWithTarget).
+    // Distinto de OnCardPlayed (que TAMBIÉN se dispara acá, para que PlayerBoardDisplay siga
+    // refrescando el tablero como siempre) porque Server_OnCardPlayedGeneric ignora cualquier
+    // carta que no sea Loot — sin este evento dedicado, ningún observador remoto se enteraba
+    // de que un objeto quedó tapeado (isReady=false).
+    // Un jugador (local de este proceso) empezó a elegir el objetivo de una carta/objeto/habilidad.
+    // NetworkGameBridge lo usa para mostrarle a los demás qué está usando mientras elige.
+    public event Action<PlayerData, CardData> OnTargetingStarted;
+    public event Action<PlayerData, CardData> OnItemActivated;
+    // Se dispara cuando un objeto activo se RECARGA (isReady false -> true), sea por el default
+    // (inicio del turno del dueño, ProcessStartTurnEffects) o por un flag especial como
+    // rechargeAtEndOfOwnerTurn (Blood Lust, ProcessEndTurnEffects). ProcessStartTurnEffects/
+    // ProcessEndTurnEffects corren SOLO en el servidor — sin este evento, la recarga (y el
+    // volteo de la carta a vertical) nunca llegaba a las pantallas de los demás jugadores.
+    public event Action<PlayerData, CardData> OnItemRecharged;
+    // Un objeto PASIVO disparó su efecto automáticamente (p.ej. Lazarus' Rags al morir). A
+    // diferencia de OnItemActivated (que requiere que el dueño haga click en "Usar"), esto
+    // nunca pasa por ninguna UI local — todos los jugadores, incluido el dueño, necesitan un
+    // aviso de qué pasó.
+    public event Action<PlayerData, CardData> OnPassiveItemTriggered;
+    // Los contadores sobre un objeto (ej: The Bone) cambiaron, sin que necesariamente cambie
+    // isReady (poner un contador SÍ tapea el objeto vía OnItemActivated, pero gastar
+    // contadores en una habilidad PaidActive no tapea nada) — evento propio para que el badge
+    // de contador en el tablero se refresque en todas las pantallas.
+    public event Action<PlayerData, CardData> OnItemCountersChanged;
     public event Action<PlayerData, CardData> OnSoulCollected;   // Player, alma recolectada
     public event Action<PlayerData> OnPlayerDamaged;
     public event Action<PlayerData> OnPlayerDied;
@@ -116,18 +148,80 @@ public class GameManager : MonoBehaviour
     public event Action<float, float> OnTurnTimerUpdated; // remaining, total
     public event Action OnTurnTimerExpired;
     public event Action<int> OnDiceRolled; // Resultado de dado (1..N)
+    // Prototipo de red: se dispara cuando la mano de un jugador cambia de tamaño sin pasar
+    // por OnCardDrawn/OnCardPlayed/OnCardDiscarded (caso de manos ajenas, donde solo se
+    // sincroniza el conteo, nunca el contenido). PlayerBoardDisplay lo usa para refrescar
+    // el abanico de mini-cartas boca abajo de los demás jugadores.
+    public event Action<PlayerData> OnHandCountChanged;
 
     // Combate (estado de bloqueo y límites de ataques)
     public event Action<PlayerData, MonsterSlot> OnCombatStarted;
     public event Action<PlayerData, MonsterSlot> OnCombatEnded;
     public event Action<List<CardData>> OnShopUpdated; // Lista de cartas reveladas (puede contener null en slots vacíos)
     public event Action<PlayerData, CardData, int> OnTreasurePurchased; // player, card, slotIndex (-1 si desde mazo)
+    // Se dispara cuando el contenido VISIBLE de un slot de monstruo cambia fuera de una tirada
+    // de combate normal (colocar un overlay desde el mazo, o derrotar/reponer un monstruo por
+    // CUALQUIER vía — combate, bomba, efecto de carta). NetworkGameBridge lo usa para avisar de
+    // inmediato a los demás clientes, sin depender de que haya un combate (isInCombat) en curso
+    // que dispare el mirror de "combate terminado" — una bomba o efecto puede matar un monstruo
+    // sin pasar nunca por BeginCombat/EndCombat, y antes eso no sincronizaba el slot para nadie.
+    public event Action<MonsterSlot> OnMonsterSlotContentChanged;
+
+    /// <summary>Wrapper público para que MonsterSlotManager (clase separada) pueda disparar el evento de arriba.</summary>
+    public void NotifyMonsterSlotContentChanged(MonsterSlot slot)
+    {
+        OnMonsterSlotContentChanged?.Invoke(slot);
+    }
+    // Disparados por ApplyDeathPenaltiesRoutine (vía BeginLootDiscardSelection/BeginItemDiscardSelection)
+    // cuando un jugador necesita elegir qué descartar por penalización de muerte. NetworkGameBridge
+    // los usa para avisarle a ESE jugador específico (si no es el local) que debe elegir en su
+    // propia pantalla.
+    public event Action<PlayerData> OnLootDiscardSelectionBegan;
+    public event Action<PlayerData> OnItemDiscardSelectionBegan;
+    // Disparados cuando la selección se resuelve por TIMEOUT (nadie eligió a tiempo) para que
+    // el cliente remoto afectado sepa que debe cerrar su UI local — la resolución interactiva
+    // (ConfirmLootDiscardSelection/ConfirmItemDiscardSelection) ya la cierra por su cuenta
+    // desde el lado del cliente, esto solo cubre el caso de timeout.
+    public event Action<PlayerData> OnLootDiscardSelectionTimedOut;
+    public event Action<PlayerData> OnItemDiscardSelectionTimedOut;
+    // Se dispara al final de ProcessEndTurnEffects, después de curar a todos los jugadores y
+    // monstruos a vida completa (regla oficial de fin de turno). Sin parámetros porque afecta a
+    // todos por igual — NetworkGameBridge lo usa para mandar un snapshot de vida de monstruos a
+    // los demás clientes (el polling normal solo vigila el slot en combate activo, y acá no hay
+    // ningún combate en curso).
+    public event Action OnTurnEndHealingApplied;
+    // Se dispara cuando ApplyDeathPenaltiesRoutine descarta una carta de Loot de la mano del
+    // jugador (automático con 1 sola opción, o tras elegir/timeout con varias). A diferencia de
+    // jugar una carta, este descarte NUNCA dispara OnCardPlayed, así que CardPlayedAtIndexClientRpc
+    // (el único mecanismo que hasta ahora sacaba una carta de la mano MIRRORED en red) nunca
+    // corría acá — la mano de red del jugador (la propia, si es remoto, y el conteo que ven los
+    // demás) nunca se achicaba, dejando el abanico desincronizado.
+    // El int es el ÍNDICE que tenía la carta en la mano del servidor antes de descartarla: los clientes
+    // deben sacar ESA posición (no la primera con el mismo cardId) o su orden de mano diverge.
+    public event Action<PlayerData, CardData, int> OnDeathPenaltyLootDiscarded;
+    // Mismo problema que arriba pero para el objeto no eterno destruido por la penalización de
+    // muerte: player.activeItems/passiveItems.Remove(...) solo muta la copia LOCAL del proceso
+    // que corre ApplyDeathPenaltiesRoutine (el servidor). Ni los observadores ni el propio
+    // jugador remoto (viendo su propio tablero) tenían forma de enterarse — Network_MirrorCardDiscarded
+    // solo agrega la carta a la pila de descarte, nunca la saca de activeItems/passiveItems.
+    // El float[3] (worldPos) es la posición en el tablero desde donde debe salir volando el
+    // item hacia el descarte — calculada en el servidor ANTES de sacarlo de activeItems/
+    // passiveItems (después ya no hay de dónde leerla). Se manda a los observadores para que
+    // TAMBIÉN puedan animar el vuelo en su propia pantalla (antes solo el servidor lo hacía
+    // localmente — todos los demás dependían del watchdog de 2.5s, sin ninguna animación real).
+    public event Action<PlayerData, CardData, Vector3> OnDeathPenaltyItemDiscarded;
+    // Se dispara UNA VEZ, después de que un jugador terminó de pagar TODAS sus penalizaciones
+    // de muerte (moneda, loot, objeto). Corre siempre en el servidor (ApplyDeathPenaltiesRoutine
+    // es server-only). Usado por objetos pasivos con trigger de muerte (p.ej. Lazarus' Rags:
+    // "cada vez que mueras, después de pagar las penalizaciones, gana +1 tesoro").
+    public event Action<PlayerData> OnDeathPenaltyPaid;
 
     private bool isInCombat = false;
     private PlayerData combatPlayer = null;
     private MonsterSlot combatSlot = null;
     private bool combatAwaitingRoll = false;   // true cuando el jugador puede solicitar la siguiente tirada
     private bool combatIsRolling = false;      // true durante la resolución de una tirada
+    private int combatRollAttackBonus = 0;      // +ataque que solo vale para la tirada de ataque en curso (Curved Horn)
     private bool combatRollRequested = false;  // bandera para avanzar a la siguiente tirada
     // Anuncios de turno: no anunciar hasta que el setup esté completo (tras selección de personaje)
     private bool isReadyForTurnAnnouncements = false;
@@ -140,6 +234,15 @@ public class GameManager : MonoBehaviour
     private System.Action<CardData> onLootDiscardSelected = null;
     private PlayerData lootSelectionPlayer = null;
     private CardData pendingLootSelectionCandidate = null;
+
+    // Todo el estado de arriba (y su equivalente para objetos) es GLOBAL, no por jugador — dos
+    // muertes casi simultáneas (p.ej. una fuera de combate por bomba y otra en combate, o dos
+    // bombas seguidas que matan a dos jugadores distintos) podían correr ApplyDeathPenaltiesRoutine
+    // en paralelo y pisarse esos campos compartidos entre sí, dejando awaitingLootDiscardSelection/
+    // awaitingItemDiscardSelection en un estado inconsistente que bloqueaba EndCurrentTurn para
+    // siempre. Este lock serializa: la segunda muerte espera a que la primera penalización
+    // termine del todo antes de arrancar la suya.
+    private bool _deathPenaltyInProgress = false;
 
     // Monedas: animación pendiente esperando llegada al descarte (para Loot)
     private bool pendingCoinWaitForDiscard = false;
@@ -176,17 +279,45 @@ public class GameManager : MonoBehaviour
 
     private void Start()
     {
-        Debug.Log("[GameManager] ===== INICIANDO GAME MANAGER =====");
-        Debug.Log($"[GameManager] TurnAnnouncerUI asignado: {turnAnnouncerUI != null}");
-        Debug.Log($"[GameManager] PlayerHandUI asignado: {playerHandUI != null}");
-        Debug.Log($"[GameManager] DiceRollerUI asignado: {diceRollerUI != null}");
+    // Startup logs pruned for cleanliness
         EnsureUISingletons();
+        // Vista de la cadena de efectos (se construye sola en runtime).
+        if (GetComponent<ChainUI>() == null) gameObject.AddComponent<ChainUI>();
+        if (GetComponent<DeckRearrangeUI>() == null) gameObject.AddComponent<DeckRearrangeUI>();
+        if (GetComponent<RoomChangePromptUI>() == null) gameObject.AddComponent<RoomChangePromptUI>();
+        if (GetComponent<RoomUI>() == null) gameObject.AddComponent<RoomUI>();
+        if (GetComponent<ShopPriceBinder>() == null) gameObject.AddComponent<ShopPriceBinder>();
+        if (GetComponent<DeckTargetBinder>() == null) gameObject.AddComponent<DeckTargetBinder>();
+        if (GetComponent<DiscardBrowserUI>() == null) gameObject.AddComponent<DiscardBrowserUI>();
+        OnCombatStarted += ShowCombatMarker;
+        OnCombatEnded += (pl, sl) => HideCombatMarker();
         
         // Suscribirse a eventos del TurnAnnouncer si está asignado
         TrySubscribeTurnAnnouncer();
-        
-        InitializeGame();
+
+        if (NetworkManager.Singleton == null)
+        {
+            // Sin NetworkManager en escena: comportamiento local/hotseat de siempre.
+            InitializeGame();
+        }
+        else
+        {
+            // Modo en red (prototipo): asegurar jugadores base, pero esperar a que
+            // NetworkGameBridge llame a InitializeGame() cuando el servidor arranque
+            // (host = servidor autoritativo; los clientes esperan datos sincronizados).
+            EnsurePlayersInitialized();
+        }
+
+        // Inicializar sistema de pila/priority si existe en escena; si no, crearlo.
+        if (EffectStackManagerInstance == null)
+        {
+            var stackGO = new GameObject("EffectStackManager");
+            EffectStackManagerInstance = stackGO.AddComponent<EffectStackManager>();
+        }
     }
+
+    // Referencia al manejador de pila de efectos
+    public EffectStackManager EffectStackManagerInstance { get; private set; }
 
     private void EnsureUISingletons()
     {
@@ -217,19 +348,19 @@ public class GameManager : MonoBehaviour
 
     private void TrySubscribeTurnAnnouncer()
     {
-        Debug.Log("[GameManager] TrySubscribeTurnAnnouncer llamado");
+    // Pruned verbose log
         if (turnAnnouncerUI == null)
         {
             Debug.LogWarning("[GameManager] TurnAnnouncerUI es NULL, no se puede suscribir");
             return;
         }
-        Debug.Log("[GameManager] Suscribiendo a eventos de TurnAnnouncerUI...");
+    // Pruned verbose log
         // Evitar dobles suscripciones: quitar por si acaso y volver a añadir
         turnAnnouncerUI.OnAnimationStarted -= HandleTurnBannerStarted;
         turnAnnouncerUI.OnAnimationComplete -= HandleTurnBannerCompleted;
         turnAnnouncerUI.OnAnimationStarted += HandleTurnBannerStarted;
         turnAnnouncerUI.OnAnimationComplete += HandleTurnBannerCompleted;
-        Debug.Log("[GameManager] Suscripción a TurnAnnouncerUI completada");
+    // Pruned verbose log
     }
 
     private void OnValidate()
@@ -243,12 +374,45 @@ public class GameManager : MonoBehaviour
 
     private void Update()
     {
+        if (NetworkManager.Singleton == null || NetworkManager.Singleton.IsServer) { UpdateDeckRearrangeTimeout(); UpdateRoomPromptTimeout(); UpdateCardDecisionTimeout(); }
+        ReconcilePassiveMaxHealth();
+        ReconcilePassiveAttack();
+        // Watchdog: si una pila de descarte lleva suprimida (esperando que un vuelo la
+        // desbloquee al terminar) más de lo que cualquier animación real debería tardar, algo
+        // se perdió en el camino (p.ej. un descarte en red que no tiene ningún vuelo asociado
+        // en este cliente) — se libera igual para no dejarla trabada para siempre.
+        if (_discardSuppressStartTime.Count > 0)
+        {
+            System.Collections.Generic.List<CardType> expired = null;
+            foreach (var kvp in _discardSuppressStartTime)
+            {
+                if (Time.unscaledTime - kvp.Value > DiscardSuppressWatchdogSeconds)
+                {
+                    (expired ??= new System.Collections.Generic.List<CardType>()).Add(kvp.Key);
+                }
+            }
+            if (expired != null)
+            {
+                foreach (var type in expired)
+                {
+                    Debug.LogWarning($"[GameManager][DIAG] Watchdog: supresión de descarte de {type} llevaba más de {DiscardSuppressWatchdogSeconds}s sin resolverse, se libera.");
+                    ForceClearDiscardSuppression(type);
+                }
+            }
+        }
+
         // ========== CONTROLES DE PRUEBA (TEMPORAL) ==========
         PlayerData testPlayer = GetCurrentPlayer();
         if (testPlayer == null) return;
 
+        // Prototipo de red: el temporizador solo lo controla el lado autoritativo
+        // (sin red = comportamiento local de siempre; en red, solo el servidor/host).
+        // Los clientes reciben el valor ya calculado por NetworkGameBridge (mirror) y
+        // no deben tickearlo ni expirarlo por su cuenta, o divergirían del servidor.
+        bool isAuthoritative = NetworkManager.Singleton == null || NetworkManager.Singleton.IsServer;
+
         // Temporizador de turno
-        if (turnTimerActive)
+        if (turnTimerActive && isAuthoritative)
         {
             // Pausar durante animaciones/eventos críticos
             if (turnTimerPauseCount <= 0)
@@ -262,7 +426,7 @@ public class GameManager : MonoBehaviour
             {
                 turnTimerActive = false;
                 OnTurnTimerExpired?.Invoke();
-                Debug.Log("[GameManager] Turn time expired. Ending turn.");
+                // Keep behavior, drop log
                 EndCurrentTurn();
                 return;
             }
@@ -302,7 +466,7 @@ public class GameManager : MonoBehaviour
             if (souls.Count > 0)
             {
                 testPlayer.activeItems.Remove(souls[souls.Count - 1]);
-                Debug.Log($"[GameManager] Removida un alma. Total: {souls.Count - 1}");
+                
             }
         }
 
@@ -311,7 +475,7 @@ public class GameManager : MonoBehaviour
         {
             testPlayer.maxHealth++;
             OnPlayerHealthChanged?.Invoke(testPlayer, testPlayer.health);
-            Debug.Log($"[GameManager] Vida máxima aumentada a {testPlayer.maxHealth}");
+            
         }
 
         if (Input.GetKeyDown(KeyCode.I))
@@ -322,7 +486,7 @@ public class GameManager : MonoBehaviour
                 if (testPlayer.health > testPlayer.maxHealth)
                     testPlayer.health = testPlayer.maxHealth;
                 OnPlayerHealthChanged?.Invoke(testPlayer, testPlayer.health);
-                Debug.Log($"[GameManager] Vida máxima reducida a {testPlayer.maxHealth}");
+                
             }
         }
 
@@ -331,7 +495,7 @@ public class GameManager : MonoBehaviour
         {
             if (CanPerformAction(testPlayer, "EndTurn"))
             {
-                Debug.Log("[GameManager] Tecla T presionada: terminar turno");
+                
                 EndCurrentTurn();
             }
             else
@@ -343,10 +507,10 @@ public class GameManager : MonoBehaviour
         // LANZAR DADO (prueba)
         if (Input.GetKeyDown(KeyCode.R)) // R = Roll dice 1d6
         {
-            Debug.Log("[GameManager] Tecla R: Lanzar 1d6");
+            
             RollDice(6, result =>
             {
-                Debug.Log($"[GameManager] Resultado del dado: {result}");
+                
             });
         }
         // ====================================================
@@ -365,11 +529,13 @@ public class GameManager : MonoBehaviour
     public void PauseTurnTimer()
     {
         turnTimerPauseCount++;
+        Debug.Log($"[GameManager][DIAG] PauseTurnTimer: turnTimerPauseCount={turnTimerPauseCount}");
     }
 
     public void ResumeTurnTimer()
     {
         turnTimerPauseCount = Mathf.Max(0, turnTimerPauseCount - 1);
+        Debug.Log($"[GameManager][DIAG] ResumeTurnTimer: turnTimerPauseCount={turnTimerPauseCount}");
     }
 
     // Forzar que el temporizador no quede pausado por error
@@ -379,35 +545,32 @@ public class GameManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Inicializa el juego con jugadores y mazos
+    /// Inicializa el juego con jugadores y mazos.
+    /// Internal (en vez de private) para que NetworkGameBridge pueda dispararlo
+    /// en el servidor/host cuando arranca una sesión en red.
     /// </summary>
-    private void InitializeGame()
+    internal void InitializeGame()
     {
-        Debug.Log("[GameManager] InitializeGame() llamado");
-        
         // Asegurar que exista al menos un jugador y que tengan nombres válidos
         EnsurePlayersInitialized();
-        
-        Debug.Log($"[GameManager] Jugadores inicializados: {players.Count}");
-        if (players.Count > 0)
-            Debug.Log($"[GameManager] Jugador 0: {players[0].playerName}");
+        // (Log removido) players.Count
 
-        // Iniciar selección de personajes antes de continuar
-        var csUI = CharacterSelectionUI.Instance;
-        if (csUI == null)
+        // En red, NetworkGameBridge conduce su propio flujo de selección de personajes
+        // (cada jugador elige el suyo desde su pantalla) y llama a ContinueGameSetup()
+        // cuando termina. La pantalla local de CharacterSelectionUI no se usa en este modo.
+        if (NetworkManager.Singleton != null)
         {
-            // Búsqueda de respaldo, incluso en objetos inactivos
-            csUI = FindObjectOfType<CharacterSelectionUI>(includeInactive: true);
-            if (csUI != null)
-            {
-                Debug.Log("[GameManager] CharacterSelectionUI encontrado por búsqueda (incl. inactivos)");
-            }
+            return;
         }
 
+        // Iniciar selección de personajes antes de continuar
+        CharacterSelectionUI csUI = CharacterSelectionUI.Instance;
+        if (csUI == null)
+        {
+            csUI = FindObjectOfType<CharacterSelectionUI>(includeInactive: true);
+        }
         if (csUI != null)
         {
-            Debug.Log("[GameManager] Iniciando selección de personajes...");
-            // Asegurar que el canvas raíz esté activo para que el UI sea visible
             if (!csUI.gameObject.activeSelf)
             {
                 csUI.gameObject.SetActive(true);
@@ -422,23 +585,56 @@ public class GameManager : MonoBehaviour
     }
     
     /// <summary>
+    /// Se dispara dentro de ContinueGameSetup() justo después de que los mazos quedan
+    /// listos (recién mezclados, o recién aplicados por red), y con los personajes ya
+    /// asignados. NetworkGameBridge se suscribe a esto (solo actúa en el servidor) para
+    /// capturar el orden de los mazos + personajes y enviarlos a los clientes antes de
+    /// que el resto del setup (ítems eternos, slots de monstruos, tienda, manos) consuma
+    /// esos mazos. Se dispara igual en el cliente al correr su propio ContinueGameSetup(),
+    /// pero ahí no tiene efecto (el bridge solo actúa si NetworkManager.Singleton.IsServer).
+    /// </summary>
+    public event Action OnReadyForNetworkSync;
+
+    /// <summary>
     /// Llamado cuando todos los jugadores han seleccionado sus personajes
     /// </summary>
     private void OnCharacterSelectionComplete()
     {
-        Debug.Log("[GameManager] Selección de personajes completada");
         ContinueGameSetup();
     }
-    
+
+    // true cuando los mazos ya fueron aplicados externamente (sincronizados por red)
+    // en vez de generados/mezclados localmente. Ver ApplySyncedDecks().
+    private bool networkDecksApplied = false;
+
     /// <summary>
-    /// Continúa con la configuración del juego después de la selección de personajes
+    /// Continúa con la configuración del juego después de la selección de personajes.
+    /// Internal para que NetworkGameBridge pueda dispararlo en cada cliente una vez
+    /// aplicó los personajes y mazos sincronizados desde el servidor.
     /// </summary>
-    private void ContinueGameSetup()
+    internal void ContinueGameSetup()
     {
-        // Crear y mezclar mazos
-        CreateTestCards();
+        // Crear y mezclar mazos (se omite si ya fueron sincronizados por red, para
+        // no pisar el orden ya acordado con el servidor)
+        if (!networkDecksApplied)
+        {
+            CreateTestCards();
+        }
+
+        // Punto de sincronización de red: mazos listos (mezclados o ya aplicados) y
+        // personajes ya asignados, pero todavía sin consumir por el resto del setup.
+        OnReadyForNetworkSync?.Invoke();
 
         // Otorgar ítems eternos de personaje a cada jugador para que sean funcionales/visibles
+        // Estado inicial de la habilidad del personaje: lista para TODOS (los que aún no tuvieron turno
+        // también pueden responder fuera de turno). Se hace explícito acá en vez de confiar en el
+        // inicializador del campo.
+        foreach (var pl in players)
+        {
+            if (pl == null) continue;
+            pl.characterAbilityReady = true;
+            pl.lootPlaysRemaining = 0;
+        }
         GrantCharacterEternals();
 
         // Llenar los slots iniciales de monstruos ahora que los mazos existen
@@ -456,8 +652,11 @@ public class GameManager : MonoBehaviour
         // Construir la mano visual del jugador actual con las cartas iniciales
         RebuildCurrentPlayerHandUI();
 
-        Debug.Log("[GameManager] Llamando a StartPlayerTurn(0)...");
+        // Log removido
         // Comenzar el juego
+        // Primera habitación (tras repartir cartas y monedas): se voltea la cima del mazo de habitaciones
+        RevealInitialRoom();
+
         StartPlayerTurn(0);
     }
 
@@ -475,6 +674,14 @@ public class GameManager : MonoBehaviour
             foreach (var itemSO in so.eternalItems)
             {
                 if (itemSO == null) continue;
+                // Seguridad: nunca otorgar dos veces el mismo eterno (si este método corriera 2 veces,
+                // el jugador tendría 2 D6 y 2 botones de reroll en la ventana de tirada).
+                if (p.activeItems.Exists(c => c != null && c.isEternal && c.cardId == itemSO.cardId)
+                    || p.passiveItems.Exists(c => c != null && c.isEternal && c.cardId == itemSO.cardId))
+                {
+                    Debug.LogWarning($"[GameManager][DIAG] GrantCharacterEternals: {p.playerName} ya tenía el eterno '{itemSO.cardName}', se omite el duplicado.");
+                    continue;
+                }
                 var data = itemSO.ToCardData();
                 data.isEternal = true;
                 // Añadir al set correspondiente
@@ -511,7 +718,7 @@ public class GameManager : MonoBehaviour
             shopRevealed.Add(c);
         }
         OnShopUpdated?.Invoke(new List<CardData>(shopRevealed));
-        Debug.Log($"[GameManager] Tienda inicializada con {clamped} slots");
+        // Debug.Log($"[GameManager] Tienda inicializada con {clamped} slots");
     }
 
     /// <summary>
@@ -546,13 +753,14 @@ public class GameManager : MonoBehaviour
         {
             reason = "No hay carta en ese slot"; return false;
         }
-        if (player.coins < 10)
+        int price = GetTreasurePrice(player);
+        if (player.coins < price)
         {
             reason = "No tienes suficientes monedas"; return false;
         }
 
-        // Cobrar 10 monedas
-        ChangePlayerCoins(player, -10);
+        // Cobrar el precio actual (10, o 5 con Blessing of Steam)
+        if (price > 0) ChangePlayerCoins(player, -price);
 
         // Entregar carta al jugador (tesoro activo o pasivo)
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
@@ -566,7 +774,7 @@ public class GameManager : MonoBehaviour
         shopRevealed[slotIndex] = replacement;
         OnShopUpdated?.Invoke(new List<CardData>(shopRevealed));
 
-        Debug.Log($"[GameManager] {player.playerName} compró '{card.cardName}' del slot {slotIndex}. Reemplazado por '{replacement?.cardName ?? "(vacío)"}'");
+        // Debug.Log($"[GameManager] {player.playerName} compró '{card.cardName}' del slot {slotIndex}. Reemplazado por '{replacement?.cardName ?? "(vacío)"}'");
         return true;
     }
 
@@ -578,18 +786,37 @@ public class GameManager : MonoBehaviour
         bought = null; reason = null;
         if (player == null) { reason = "Jugador inválido"; return false; }
         if (!CanPerformAction(player, "Buy")) { reason = "No puedes comprar ahora"; return false; }
-        if (player.coins < 10) { reason = "No tienes suficientes monedas"; return false; }
+        int deckPrice = GetTreasurePrice(player);
+        if (player.coins < deckPrice) { reason = "No tienes suficientes monedas"; return false; }
 
         var card = DrawTopTreasure();
         if (card == null) { reason = "No hay cartas en el mazo de tesoros"; return false; }
 
-        ChangePlayerCoins(player, -10);
+        if (deckPrice > 0) ChangePlayerCoins(player, -deckPrice);
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
         OnCardPlayed?.Invoke(player, card);
         OnTreasurePurchased?.Invoke(player, card, -1);
         bought = card;
-        Debug.Log($"[GameManager] {player.playerName} compró del mazo '{card.cardName}'");
+        // Debug.Log($"[GameManager] {player.playerName} compró del mazo '{card.cardName}'");
         return true;
+    }
+
+    /// <summary>
+    /// Da un tesoro del mazo directamente a un jugador, sin costo (a diferencia de
+    /// TryBuyFromTreasureDeck). Usado por efectos como Lazarus' Rags ("gana +1 tesoro").
+    /// Reutiliza el mismo camino de eventos (OnCardPlayed/OnTreasurePurchased) que una compra
+    /// real, así la animación de vuelo y el mirror a observadores ya existentes cubren esto
+    /// sin cambios adicionales.
+    /// </summary>
+    public CardData GrantTreasureToPlayer(PlayerData player)
+    {
+        if (player == null) return null;
+        var card = DrawTopTreasure();
+        if (card == null) return null;
+        (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
+        OnCardPlayed?.Invoke(player, card);
+        OnTreasurePurchased?.Invoke(player, card, -1);
+        return card;
     }
 
     /// <summary>
@@ -606,7 +833,7 @@ public class GameManager : MonoBehaviour
             shopRevealed.Add(DrawTopTreasure());
         }
         OnShopUpdated?.Invoke(new List<CardData>(shopRevealed));
-        Debug.Log($"[GameManager] Tienda expandida a {shopRevealed.Count} slots");
+        // Debug.Log($"[GameManager] Tienda expandida a {shopRevealed.Count} slots");
         return true;
     }
 
@@ -620,7 +847,7 @@ public class GameManager : MonoBehaviour
                 treasureDeck.AddRange(treasureDiscard);
                 treasureDiscard.Clear();
                 ShuffleDeck(treasureDeck);
-                Debug.Log("[GameManager] Tesoro: mazo vacío, rebarajado desde descarte");
+                // Debug.Log("[GameManager] Tesoro: mazo vacío, rebarajado desde descarte");
             }
         }
         if (treasureDeck.Count == 0) return null;
@@ -682,7 +909,7 @@ public class GameManager : MonoBehaviour
             }
         }
 
-        Debug.Log($"[GameManager] Mano inicial construida: {player.hand.Count} cartas");
+        // Debug.Log($"[GameManager] Mano inicial construida: {player.hand.Count} cartas");
     }
 
     /// <summary>
@@ -690,21 +917,27 @@ public class GameManager : MonoBehaviour
     /// </summary>
     private void SetupStartingResources()
     {
-        Debug.Log($"[GameManager] Dando recursos iniciales: {startingHandSize} cartas y {startingCoins} monedas por jugador");
+        // Debug.Log($"[GameManager] Dando recursos iniciales: {startingHandSize} cartas y {startingCoins} monedas por jugador");
         
         foreach (var player in players)
         {
             // Dar monedas iniciales
             player.coins = startingCoins;
-            Debug.Log($"[GameManager] {player.playerName} recibe {startingCoins} monedas iniciales");
-            
+            // Los tableros (PlayerBoardDisplay) ya se vincularon y pintaron sus stats ANTES de
+            // este punto (TrySetup corre antes que ContinueGameSetup/SetupStartingResources) —
+            // sin este evento, seguían mostrando lo que tuviera player.coins en el momento del
+            // bind (en red, la copia de un jugador remoto podía traer un valor viejo de una
+            // sesión de Play anterior sin domain reload) hasta el primer ChangePlayerCoins real.
+            OnPlayerCoinsChanged?.Invoke(player, player.coins);
+            // Debug.Log($"[GameManager] {player.playerName} recibe {startingCoins} monedas iniciales");
+
             // Robar cartas iniciales (sin animación)
             for (int i = 0; i < startingHandSize; i++)
             {
                 CardData card = DrawCard(DeckType.Loot, player);
                 if (card != null)
                 {
-                    Debug.Log($"[GameManager] {player.playerName} roba carta inicial: {card.cardName}");
+                    // Debug.Log($"[GameManager] {player.playerName} roba carta inicial: {card.cardName}");
                 }
                 else
                 {
@@ -713,7 +946,7 @@ public class GameManager : MonoBehaviour
                 }
             }
             
-            Debug.Log($"[GameManager] {player.playerName} comienza con {player.hand.Count} cartas y {player.coins}¢");
+            // Debug.Log($"[GameManager] {player.playerName} comienza con {player.hand.Count} cartas y {player.coins}¢");
         }
     }
 
@@ -759,7 +992,7 @@ public class GameManager : MonoBehaviour
         if (lootDeckConfig != null)
         {
             LoadDeckFromConfiguration(lootDeckConfig, ref lootDeck);
-            Debug.Log($"[GameManager] Mazo de Loot cargado desde configuración: {lootDeck.Count} cartas");
+            // Debug.Log($"[GameManager] Mazo de Loot cargado desde configuración: {lootDeck.Count} cartas");
         }
         else
         {
@@ -780,21 +1013,38 @@ public class GameManager : MonoBehaviour
         if (treasureDeckConfig != null)
         {
             LoadDeckFromConfiguration(treasureDeckConfig, ref treasureDeck);
-            Debug.Log($"[GameManager] Mazo de Treasure cargado: {treasureDeck.Count} cartas");
+            // Debug.Log($"[GameManager] Mazo de Treasure cargado: {treasureDeck.Count} cartas");
         }
 
         if (monsterDeckConfig != null)
         {
             LoadDeckFromConfiguration(monsterDeckConfig, ref monsterDeck);
-            Debug.Log($"[GameManager] Mazo de Monster cargado: {monsterDeck.Count} cartas");
+            // Debug.Log($"[GameManager] Mazo de Monster cargado: {monsterDeck.Count} cartas");
+        }
+
+        var roomCfg = GetRoomDeckConfig();
+        if (roomCfg != null)
+        {
+            LoadDeckFromConfiguration(roomCfg, ref roomDeck);
+        }
+        else
+        {
+            Debug.LogWarning("[GameManager] No hay configuración del mazo de habitaciones (Resources/DeckConfigs/RoomDeckConfig); no habrá habitaciones.");
         }
 
         // Mezclar los mazos
         ShuffleDeck(lootDeck);
         ShuffleDeck(treasureDeck);
         ShuffleDeck(monsterDeck);
+        ShuffleDeck(roomDeck);
+        // Habitaciones que no pueden abrir la partida (p.ej. las de dados): se intercambian con la primera permitida
+        if (roomDeck.Count > 1 && roomDeck[0].roomNotFirst)
+        {
+            int ok = roomDeck.FindIndex(c => c != null && !c.roomNotFirst);
+            if (ok > 0) { var t = roomDeck[0]; roomDeck[0] = roomDeck[ok]; roomDeck[ok] = t; }
+        }
         
-        Debug.Log($"[GameManager] Mazos creados y mezclados");
+        // Debug.Log($"[GameManager] Mazos creados y mezclados");
     }
 
     /// <summary>
@@ -832,10 +1082,10 @@ public class GameManager : MonoBehaviour
         }
         if (skippedEternals > 0)
         {
-            Debug.Log($"[GameManager] Excluidas {skippedEternals} cartas eternas del mazo de Tesoros ({config.deckName})");
+            // Debug.Log($"[GameManager] Excluidas {skippedEternals} cartas eternas del mazo de Tesoros ({config.deckName})");
         }
         
-        Debug.Log($"[GameManager] Cargadas {deck.Count} cartas desde {config.deckName}");
+        // Debug.Log($"[GameManager] Cargadas {deck.Count} cartas desde {config.deckName}");
     }
 
     /// <summary>
@@ -861,7 +1111,7 @@ public class GameManager : MonoBehaviour
     {
         if (isDrawing)
         {
-            Debug.Log("[GameManager] Ya se está robando una carta, espera...");
+            // Debug.Log("[GameManager] Ya se está robando una carta, espera...");
             return;
         }
 
@@ -884,7 +1134,7 @@ public class GameManager : MonoBehaviour
 
         if (drawnCard == null)
         {
-            Debug.Log("[GameManager] No hay más cartas en el mazo.");
+            // Debug.Log("[GameManager] No hay más cartas en el mazo.");
             // Avanzar igualmente a fase de Acción para no atascar el flujo
             ChangePhase(GamePhase.Action);
             return;
@@ -893,7 +1143,8 @@ public class GameManager : MonoBehaviour
     // Pausar timer durante la animación de robo
     PauseTurnTimer();
 
-    // Iniciar animación hacia la mano del jugador actual
+        // Iniciar animación hacia la mano del jugador actual (o hacia su tablero, si no es
+        // el jugador local — ver el chequeo dentro de DrawCardAnimationRoutine).
         StartCoroutine(DrawCardAnimationRoutine(drawnCard, currentPlayer));
 
         // Cambiar a fase de acción después de robar
@@ -910,20 +1161,138 @@ public class GameManager : MonoBehaviour
         
         if (UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var board) && board != null)
         {
-            var handContainer = board.handFanContainer as RectTransform;
+            // Nuevo: soportar Transform world-space (no solo RectTransform)
+            var handContainer = board.handFanContainer;
             if (handContainer != null)
             {
-                Camera cam = null;
-                var canvas = handContainer.GetComponentInParent<Canvas>();
-                if (canvas != null) cam = canvas.worldCamera;
-                if (cam == null) cam = Camera.main;
-                
-                Vector3 worldPos = handContainer.TransformPoint(handContainer.rect.center);
-                return UnityEngine.RectTransformUtility.WorldToScreenPoint(cam, worldPos);
+                // Si es RectTransform (legacy), usar el método anterior
+                var handRT = handContainer as RectTransform;
+                if (handRT != null)
+                {
+                    Camera cam = null;
+                    var canvas = handRT.GetComponentInParent<Canvas>();
+                    if (canvas != null) cam = canvas.worldCamera;
+                    if (cam == null) cam = Camera.main;
+                    
+                    Vector3 worldPos = handRT.TransformPoint(handRT.rect.center);
+                    return UnityEngine.RectTransformUtility.WorldToScreenPoint(cam, worldPos);
+                }
+                else
+                {
+                    // World-space Transform: convertir posición del mundo a pantalla
+                    Camera cam = Camera.main;
+                    if (cam != null)
+                    {
+                        Vector3 screenPos = cam.WorldToScreenPoint(handContainer.position);
+                        return new Vector2(screenPos.x, screenPos.y);
+                    }
+                }
             }
         }
         
         return null;
+    }
+
+    /// <summary>
+    /// Igual que TryGetPlayerHandScreenPosition pero devuelve una posición world-space
+    /// compatible con Camera.main.ScreenToWorldPoint (mismo criterio que usa
+    /// AnimateItemToDiscardRoutine para calcular el destino). No usar handFanContainer.position
+    /// directamente como world pos: si el contenedor vive en un Canvas, esa posición no es
+    /// interpretable por ScreenToWorldPoint y el vuelo termina en un punto sin relación real.
+    /// </summary>
+    internal Vector3? TryGetPlayerHandWorldPosition(PlayerData player)
+    {
+        var screenPos = TryGetPlayerHandScreenPosition(player);
+        if (!screenPos.HasValue || Camera.main == null) return null;
+        Vector3 worldPos = Camera.main.ScreenToWorldPoint(new Vector3(screenPos.Value.x, screenPos.Value.y, 10f));
+        worldPos.z = 0f;
+        return worldPos;
+    }
+
+    private Transform _lootDeckObject;
+
+    /// <summary>Posición en pantalla del mazo de Loot (null si no se encuentra).</summary>
+    private Vector2? TryGetLootDeckScreenPosition()
+    {
+        if (_lootDeckObject == null)
+        {
+            var go = GameObject.Find("MazoLoot");
+            if (go != null) _lootDeckObject = go.transform;
+        }
+        if (_lootDeckObject == null) return null;
+        Vector3 world = _lootDeckObject.position;
+        var r = _lootDeckObject.GetComponentInChildren<Renderer>();
+        if (r != null) world = r.bounds.center;
+        else
+        {
+            var rt = _lootDeckObject as RectTransform;
+            if (rt != null) world = rt.TransformPoint(rt.rect.center);
+        }
+        return WorldToScreenPoint(world);
+    }
+
+    /// <summary>Posición local (en la capa de animación) desde donde sale una carta de Loot: el mazo de Loot, o el centro si no se halla.</summary>
+    private Vector2 LootDeckStartLocalPos(RectTransform layer)
+    {
+        var screen = TryGetLootDeckScreenPosition();
+        if (screen.HasValue && layer != null)
+        {
+            var canvas = layer.GetComponentInParent<Canvas>();
+            Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, screen.Value, cam, out var local)) return local;
+        }
+        return Vector2.zero;
+    }
+
+    /// <summary>Solo visual: una carta de Loot (dorso) vuela del mazo al tablero de 'target'. No toca manos ni 'isDrawing' (se puede repartir a varios a la vez).</summary>
+    internal void FlyLootCardVisual(PlayerData target)
+    {
+        if (target == null || cardBackSprite == null) return;
+        StartCoroutine(FlyLootCardVisualRoutine(target));
+    }
+
+    // Cartas de Loot que están volando hacia la mano de un jugador: el abanico del tablero no las cuenta hasta que aterrizan.
+    private readonly Dictionary<int, int> _lootInFlight = new Dictionary<int, int>();
+    public int LootInFlightTo(int playerId) => _lootInFlight.TryGetValue(playerId, out var n) ? n : 0;
+    private void BeginLootFlight(PlayerData p) { if (p != null) _lootInFlight[p.playerId] = LootInFlightTo(p.playerId) + 1; }
+    private void EndLootFlight(PlayerData p)
+    {
+        if (p == null) return;
+        _lootInFlight[p.playerId] = Mathf.Max(0, LootInFlightTo(p.playerId) - 1);
+        OnHandCountChanged?.Invoke(p); // el abanico del tablero ya puede mostrar la carta que aterrizó
+    }
+
+    private IEnumerator FlyLootCardVisualRoutine(PlayerData target)
+    {
+        RectTransform layer = animationLayer;
+        if (layer == null && playerHandUI != null)
+        {
+            var canvas = playerHandUI.GetComponentInParent<Canvas>();
+            if (canvas != null) layer = canvas.transform as RectTransform;
+        }
+        var handScreen = TryGetPlayerHandScreenPosition(target);
+        if (layer == null || !handScreen.HasValue) yield break;
+        BeginLootFlight(target);
+        Vector2 size = animCardSize;
+        var prefabRect = cardPrefab != null ? cardPrefab.GetComponent<RectTransform>() : null;
+        if (usePrefabSizeForAnim && prefabRect != null && prefabRect.sizeDelta != Vector2.zero) size = prefabRect.sizeDelta * prefabSizeAnimScale;
+
+        var temp = new GameObject("DealAnimCard", typeof(RectTransform), typeof(Image));
+        var rt = temp.GetComponent<RectTransform>();
+        rt.SetParent(layer, false);
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = size;
+        rt.anchoredPosition = LootDeckStartLocalPos(layer);
+        var img = temp.GetComponent<Image>();
+        img.sprite = cardBackSprite;
+        img.raycastTarget = false;
+
+        var cv = layer.GetComponentInParent<Canvas>();
+        Camera cam = cv != null && cv.renderMode != RenderMode.ScreenSpaceOverlay ? cv.worldCamera : null;
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, handScreen.Value, cam, out var dest))
+            yield return rt.DOAnchorPos(dest, slideDuration).SetEase(slideEase).SetLink(temp).WaitForCompletion();
+        Destroy(temp);
+        EndLootFlight(target);
     }
 
     /// <summary>
@@ -954,6 +1323,7 @@ public class GameManager : MonoBehaviour
             yield break;
         }
 
+        BeginLootFlight(targetPlayer);
         // Determinar tamaño de carta para la animación
         Vector2 size = animCardSize;
         RectTransform prefabRect = cardPrefab.GetComponent<RectTransform>();
@@ -970,7 +1340,7 @@ public class GameManager : MonoBehaviour
         tempRect.anchorMax = new Vector2(0.5f, 0.5f);
         tempRect.pivot = new Vector2(0.5f, 0.5f);
         tempRect.sizeDelta = size;
-        tempRect.anchoredPosition = Vector2.zero; // centro de la mesa
+        tempRect.anchoredPosition = LootDeckStartLocalPos(layer); // sale del mazo de Loot
 
         Image tempImg = temp.GetComponent<Image>();
         tempImg.sprite = cardBackSprite;
@@ -1004,6 +1374,29 @@ public class GameManager : MonoBehaviour
         }
 
         Destroy(temp);
+        EndLootFlight(targetPlayer);
+
+        // playerHandUI es un único elemento visual en esta pantalla, vinculado siempre al
+        // jugador LOCAL (ver NetworkGameBridge.ApplyLocalPerspective/RebuildHandUIForPlayer).
+        // La animación de vuelo de arriba ya apuntó correctamente al tablero de
+        // targetPlayer sea quien sea; pero insertar la carta real en playerHandUI solo
+        // corresponde si targetPlayer es realmente el jugador local — si no, sería
+        // visualmente incorrecto mostrar la carta de otro jugador en mi propia mano. El
+        // conteo/abanico del tablero de targetPlayer ya se refresca solo (OnCardDrawn /
+        // OnHandCountChanged → PlayerBoardDisplay.RefreshHandFan).
+        bool isMyOwnHand = true;
+        if (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.LocalPlayerIndex >= 0)
+        {
+            isMyOwnHand = targetPlayer != null && targetPlayer.playerId == NetworkGameBridge.Instance.LocalPlayerIndex;
+        }
+
+        if (!isMyOwnHand)
+        {
+            isDrawing = false;
+            ResumeTurnTimer();
+            if (turnTimerPauseCount > 0) ResetTurnTimerPause();
+            yield break;
+        }
 
         // Obtener sprite frontal: primero intentar Resources path, si no usar referencia directa
         Sprite cardFrontSprite = null;
@@ -1112,7 +1505,251 @@ public class GameManager : MonoBehaviour
     public void AnimateCardToDiscard(CardData card, Vector2 startScreenPos)
     {
         if (card == null) return;
-        StartCoroutine(AnimateCardToDiscardRoutine(card, startScreenPos));
+        StartCoroutine(TrackCardFlight(AnimateCardToDiscardRoutine(card, startScreenPos)));
+    }
+
+    // Vuelos de cartas (mano -> descarte) en curso: ResolveLootLink los usa para saber si alguien
+    // todavía va a reanudar la animación de monedas que espera al descarte.
+    private int _cardFlightsInProgress = 0;
+    private IEnumerator TrackCardFlight(IEnumerator inner)
+    {
+        _cardFlightsInProgress++;
+        try { yield return StartCoroutine(inner); }
+        finally { _cardFlightsInProgress = Mathf.Max(0, _cardFlightsInProgress - 1); }
+    }
+
+    /// <summary>
+    /// Anima un tesoro desde su posición world-space en el tablero del jugador hasta la pila de descarte.
+    /// Usado cuando el jugador descarta un tesoro por muerte o efectos.
+    /// </summary>
+    public void AnimateItemToDiscard(CardData item, PlayerData owner, Vector3? startWorldPos = null, float? scaleOverride = null)
+    {
+        if (item == null || owner == null) return;
+        StartCoroutine(AnimateItemToDiscardRoutine(item, owner, startWorldPos, scaleOverride));
+    }
+
+    /// <summary>
+    /// Notificación ligera para que los DEMÁS jugadores (no el comprador) vean que alguien
+    /// compró un tesoro: vuela desde el centro de pantalla (zona de la tienda) hasta el
+    /// itemsContainer del comprador, que es donde el tesoro realmente termina. A diferencia
+    /// de AnimateItemToDiscard, el destino NO es una pila de descarte — un tesoro comprado no
+    /// se descarta, se queda en el tablero del comprador.
+    /// </summary>
+    /// <summary>
+    /// shopSlotIndex: el mismo valor que reporta OnTreasurePurchased — el índice del slot de la
+    /// tienda revelada del que se compró, o -1 si se compró a ciegas del mazo de tesoros. Se usa
+    /// para que el vuelo salga del lugar real (el slot de la tienda, o el mazo de tesoros) en vez
+    /// de un origen genérico.
+    /// </summary>
+    public void AnimateTreasurePurchaseObserved(CardData item, PlayerData buyer, int shopSlotIndex)
+    {
+        if (item == null || buyer == null) return;
+        StartCoroutine(AnimateTreasurePurchaseObservedRoutine(item, buyer, shopSlotIndex));
+    }
+
+    private IEnumerator AnimateTreasurePurchaseObservedRoutine(CardData item, PlayerData buyer, int shopSlotIndex)
+    {
+        // Network_MirrorTreasurePurchased ya suprimió el refresh de items de este jugador ANTES
+        // de llamar acá (para que RefreshItems no pinte el tesoro antes de que el vuelo llegue).
+        // Esta rutina es la única responsable de reanudarlo — CUALQUIER salida temprana de acá
+        // en adelante (board no encontrado, sin cámara, etc.) tiene que pasar por este mismo
+        // camino de limpieza, o el tablero de este jugador queda con los items congelados para
+        // siempre.
+        if (UIRegistry.Instance == null || !UIRegistry.Instance.TryGetPlayerBoard(buyer.playerId, out var board) || board == null || board.itemsContainer == null)
+        {
+            if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(buyer.playerId, out var fallbackBoard) && fallbackBoard != null)
+            {
+                fallbackBoard.SuppressItemRefresh(false);
+                fallbackBoard.ForceRefreshItems();
+            }
+            yield break;
+        }
+        if (Camera.main == null)
+        {
+            board.SuppressItemRefresh(false);
+            board.ForceRefreshItems();
+            yield break;
+        }
+
+        GameObject temp = new GameObject("TreasurePurchaseAnim");
+        SpriteRenderer sr = temp.AddComponent<SpriteRenderer>();
+        Sprite itemSprite = item.frontSprite;
+        if (itemSprite == null && !string.IsNullOrEmpty(item.frontSpritePath))
+        {
+            itemSprite = Resources.Load<Sprite>(item.frontSpritePath);
+        }
+        sr.sprite = itemSprite;
+        sr.sortingLayerName = "Default";
+        sr.sortingOrder = 1000;
+
+        // Origen real: el slot de la tienda comprado, o el mazo de tesoros si se compró a
+        // ciegas (shopSlotIndex < 0) — antes siempre salía del centro de pantalla, dando la
+        // impresión de que el tesoro venía de cualquier lado (p.ej. del mazo de Loot, que suele
+        // estar cerca del centro del tablero).
+        Vector3? startWorldPos = null;
+        if (shopSlotIndex >= 0 && TreasureShopManager.Instance != null)
+        {
+            var shopSlots = TreasureShopManager.Instance.GetComponentsInChildren<TreasureSlot>();
+            if (shopSlotIndex < shopSlots.Length && shopSlots[shopSlotIndex] != null)
+            {
+                startWorldPos = shopSlots[shopSlotIndex].transform.position;
+            }
+        }
+        else
+        {
+            var deckUI = FindObjectOfType<TreasureDeckUI>();
+            if (deckUI != null) startWorldPos = deckUI.transform.position;
+        }
+
+        Vector3 startPos;
+        if (startWorldPos.HasValue)
+        {
+            startPos = startWorldPos.Value;
+        }
+        else
+        {
+            startPos = Camera.main.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 10f));
+            startPos.z = 0f;
+        }
+        temp.transform.position = startPos;
+        temp.transform.localScale = Vector3.one * 0.3f;
+
+        Vector3 targetPos = board.itemsContainer.position;
+        Vector3 midPoint = (startPos + targetPos) * 0.5f;
+        midPoint.y += 2f;
+        Vector3[] path = new Vector3[] { startPos, midPoint, targetPos };
+
+        yield return temp.transform.DOPath(path, slideDuration, PathType.CatmullRom, PathMode.Full3D)
+            .SetEase(slideEase)
+            .WaitForCompletion();
+
+        Destroy(temp);
+        board.SuppressItemRefresh(false);
+        board.ForceRefreshItems();
+    }
+
+    /// <summary>
+    /// Obtiene la posición world-space de un item en el tablero ANTES de eliminarlo de las listas del jugador
+    /// </summary>
+    private Vector3 GetItemWorldPositionBeforeRemoval(PlayerBoardDisplay board, CardData item)
+    {
+        if (board == null || board.itemsContainer == null || item == null)
+            return Vector3.zero;
+
+        Sprite itemSprite = item.frontSprite;
+        if (itemSprite == null && !string.IsNullOrEmpty(item.frontSpritePath))
+        {
+            itemSprite = Resources.Load<Sprite>(item.frontSpritePath);
+        }
+
+        // Buscar el sprite hijo que coincide con el item
+        foreach (Transform child in board.itemsContainer)
+        {
+            var childSr = child.GetComponent<SpriteRenderer>();
+            if (childSr != null && childSr.sprite == itemSprite)
+            {
+                return child.position;
+            }
+        }
+
+        // Fallback: centro del container
+        return board.itemsContainer.position;
+    }
+
+    private IEnumerator AnimateItemToDiscardRoutine(CardData item, PlayerData owner, Vector3? startWorldPos = null, float? scaleOverride = null)
+    {
+        // Obtener el board del jugador para encontrar la posición world-space del item
+        PlayerBoardDisplay board = null;
+        if (UIRegistry.Instance != null)
+        {
+            UIRegistry.Instance.TryGetPlayerBoard(owner.playerId, out board);
+        }
+
+        // Crear una carta temporal world-space que vuele al descarte
+        GameObject temp = new GameObject("DiscardItemAnim");
+        SpriteRenderer sr = temp.AddComponent<SpriteRenderer>();
+        
+        // Sprite del item
+        Sprite itemSprite = item.frontSprite;
+        if (itemSprite == null && !string.IsNullOrEmpty(item.frontSpritePath))
+        {
+            itemSprite = Resources.Load<Sprite>(item.frontSpritePath);
+        }
+        sr.sprite = itemSprite;
+        
+        // Configurar sorting para que se vea por encima
+        sr.sortingLayerName = "Default";
+        sr.sortingOrder = 1000;
+
+        // Usar la posición proporcionada si existe, si no buscar en el tablero
+        Vector3 startPos;
+        if (startWorldPos.HasValue)
+        {
+            startPos = startWorldPos.Value;
+        }
+        else if (board != null)
+        {
+            // Fallback: buscar en el tablero (caso donde aún no se eliminó)
+            startPos = board.itemsContainer != null ? board.itemsContainer.position : board.transform.position;
+            
+            // Intentar encontrar el GameObject específico del item para posición exacta
+            if (board.itemsContainer != null)
+            {
+                foreach (Transform child in board.itemsContainer)
+                {
+                    var childSr = child.GetComponent<SpriteRenderer>();
+                    if (childSr != null && childSr.sprite == itemSprite)
+                    {
+                        startPos = child.position;
+                        break;
+                    }
+                }
+            }
+        }
+        else
+        {
+            Debug.LogWarning($"[GameManager] No se pudo determinar posición inicial para animar descarte de {item.cardName}");
+            Destroy(temp);
+            ResumeDiscardVisuals(item.cardType, refreshNow: true);
+            ResolvePendingCoinGainAfterDiscard(item.cardType, null);
+            yield break;
+        }
+
+        temp.transform.position = startPos;
+        temp.transform.localScale = Vector3.one * (scaleOverride ?? 0.5f);
+
+        // Posición de la pila de descarte en world-space
+        Vector3 targetWorldPos = Vector3.zero;
+        var targetScreen = TryGetDiscardPileScreenCenter(item.cardType);
+        if (targetScreen.HasValue && Camera.main != null)
+        {
+            targetWorldPos = Camera.main.ScreenToWorldPoint(new Vector3(targetScreen.Value.x, targetScreen.Value.y, 10f));
+            targetWorldPos.z = 0f;
+        }
+        else
+        {
+            // Fallback: mover hacia el centro superior de la pantalla
+            if (Camera.main != null)
+            {
+                targetWorldPos = Camera.main.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.8f, 10f));
+                targetWorldPos.z = 0f;
+            }
+        }
+
+        // Animar vuelo con arco
+        Vector3 midPoint = (startPos + targetWorldPos) * 0.5f;
+        midPoint.y += 2f;
+        Vector3[] path = new Vector3[] { startPos, midPoint, targetWorldPos };
+
+        yield return temp.transform.DOPath(path, slideDuration, PathType.CatmullRom, PathMode.Full3D)
+            .SetEase(slideEase)
+            .WaitForCompletion();
+
+        Destroy(temp);
+
+        // Refrescar la pila de descarte visual
+        ResumeDiscardVisuals(item.cardType, refreshNow: true);
+        ResolvePendingCoinGainAfterDiscard(item.cardType, targetScreen);
     }
 
     private IEnumerator AnimateCardToDiscardRoutine(CardData card, Vector2 startScreenPos)
@@ -1195,28 +1832,53 @@ public class GameManager : MonoBehaviour
     ResumeDiscardVisuals(card.cardType, refreshNow: true);
 
         // Si estamos esperando animación de monedas por Loot, lanzarla ahora que la carta llegó al descarte
-        if (card.cardType == CardType.Loot && pendingCoinWaitForDiscard)
-        {
-            if (CoinGainAnimator.Instance != null && pendingCoinPlayer != null && pendingCoinAmount != 0)
-            {
-                Vector2 startPos = pendingCoinAnimStartScreenPos ?? targetScreen ?? WorldToScreenPoint(Vector3.zero);
-                CoinGainAnimator.Instance.PlayCoinGain(pendingCoinPlayer, pendingCoinAmount, startPos);
-            }
-            // limpiar flags
-            pendingCoinWaitForDiscard = false;
-            pendingCoinPlayer = null;
-            pendingCoinAmount = 0;
-            pendingCoinAnimStartScreenPos = null;
-            pendingCoinShouldDelay = false;
-        }
+        ResolvePendingCoinGainAfterDiscard(card.cardType, targetScreen);
     }
+
+    /// <summary>
+    /// GainCoinsEffect (vía ChangePlayerCoinsFromLoot) pospone la animación de ganancia de
+    /// monedas hasta que la carta que la originó termine de volar al descarte, guardando el
+    /// estado en pendingCoinWaitForDiscard/pendingCoinPlayer/pendingCoinAmount. Esto SOLO se
+    /// resolvía desde el final de AnimateCardToDiscardRoutine — la rutina que usa la mano LOCAL
+    /// cuando el propio dueño de la carta la juega. En red, cuando un jugador remoto juega una
+    /// carta de monedas, la pantalla de los demás nunca corre esa rutina (su PlayerHandUI está
+    /// bindeada a SU propio jugador, no al que jugó la carta) — solo corre AnimateItemToDiscardRoutine
+    /// (vía ShowCardUsedAnnounce). Sin este método compartido, pendingCoinWaitForDiscard quedaba
+    /// trabado en true para siempre en esas pantallas, y con él CUALQUIER ganancia de monedas
+    /// por Loot posterior en esa pantalla (no solo la de esta carta) se posponía indefinidamente.
+    /// </summary>
+    private void ResolvePendingCoinGainAfterDiscard(CardType cardType, Vector2? fallbackScreenPos)
+    {
+        if (cardType != CardType.Loot || !pendingCoinWaitForDiscard) return;
+        Debug.Log($"[GameManager][DIAG] ResolvePendingCoinGainAfterDiscard: resolviendo ganancia pendiente de {pendingCoinPlayer?.playerName} (+{pendingCoinAmount}).");
+        if (CoinGainAnimator.Instance != null && pendingCoinPlayer != null && pendingCoinAmount != 0)
+        {
+            Vector2 startPos = pendingCoinAnimStartScreenPos ?? fallbackScreenPos ?? WorldToScreenPoint(Vector3.zero);
+            CoinGainAnimator.Instance.PlayCoinGain(pendingCoinPlayer, pendingCoinAmount, startPos);
+        }
+        pendingCoinWaitForDiscard = false;
+        pendingCoinPlayer = null;
+        pendingCoinAmount = 0;
+        pendingCoinAnimStartScreenPos = null;
+        pendingCoinShouldDelay = false;
+    }
+
+    // Reloj de cuándo empezó la supresión activa de cada tipo (para el watchdog en Update()) —
+    // ver comentario en el watchdog para el motivo.
+    private readonly System.Collections.Generic.Dictionary<CardType, float> _discardSuppressStartTime = new System.Collections.Generic.Dictionary<CardType, float>();
+    private const float DiscardSuppressWatchdogSeconds = 2.5f; // vuelos normales duran ~0.6s; generoso margen
 
     private void SuppressDiscardVisuals(CardType type)
     {
         if (_discardVisualSuppressCount.TryGetValue(type, out var c))
+        {
             _discardVisualSuppressCount[type] = c + 1;
+        }
         else
+        {
             _discardVisualSuppressCount[type] = 1;
+            _discardSuppressStartTime[type] = Time.unscaledTime;
+        }
     }
 
     private void ResumeDiscardVisuals(CardType type, bool refreshNow)
@@ -1224,7 +1886,8 @@ public class GameManager : MonoBehaviour
         if (_discardVisualSuppressCount.TryGetValue(type, out var c))
         {
             c = Mathf.Max(0, c - 1);
-            if (c == 0) _discardVisualSuppressCount.Remove(type); else _discardVisualSuppressCount[type] = c;
+            if (c == 0) { _discardVisualSuppressCount.Remove(type); _discardSuppressStartTime.Remove(type); }
+            else _discardVisualSuppressCount[type] = c;
         }
         if (refreshNow && UIRegistry.Instance != null)
         {
@@ -1253,10 +1916,30 @@ public class GameManager : MonoBehaviour
     }
 
     /// <summary>
+    /// Prototipo de red: Suppress/ResumeDiscardVisuals se pensaron para el flujo hotseat,
+    /// donde PlayerHandUI siempre está vinculada a quien sea que está descartando (sigue el
+    /// turno). En red, PlayerHandUI queda fija al jugador local, así que cuando OTRO
+    /// jugador descarta un Loot, nunca se dispara la animación que llama a
+    /// ResumeDiscardVisuals — el contador queda incrementado para siempre y la pila de
+    /// descarte deja de actualizarse para TODOS (es una bandera global, no por jugador).
+    /// Este método fuerza el contador a cero y refresca la pila directamente, sin depender
+    /// de que la animación (que no va a ocurrir) la desbloquee.
+    /// </summary>
+    internal void ForceClearDiscardSuppression(CardType type)
+    {
+        _discardVisualSuppressCount.Remove(type);
+        _discardSuppressStartTime.Remove(type);
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetDiscardPile(type, out var pile))
+        {
+            pile.RefreshTop();
+        }
+    }
+
+    /// <summary>
     /// Añade una carta a la mano del jugador actual con animación de robo (para recompensas).
     /// No cambia la fase del turno. Si ya hay otra animación de robo en curso, hace un fallback sin animación.
     /// </summary>
-    public void AddCardToCurrentHandUIWithAnimation(CardData cardData)
+    public void AddCardToCurrentHandUIWithAnimation(CardData cardData, PlayerData forPlayer = null)
     {
         if (cardData == null)
         {
@@ -1276,8 +1959,9 @@ public class GameManager : MonoBehaviour
             return;
         }
 
+        var current = forPlayer ?? GetCurrentPlayer();
         PauseTurnTimer();
-        StartCoroutine(DrawCardAnimationRoutine(cardData, GetCurrentPlayer()));
+        StartCoroutine(DrawCardAnimationRoutine(cardData, current));
     }
 
     /// <summary>
@@ -1339,14 +2023,20 @@ public class GameManager : MonoBehaviour
     /// </summary>
     public void StartPlayerTurn(int playerIndex)
     {
-        Debug.Log($"[GameManager] ===== INICIANDO TURNO DEL JUGADOR {playerIndex} =====");
+        // Debug.Log($"[GameManager] ===== INICIANDO TURNO DEL JUGADOR {playerIndex} =====");
         // Habilitar anuncios de turno a partir del primer StartPlayerTurn
         if (!isReadyForTurnAnnouncements)
         {
             isReadyForTurnAnnouncements = true;
-            Debug.Log("[GameManager] isReadyForTurnAnnouncements = true");
+            // Debug.Log("[GameManager] isReadyForTurnAnnouncements = true");
         }
         currentPlayerIndex = playerIndex;
+        ClearAllCombatHighlights(); // por si algún resaltado azul quedó pegado del turno anterior
+        HideCombatMarker();
+        // 1 jugada de Loot y la habilidad del personaje recargada para quien empieza su turno
+        if (playerIndex >= 0 && playerIndex < players.Count) ResetLootStateForTurn(players[playerIndex]);
+        _attackedThisTurn.Clear(); // Battle Royale: nadie ha sido atacado aún este turno
+        foreach (var tp in players) ResetTurnTriggers(tp); // "una vez por turno": la X roja se quita al empezar CUALQUIER turno (también los de otros jugadores)
         
         // Cerrar cualquier preview de carta que haya quedado abierta del turno anterior
         if (CardPreviewUI.Instance != null)
@@ -1358,9 +2048,15 @@ public class GameManager : MonoBehaviour
         
         // Efectos de inicio de turno
         ProcessStartTurnEffects();
+
+        // Reset prioridad del turno (jugador activo comienza con prioridad)
+        if (EffectStackManagerInstance != null)
+        {
+            EffectStackManagerInstance.BeginTurnPriority();
+        }
         
-        Debug.Log($"[GameManager] Disparando evento OnPlayerTurnChanged para jugador {playerIndex}");
-        Debug.Log($"[GameManager] TurnAnnouncerUI != null: {turnAnnouncerUI != null}");
+        // Debug.Log($"[GameManager] Disparando evento OnPlayerTurnChanged para jugador {playerIndex}");
+        // Debug.Log($"[GameManager] TurnAnnouncerUI != null: {turnAnnouncerUI != null}");
         
         // Disparar evento de cambio de turno (esto mostrará "Turno de <Jugador>")
         OnPlayerTurnChanged?.Invoke(playerIndex);
@@ -1371,22 +2067,22 @@ public class GameManager : MonoBehaviour
             turnTimeRemaining = Mathf.Max(0f, turnDurationSeconds);
             turnTimerActive = true;
             OnTurnTimerUpdated?.Invoke(turnTimeRemaining, turnDurationSeconds);
-            Debug.Log($"[GameManager] Timer iniciado: {turnTimeRemaining}s");
+            // Debug.Log($"[GameManager] Timer iniciado: {turnTimeRemaining}s");
         }
         else
         {
             turnTimerActive = false;
-            Debug.Log("[GameManager] Timer desactivado");
+            // Debug.Log("[GameManager] Timer desactivado");
         }
         
         // Esperar a que termine el anuncio del turno antes de pasar a Draw
         if (turnAnnouncerUI != null)
         {
-            Debug.Log("[GameManager] Esperando animación del TurnAnnouncer...");
+            // Debug.Log("[GameManager] Esperando animación del TurnAnnouncer...");
             System.Action onTurnAnnounceComplete = null;
             onTurnAnnounceComplete = () =>
             {
-                Debug.Log("[GameManager] Animación de turno completada, cambiando a Draw");
+                // Debug.Log("[GameManager] Animación de turno completada, cambiando a Draw");
                 turnAnnouncerUI.OnAnimationComplete -= onTurnAnnounceComplete;
                 ChangePhase(GamePhase.Draw);
             };
@@ -1430,30 +2126,19 @@ public class GameManager : MonoBehaviour
         currentPhase = newPhase;
         OnPhaseChanged?.Invoke(newPhase);
         
-        Debug.Log($"[GameManager] Phase changed to: {newPhase}");
+        // Debug.Log($"[GameManager] Phase changed to: {newPhase}");
 
-        // Automatizar la fase de robo: al entrar a Draw, mostrar "Loteando..." y luego robar
+        // Fase de robo: se roba 1 carta de loot DIRECTO apenas termina la animación de "Es el turno de X"
+        // (sin ventana de 5 s: las respuestas ahora van por la cadena de efectos).
         if (newPhase == GamePhase.Draw)
         {
-            if (turnAnnouncerUI != null)
-            {
-                // Mostrar "Loteando..." y esperar que termine antes de robar
-                turnAnnouncerUI.PlayMessage("Loteando...");
-                
-                // Suscribirse temporalmente al evento de fin de animación
-                System.Action onDrawAnimComplete = null;
-                onDrawAnimComplete = () =>
-                {
-                    turnAnnouncerUI.OnAnimationComplete -= onDrawAnimComplete;
-                    TryDrawCardWithAnimation();
-                };
-                turnAnnouncerUI.OnAnimationComplete += onDrawAnimComplete;
-            }
-            else
-            {
-                // Sin UI, robar inmediatamente
-                TryDrawCardWithAnimation();
-            }
+            TryDrawCardWithAnimation();
+        }
+
+        // Hook: fase End limpia pila de efectos sobrantes
+        if (newPhase == GamePhase.End && EffectStackManagerInstance != null)
+        {
+            EffectStackManagerInstance.ClearAll();
         }
     }
 
@@ -1462,20 +2147,134 @@ public class GameManager : MonoBehaviour
     /// </summary>
     public void EndCurrentTurn()
     {
+        if (pvpInProgress && GetCurrentPlayer() != null && GetCurrentPlayer().health > 0) return; // ataque a un jugador en curso
         // No permitir terminar turno en medio de un combate
         if (isInCombat)
         {
-            Debug.LogWarning("[GameManager] No puedes terminar el turno durante un combate activo");
+            Debug.LogWarning($"[GameManager][DIAG] EndCurrentTurn bloqueado: isInCombat=true (combatPlayer={(combatPlayer == null ? "NULL" : combatPlayer.playerName)}, combatSlot={(combatSlot == null ? "NULL" : combatSlot.name)}, turnTimerPauseCount={turnTimerPauseCount}, awaitingDeckOverlayPlacement={awaitingDeckOverlayPlacement})");
             return;
         }
+        // No permitir terminar turno mientras se está eligiendo dónde colocar un monstruo
+        // revelado del mazo (ver BeginAttackDeckTop/ConfirmDeckOverlayPlacement) — de lo
+        // contrario el estado awaitingDeckOverlayPlacement/pendingDeckOverlayMonster queda
+        // huérfano (ni se coloca el monstruo ni se libera nunca) y bloquea cualquier futuro
+        // ataque al mazo por el resto de la partida.
+        if (awaitingDeckOverlayPlacement)
+        {
+            Debug.LogWarning("[GameManager][DIAG] EndCurrentTurn bloqueado: awaitingDeckOverlayPlacement=true (eligiendo slot para el monstruo revelado del mazo).");
+            return;
+        }
+        // No permitir terminar turno mientras se está eligiendo el objetivo de una carta
+        // (p.ej. una bomba) — esto cubre al HOST jugando localmente (TargetingManager corre en
+        // su propia pantalla). Para un cliente remoto, el pendiente equivalente vive en
+        // NetworkGameBridge._pendingTargetPlay y ya se chequea por separado en
+        // RequestEndTurnServerRpc antes de llegar acá.
+        if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
+        {
+            Debug.LogWarning("[GameManager][DIAG] EndCurrentTurn bloqueado: hay una selección de objetivo en curso (TargetingManager.IsTargeting=true).");
+            return;
+        }
+        // No permitir terminar turno mientras algún jugador (activo o no) está pagando una
+        // penalización de muerte y todavía tiene que elegir qué descartar (ApplyDeathPenaltiesRoutine).
+        if (awaitingLootDiscardSelection || awaitingItemDiscardSelection)
+        {
+            Debug.LogWarning($"[GameManager][DIAG] EndCurrentTurn bloqueado: hay una penalización de muerte pendiente de elegir (awaitingLootDiscardSelection={awaitingLootDiscardSelection}, awaitingItemDiscardSelection={awaitingItemDiscardSelection}).");
+            return;
+        }
+        // Sleight of Hand en curso (el dueño está eligiendo/ordenando): no terminar el turno todavía
+        if (_deckRearrange != null) return;
+        // Consulta "¿pasar de habitación?" abierta: esperar la respuesta
+        if (IsRoomPromptOpen) return;
+        // Ya se está eligiendo qué descartar por exceso de mano: esperar a que termine
+        if (_endTurnDiscardRunning) return;
+
+        // Regla: al final del turno solo se pueden conservar maxHandSize cartas de Loot; hay que
+        // descartar el exceso (el jugador elige) ANTES de pasar de turno.
+        var endingPlayer = GetCurrentPlayer();
+        if (endingPlayer != null && endingPlayer.hand.Count > maxHandSize)
+        {
+            turnTimerActive = false;
+            StartCoroutine(EndTurnDiscardRoutine(endingPlayer));
+            return;
+        }
+
         // Detener temporizador del turno actual
         turnTimerActive = false;
         ChangePhase(GamePhase.End);
         ProcessEndTurnEffects();
-        
+
         // Pasar al siguiente jugador
         int nextPlayer = (currentPlayerIndex + 1) % players.Count;
         StartPlayerTurn(nextPlayer);
+    }
+
+    private bool _endTurnDiscardRunning;
+
+    /// <summary>
+    /// Fin de turno con más cartas de Loot que el máximo de mano: el jugador elige una por una cuál
+    /// descartar (misma UI/red que la penalización de muerte; 30 s por carta, luego al azar) hasta
+    /// quedar en el máximo, y recién entonces se termina el turno.
+    /// </summary>
+    private System.Collections.IEnumerator EndTurnDiscardRoutine(PlayerData player)
+    {
+        _endTurnDiscardRunning = true;
+        while (player != null && player.hand.Count > maxHandSize)
+        {
+            var options = new System.Collections.Generic.List<CardData>();
+            foreach (var c in player.hand) if (c != null && c.cardType == CardType.Loot) options.Add(c);
+            if (options.Count == 0) break;
+
+            CardData chosen = null;
+            bool done = false;
+            BeginLootDiscardSelection(player, sel => { chosen = sel; done = true; });
+            if (IsLocalPlayer(player) && turnAnnouncerUI != null)
+            {
+                int excess = player.hand.Count - maxHandSize;
+                turnAnnouncerUI.ShowPersistentMessage($"Máximo {maxHandSize} cartas: descartá {excess}");
+            }
+
+            float elapsed = 0f;
+            while (!done && awaitingLootDiscardSelection && elapsed < 30f)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            if (!done)
+            {
+                chosen = options[UnityEngine.Random.Range(0, options.Count)];
+                OnLootDiscardSelectionTimedOut?.Invoke(player);
+            }
+
+            // Limpiar el estado de selección (ConfirmLootDiscardSelection ya lo hace; el timeout no)
+            awaitingLootDiscardSelection = false;
+            lootSelectionPlayer = null;
+            onLootDiscardSelected = null;
+            pendingLootSelectionCandidate = null;
+            SetSelectionOverlay(false);
+            if (turnAnnouncerUI != null) turnAnnouncerUI.HideMessage();
+
+            if (chosen == null || !player.hand.Contains(chosen)) chosen = options[options.Count - 1];
+            Vector3? startPos = TryGetPlayerHandWorldPosition(player);
+            int handIndex = player.hand.IndexOf(chosen);
+            DiscardCard(player, chosen);
+            OnDeathPenaltyLootDiscarded?.Invoke(player, chosen, handIndex); // sincroniza el descarte (y su animación) en los demás clientes
+            if (!IsLocalPlayer(player))
+            {
+                if (startPos.HasValue) AnimateItemToDiscard(chosen, player, startPos.Value, 0.2f); // 0.2 = tamaño de carta de Loot (con el 0.5 por defecto salía enorme)
+                else ResumeDiscardVisuals(chosen.cardType, refreshNow: true);
+            }
+            // Esperar a que el vuelo termine y la pila de descarte se actualice ANTES de pasar de turno
+            // (si no, el cambio de turno corría en pleno vuelo y la carta aparecía en el descarte recién segundos después)
+            yield return new WaitForSeconds(slideDuration + 0.3f);
+            float flightWait = 0f;
+            while (ShouldSuppressDiscardVisuals(CardType.Loot) && flightWait < 3f)
+            {
+                flightWait += Time.unscaledDeltaTime;
+                yield return null;
+            }
+        }
+        _endTurnDiscardRunning = false;
+        EndCurrentTurn();
     }
 
     #endregion
@@ -1483,41 +2282,449 @@ public class GameManager : MonoBehaviour
     #region Card Actions
 
     #region Dice
+    // ============================================================
+    // CADENA DE EFECTOS (The Stack). Ver ChainManager: cada carta de Loot jugada, objeto/habilidad
+    // activado y tirada de dado entra como un ESLABÓN; el costo se paga al declararlo y el efecto
+    // ocurre al RESOLVER (LIFO, al cerrarse la ventana de respuesta). Si nadie puede responder se
+    // resuelve de inmediato, sin esperar.
+    // ============================================================
+
+    [Header("Cadena de efectos")]
+    [Tooltip("Reglas: 1 jugada de Loot por turno + la habilidad del personaje (extra en tu turno, o responder fuera de turno). Desactivar para volver a jugadas de Loot ilimitadas en tu turno.")]
+    [SerializeField] private bool enforceLootPlayLimit = true;
+
+    private ChainManager _chain;
+    public ChainManager Chain { get { if (_chain == null) InitChain(); return _chain; } }
+
+    // Eventos para UI y red (los dispara el motor en el servidor y los Network_MirrorChain* en los clientes)
+    public event Action<ChainLink, int> OnChainLinkAdded;
+    public event Action<float> OnChainWindowOpened;
+    public event Action<float> OnChainWindowRestarted;
+    public event Action OnChainWindowClosed;
+    public event Action<ChainLink> OnChainLinkResolving;
+    public event Action<ChainLink> OnChainLinkCancelled;
+    public event Action<ChainLink, ChainLinkState> OnChainLinkResolved;
+    public event Action OnChainClosed;
+    public event Action<int, int, bool> OnChainRollChanged;   // linkId, nuevo valor, ¿reroll?
+    public event Action<PlayerData> OnPlayerLootStateChanged; // lootPlaysRemaining / characterAbilityReady cambiaron
+    public event Action<PlayerData, CardData> OnItemStateChanged; // counters/isReady/alma de un objeto cambiaron al RESOLVER
+    // Se perdió una moneda con animación (penalización de muerte): los clientes reproducen el vuelo jugador -> mazo de Loot.
+    public event Action<PlayerData, int> OnCoinLossAnimation;
+
+    private void InitChain()
+    {
+        _chain = new ChainManager();
+        _chain.GetResponders = GetChainResponders;
+        _chain.GetPassers = GetChainPassers;
+        _chain.ResolutionHold = () => _deckRearrange != null || _cardDecision != null;
+        _chain.IsSomeoneBusy = () => (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
+            || (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.HasPendingSelection);
+        _chain.OnLinkAdded += (l, i) => OnChainLinkAdded?.Invoke(l, i);
+        _chain.OnWindowOpened += s =>
+        {
+            if (!NetworkPrototypeHelper.IsRemoteClient) PauseTurnTimer();
+            OnChainWindowOpened?.Invoke(s);
+        };
+        _chain.OnWindowRestarted += s => OnChainWindowRestarted?.Invoke(s);
+        _chain.OnWindowClosed += () =>
+        {
+            if (!NetworkPrototypeHelper.IsRemoteClient) ResumeTurnTimer();
+            OnChainWindowClosed?.Invoke();
+        };
+        _chain.OnLinkResolving += l => OnChainLinkResolving?.Invoke(l);
+        _chain.OnLinkCancelled += l => OnChainLinkCancelled?.Invoke(l);
+        _chain.OnLinkResolved += (l, s) => OnChainLinkResolved?.Invoke(l, s);
+        _chain.OnChainClosed += () => OnChainClosed?.Invoke();
+    }
+
+    /// <summary>Apila un eslabón y, si no hay una cadena en marcha, la arranca (síncrona si nadie puede responder).</summary>
+    public ChainLink PushChainLink(ChainLink link)
+    {
+        var l = Chain.Add(link);
+        if (_chainBatchDepth == 0 && !Chain.IsRunning) StartCoroutine(Chain.Run());
+        return l;
+    }
+
+    // Varios eslabones que deben quedar apilados ANTES de que la cadena empiece a resolver (p.ej. una tirada y el trigger que la modifica).
+    private int _chainBatchDepth;
+    internal void BeginChainBatch() { _chainBatchDepth++; }
+    internal void EndChainBatch()
+    {
+        _chainBatchDepth = Mathf.Max(0, _chainBatchDepth - 1);
+        if (_chainBatchDepth == 0 && !Chain.IsRunning && Chain.Links.Count > 0) StartCoroutine(Chain.Run());
+    }
+
+    /// <summary>Con la ventana abierta, TODOS los jugadores vivos deben pasar (no solo los que tienen algo que jugar: así nadie deduce quién tiene respuesta).</summary>
+    private List<PlayerData> GetChainPassers()
+    {
+        var result = new List<PlayerData>();
+        foreach (var p in players) if (p != null && p.health > 0) result.Add(p);
+        return result;
+    }
+
+    /// <summary>Jugadores vivos que pueden responder ahora (habilidad de objeto marcada o Loot de respuesta + permiso de jugarlo).</summary>
+    private List<PlayerData> GetChainResponders()
+    {
+        var result = new List<PlayerData>();
+        foreach (var p in players)
+        {
+            if (p == null || p.health <= 0) continue;
+            if (AnyResponseAbility(p.activeItems, p) || AnyResponseAbility(p.passiveItems, p) || HasResponseLoot(p))
+                result.Add(p);
+        }
+        return result;
+    }
+
+    private bool AnyResponseAbility(List<CardData> items, PlayerData p)
+    {
+        foreach (var item in items)
+        {
+            if (item == null || item.abilities == null) continue;
+            for (int i = 0; i < item.abilities.Count; i++)
+            {
+                if (item.abilities[i] != null && item.abilities[i].usableInResponse && CanActivateAbility(p, item, i)) return true;
+            }
+        }
+        return false;
+    }
+
+    private bool HasResponseLoot(PlayerData p)
+    {
+        if (!CanPlayLoot(p)) return false;
+        foreach (var c in p.hand)
+        {
+            // Loot de respuesta jugable AHORA (p.ej. Butter Bean solo si hay algo que cancelar)
+            if (c != null && c.cardType == CardType.Loot && c.usableInResponse && CanPlayLootCard(p, c)) return true;
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- Jugadas de Loot / habilidad del personaje
+
+    /// <summary>¿Hay algún eslabón pendiente de uno de estos tipos (null/vacío = cualquiera) que una carta de cancelar pueda apuntar?</summary>
+    public bool HasChainLinkTargets() { return HasCancellableLink(null); }
+
+    public bool HasCancellableLink(ChainLinkKind[] kinds)
+    {
+        foreach (var l in Chain.Links)
+        {
+            if (l.state != ChainLinkState.Pending) continue;
+            if (l.card != null && l.card.cardType == CardType.Room) continue; // las habitaciones no se pueden cancelar
+            if (!ChainLink.IsCancellable(l.kind, l.card)) continue;               // ni efectos pasivos ni Trinkets
+            if (kinds == null || kinds.Length == 0 || Array.IndexOf(kinds, l.kind) >= 0) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// ¿Puede 'p' jugar ESTA carta de Loot ahora? Además del permiso general (CanPlayLoot), cada
+    /// efecto de la carta puede exigir condiciones propias (p.ej. Butter Bean necesita un eslabón
+    /// que cancelar).
+    /// </summary>
+    public bool CanPlayLootCard(PlayerData p, CardData card)
+    {
+        if (card == null || !CanPlayLoot(p)) return false;
+        var so = card.sourceScriptableObject;
+        if (so != null && so.effects != null)
+        {
+            foreach (var e in so.effects)
+            {
+                if (e != null && !e.CanPlayNow(this)) return false;
+            }
+        }
+        return true;
+    }
+
+
+    /// <summary>
+    /// Mientras una cadena se resuelve (y no hay ventana de respuesta abierta) nadie puede jugar Loot ni activar objetos:
+    /// solo se puede responder dentro de la ventana. Sin esto el jugador del turno podía jugar cartas a mitad de la
+    /// resolución (p.ej. mientras Sleight of Hand esperaba el orden del mazo).
+    /// </summary>
+    private bool ChainBlocksPlays => (Chain.IsRunning || Chain.IsResolving) && !Chain.IsWindowOpen;
+
+    /// <summary>Diagnóstico: por qué 'p' puede o no jugar Loot / responder ahora (para logs).</summary>
+    public string ExplainLootPermission(PlayerData p)
+    {
+        if (p == null) return "jugador null";
+        var cur = GetCurrentPlayer();
+        return $"{p.playerName}#{p.playerId}: vida={p.health}, esDelTurno={(cur == p)}, fase={currentPhase}, ventanaAbierta={Chain.IsWindowOpen}, " +
+               $"habilidadLista={p.characterAbilityReady}, jugadasLibres={p.lootPlaysRemaining}, CanPlayLoot={CanPlayLoot(p)}";
+    }
+
+    /// <summary>
+    /// ¿Puede 'p' jugar una carta de Loot ahora? Jugador del turno: en su fase de acción, con una
+    /// jugada gratis o la habilidad del personaje lista. Cualquier otro: solo con la ventana de
+    /// respuesta abierta y la habilidad del personaje lista.
+    /// </summary>
+    public bool CanPlayLoot(PlayerData p)
+    {
+        if (p == null || p.health <= 0) return false;
+        if (ChainBlocksPlays) return false;
+        var current = GetCurrentPlayer();
+        if (current == p)
+        {
+            if (currentPhase != GamePhase.Action) return false;
+            return !enforceLootPlayLimit || p.lootPlaysRemaining > 0 || p.characterAbilityReady;
+        }
+        return Chain.IsWindowOpen && p.characterAbilityReady;
+    }
+
+    /// <summary>Gasta la jugada gratis del turno y, si no queda, la habilidad del personaje.</summary>
+    private void SpendLootPlay(PlayerData p)
+    {
+        bool isCurrent = GetCurrentPlayer() == p;
+        if (isCurrent)
+        {
+            if (!enforceLootPlayLimit) return;
+            if (p.lootPlaysRemaining > 0) p.lootPlaysRemaining--;
+            else p.characterAbilityReady = false;
+        }
+        else
+        {
+            p.characterAbilityReady = false;
+        }
+        OnPlayerLootStateChanged?.Invoke(p);
+    }
+
+    /// <summary>Al empezar el turno de 'p': 1 jugada de Loot y la habilidad del personaje se recarga.</summary>
+    private void ResetLootStateForTurn(PlayerData p)
+    {
+        if (p == null) return;
+        p.lootPlaysRemaining = 1;
+        p.characterAbilityReady = true;
+        OnPlayerLootStateChanged?.Invoke(p);
+    }
+
+    internal void Network_MirrorCoinLossAnimation(PlayerData p, int amount)
+    {
+        if (p == null || CoinGainAnimator.Instance == null) return;
+        CoinGainAnimator.Instance.PlayCoinLoss(p, amount, TryGetDiscardPileScreenCenter(CardType.Loot));
+    }
+
+    internal void Network_MirrorLootState(PlayerData p, int plays, bool abilityReady)
+    {
+        if (p == null) return;
+        p.lootPlaysRemaining = plays;
+        p.characterAbilityReady = abilityReady;
+        OnPlayerLootStateChanged?.Invoke(p);
+    }
+
+    /// <summary>Declara una carta de Loot jugada: sale de la mano y entra como eslabón. Efectos y descarte, al resolver.</summary>
+    private void DeclareLootPlay(PlayerData player, CardData card, TargetSelection selection)
+    {
+        SpendLootPlay(player);
+        player.hand.Remove(card);
+
+        // Una carta de Loot de un solo uso va al descarte en cuanto se lanza (aunque luego la cancelen): el vuelo al
+        // descarte arranca ahora, junto con el eslabón, y no al terminar la cadena. Sus efectos se aplican al resolver.
+        bool discardNow = card.isSingleUse;
+        if (discardNow)
+        {
+            SuppressDiscardVisuals(card.cardType); // la pila no la muestra hasta que llegue el vuelo
+            lootDiscard.Add(card);
+            OnCardDiscarded?.Invoke(player, card);
+        }
+        OnCardPlayed?.Invoke(player, card); // dispara el vuelo mano -> descarte (local y observadores)
+
+        var link = new ChainLink { kind = ChainLinkKind.Loot, owner = player, card = card, target = selection, label = card.cardName };
+        link.resolve = () => ResolveLootLink(player, card, selection);
+        link.onCancelled = () => { if (!discardNow) DiscardCancelledLoot(player, card); };
+        PushChainLink(link);
+    }
+
+    /// <summary>Un Loot permanente cancelado en la cadena igual va al descarte (antes se perdía: no estaba en ninguna pila).</summary>
+    private void DiscardCancelledLoot(PlayerData player, CardData card)
+    {
+        if (card == null) return;
+        lootDiscard.Add(card);
+        OnCardDiscarded?.Invoke(player, card);
+    }
+
+    private bool ResolveLootLink(PlayerData player, CardData card, TargetSelection selection)
+    {
+        // Objetivo monstruo que ya no está en juego (murió en la cadena) => sin efecto
+        bool fizzled = selection != null && selection.targetType == TargetType.Monster && !IsMonsterInPlay(selection.targetMonsterCard);
+        bool isTrinket = !card.isSingleUse && card.passiveTriggers != null && card.passiveTriggers.Count > 0; // sus efectos son disparadores pasivos, no efectos al jugarla
+        if (!fizzled && !isTrinket && card.sourceScriptableObject != null)
+        {
+            card.sourceScriptableObject.ExecuteEffects(player, this, selection);
+        }
+
+        // Las de un solo uso ya fueron al descarte al lanzarse (DeclareLootPlay); solo las permanentes entran al tablero.
+        if (!card.isSingleUse)
+        {
+            GrantLootAsItem(player, card); // Trinket: pasa al tablero como objeto (pasivo o activo según la carta)
+        }
+
+        // Si el vuelo de la carta al descarte ya terminó (la cadena esperó), nadie reanudaría la
+        // animación de monedas que quedó esperando al descarte.
+        if (pendingCoinWaitForDiscard && _cardFlightsInProgress == 0)
+        {
+            ResolvePendingCoinGainAfterDiscard(card.cardType, null);
+        }
+        return !fizzled;
+    }
+
+    private bool IsMonsterInPlay(CardData monster)
+    {
+        if (monster == null) return false;
+        var slots = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
+        if (slots == null) return true;
+        foreach (var s in slots)
+        {
+            if (s != null && s.CurrentMonster == monster) return true;
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- Tirada de dado (eslabón base)
 
     /// <summary>
     /// Lanza un dado con 'sides' caras. Pausa el temporizador durante la animación si existe UI.
-    /// Invoca el callback y el evento OnDiceRolled con el resultado (1..sides).
+    /// Invoca el callback con el resultado FINAL (ya modificado por la cadena de respuestas).
     /// </summary>
     public void RollDice(int sides = 6, Action<int> onResult = null)
     {
+        RollDice(sides, onResult, null);
+    }
+
+    /// <summary>'roller' es quien tira (se muestra en la cadena como dueño del eslabón de tirada).</summary>
+    public void RollDice(int sides, Action<int> onResult, PlayerData roller)
+    {
+        bool isAttackRoll = _nextRollIsAttack; // lo marca quien lanza la tirada de ATAQUE (combate o jugador); cualquier otra tirada no cuenta
+        _nextRollIsAttack = false;
+        RollDiceInternal(sides, onResult, roller, isAttackRoll);
+    }
+
+    private void RollDiceInternal(int sides, Action<int> onResult, PlayerData roller, bool isAttackRoll)
+    {
         sides = Mathf.Max(2, sides);
+        int value = UnityEngine.Random.Range(1, sides + 1);
+
+        // Avisar el resultado (dispara el mirror de red hacia los demás clientes, ver
+        // NetworkGameBridge.Server_OnDiceRolled) ANTES de reproducir la animación local, para que
+        // todos animen a la vez hacia el mismo valor ya determinado.
+        OnDiceRolled?.Invoke(value);
 
         if (diceRollerUI != null)
         {
             PauseTurnTimer();
-            diceRollerUI.RollDice(sides, (value) =>
+            diceRollerUI.RollDice(sides, (_) =>
             {
                 ResumeTurnTimer();
-                OnDiceRolled?.Invoke(value);
-                onResult?.Invoke(value);
-            });
+                PushRollLink(sides, value, roller, onResult, isAttackRoll);
+            }, value);
         }
         else
         {
-            // Sin UI, devolver un valor aleatorio instantáneo
-            int value = UnityEngine.Random.Range(1, sides + 1);
-            OnDiceRolled?.Invoke(value);
-            onResult?.Invoke(value);
+            PushRollLink(sides, value, roller, onResult, isAttackRoll);
         }
     }
 
+    private void PushRollLink(int sides, int value, PlayerData roller, Action<int> onResult, bool attackRoll = false)
+    {
+        var link = new ChainLink { kind = ChainLinkKind.Roll, owner = roller, sides = sides, rollValue = value };
+        link.label = $"Tirada: {value}";
+        link.resolve = () => { onResult?.Invoke(link.rollValue); return true; };
+        // Tirada de ATAQUE del jugador en combate: sus Trinkets (Curved Horn...) apilan su efecto encima de la tirada, antes de que resuelva
+        BeginChainBatch();
+        try
+        {
+            PushChainLink(link);
+            if (attackRoll) FireTrigger(TriggerEvent.OnAttackRoll, roller);
+        }
+        finally { EndChainBatch(); }
+    }
+
+    /// <summary>Suma/resta 'delta' a la tirada en curso (efecto de un objeto, al resolver).</summary>
+    public bool ModifyCurrentRoll(int delta)
+    {
+        var l = Chain.FindRollLinkBelow(Chain.CurrentLink);
+        if (l == null) return false;
+        l.rollValue += delta;
+        l.label = $"Tirada: {l.rollValue}";
+        OnChainRollChanged?.Invoke(l.id, l.rollValue, false);
+        return true;
+    }
+
+    /// <summary>Vuelve a tirar la tirada en curso (D6, al resolver).</summary>
+    public bool RerollCurrentRoll()
+    {
+        var l = Chain.FindRollLinkBelow(Chain.CurrentLink);
+        if (l == null) return false;
+        l.rollValue = UnityEngine.Random.Range(1, l.sides + 1);
+        l.label = $"Tirada: {l.rollValue}";
+        OnChainRollChanged?.Invoke(l.id, l.rollValue, true);
+        // Esperar la animación del dado antes de resolver el siguiente eslabón (si no, la tirada se aplicaba
+        // -daño al monstruo incluido- antes de que se viera el nuevo resultado)
+        Chain.AddResolutionDelay(diceRollerUI != null ? diceRollerUI.EstimatedDuration : 0f);
+        Chain.RequestWindowReopen(); // se puede responder al nuevo resultado (p.ej. Book of Belial +1) antes de aplicarlo
+        return true;
+    }
+
+    /// <summary>Cancela el eslabón 'linkId' (efecto de una carta de cancelar, al resolver).</summary>
+    public bool CancelChainLink(int linkId, ChainLinkKind[] allowedKinds)
+    {
+        return Chain.Cancel(linkId, Chain.CurrentLink, allowedKinds);
+    }
+
+    /// <summary>Reproduce en pantalla la animación del dado terminando en 'value' (reroll). Sin callback.</summary>
+    /// <summary>Duración aproximada de la animación del dado (0 si no hay).</summary>
+    public float DiceAnimationSeconds => diceRollerUI != null ? diceRollerUI.EstimatedDuration : 0f;
+
+    /// <summary>¿Hay una tirada de dado en curso o a punto de empezar en este proceso?</summary>
+    public bool IsDiceRolling => diceRollerUI != null && diceRollerUI.IsRolling;
+
+    public void PlayDiceAnimation(int sides, int value)
+    {
+        if (diceRollerUI != null) diceRollerUI.RollDice(sides, null, value);
+    }
+
+    // --- Mirrors de red: los clientes no dirigen la cadena, solo reflejan su estado ---
+    internal void Network_MirrorChainLinkAdded(ChainLink link, int position) { Chain.MirrorAdd(link, position); }
+    internal void Network_MirrorChainWindow(bool open, float seconds) { Chain.MirrorWindow(open, seconds); }
+    internal void Network_MirrorChainLinkCancelled(int id) { Chain.MirrorCancelled(id); }
+    internal void Network_MirrorChainLinkResolving(int id) { Chain.MirrorResolving(id); }
+    internal void Network_MirrorChainLinkResolved(int id, ChainLinkState state) { Chain.MirrorResolved(id, state); }
+    internal void Network_MirrorChainClosed() { Chain.MirrorClosed(); }
+    internal void Network_MirrorChainRollChanged(int id, int newValue, bool wasReroll)
+    {
+        var l = Chain.FindLink(id);
+        if (l != null) { l.rollValue = newValue; l.label = $"Tirada: {newValue}"; }
+        OnChainRollChanged?.Invoke(id, newValue, wasReroll);
+    }
+
+    /// <summary>
+    /// Selección de objetivo unificada: si se permite ChainLink (cartas de cancelar) se elige un
+    /// eslabón en la vista de la cadena; si no, el TargetingManager de siempre.
+    /// </summary>
+    public bool BeginTargetSelection(HashSet<TargetType> allowed, Action<TargetSelection> onChosen)
+    {
+        if (allowed != null && allowed.Contains(TargetType.ChainLink))
+        {
+            if (ChainUI.Instance == null) return false;
+            ChainUI.Instance.BeginLinkSelection(linkId => onChosen?.Invoke(TargetSelection.ForChainLink(linkId)));
+            return true;
+        }
+        if (TargetingManager.Instance == null) return false;
+        TargetingManager.Instance.BeginTargeting(allowed, onChosen);
+        return true;
+    }
     #endregion
 
     /// <summary>
     /// Inicia el flujo de "atacar el tope del mazo de Monstruos": revela la carta superior y pide elegir un slot para colocarla encima.
     /// El combate comenzará contra ese monstruo overlay.
     /// </summary>
-    public bool BeginAttackDeckTop(PlayerData player)
+    /// <summary>
+    /// showLocalUI: false cuando esta llamada corre en el SERVIDOR en nombre de un cliente
+    /// remoto (ver NetworkGameBridge.RequestAttackDeckTopServerRpc) — en ese caso el mensaje
+    /// persistente + overlay de selección NO deben aparecer en la pantalla del servidor/host,
+    /// solo en la del jugador que realmente está eligiendo el slot (eso lo maneja el cliente
+    /// remoto por su cuenta vía ApplyRemoteDeckOverlayPending).
+    /// </summary>
+    public bool BeginAttackDeckTop(PlayerData player, bool showLocalUI = true)
     {
         if (player == null) return false;
         // Validar que puede atacar
@@ -1544,13 +2751,16 @@ public class GameManager : MonoBehaviour
         pendingDeckOverlayPlayer = player;
         awaitingDeckOverlayPlacement = true;
 
-        // Mensaje persistente + overlay de selección
-        if (turnAnnouncerUI != null)
+        if (showLocalUI)
         {
-            turnAnnouncerUI.ShowPersistentMessage("Elige un slot de monstruo para colocar encima");
+            // Mensaje persistente + overlay de selección
+            if (turnAnnouncerUI != null)
+            {
+                turnAnnouncerUI.ShowPersistentMessage("Elige un slot de monstruo para colocar encima");
+            }
+            SetSelectionOverlay(true);
+            PauseTurnTimer();
         }
-        SetSelectionOverlay(true);
-        PauseTurnTimer();
 
         return true;
     }
@@ -1560,6 +2770,48 @@ public class GameManager : MonoBehaviour
         return awaitingDeckOverlayPlacement && pendingDeckOverlayMonster != null && pendingDeckOverlayPlayer != null;
     }
 
+    internal CardData GetPendingDeckOverlayMonster() => pendingDeckOverlayMonster;
+
+    /// <summary>
+    /// Reproduce en un cliente remoto el mismo estado + UI que BeginAttackDeckTop(showLocalUI:true)
+    /// habría mostrado localmente si el jugador fuera el host — monsterCard/player ya vienen
+    /// resueltos desde el cardId que mandó el servidor.
+    /// </summary>
+    internal void ApplyRemoteDeckOverlayPending(CardData monsterCard, PlayerData player)
+    {
+        if (monsterCard == null || player == null) return;
+        pendingDeckOverlayMonster = monsterCard;
+        pendingDeckOverlayPlayer = player;
+        awaitingDeckOverlayPlacement = true;
+
+        if (turnAnnouncerUI != null)
+        {
+            turnAnnouncerUI.ShowPersistentMessage("Elige un slot de monstruo para colocar encima");
+        }
+        SetSelectionOverlay(true);
+        PauseTurnTimer();
+    }
+
+    /// <summary>
+    /// Limpia el estado local de "eligiendo slot" SIN colocar nada (a diferencia de
+    /// ConfirmDeckOverlayPlacement) — usado en el cliente remoto justo después de mandar su
+    /// elección al servidor vía SubmitDeckOverlaySlotServerRpc: la colocación real (y el
+    /// combate que sigue) la resuelve el servidor, y su resultado llega por los mirrors ya
+    /// existentes (CombatStartedClientRpc, MonsterSlotsSnapshotClientRpc, etc.).
+    /// </summary>
+    internal void ClearLocalDeckOverlayPendingUIOnly()
+    {
+        awaitingDeckOverlayPlacement = false;
+        pendingDeckOverlayPlayer = null;
+        pendingDeckOverlayMonster = null;
+        SetSelectionOverlay(false);
+        if (turnAnnouncerUI != null)
+        {
+            turnAnnouncerUI.HideMessage();
+        }
+        ResumeTurnTimer();
+    }
+
     /// <summary>
     /// Confirmación al hacer clic en un slot: coloca el overlay, muestra preview y empieza el combate contra ese monstruo.
     /// </summary>
@@ -1567,7 +2819,9 @@ public class GameManager : MonoBehaviour
     {
         if (!IsAwaitingDeckOverlayPlacement() || slot == null) return;
 
-        // Colocar overlay visual y lógico
+        // Colocar overlay visual y lógico. MonsterSlotManager.PlaceOverlayMonster ya notifica
+        // OnMonsterSlotContentChanged por su cuenta (igual que DefeatMonster), así que no hace
+        // falta repetirlo acá.
         if (MonsterSlotManager.Instance != null)
         {
             MonsterSlotManager.Instance.PlaceOverlayMonster(slot, pendingDeckOverlayMonster);
@@ -1632,9 +2886,10 @@ public class GameManager : MonoBehaviour
             return null;
         }
 
-        // Robar la primera carta
-        CardData drawnCard = deck[0];
-        deck.RemoveAt(0);
+        // Robar la carta de la cima: Loot/Monstruo = índice 0; Tesoro = el final (igual que DrawTopTreasure de la tienda)
+        int topIndex = deckType == DeckType.Treasure ? deck.Count - 1 : 0;
+        CardData drawnCard = deck[topIndex];
+        deck.RemoveAt(topIndex);
         
         // Si es para un jugador, agregarlo a su mano
         if (player != null)
@@ -1642,7 +2897,7 @@ public class GameManager : MonoBehaviour
             player.hand.Add(drawnCard);
             OnCardDrawn?.Invoke(player, drawnCard);
             
-            Debug.Log($"[GameManager] {player.playerName} drew: {drawnCard.cardName}");
+            // Debug.Log($"[GameManager] {player.playerName} drew: {drawnCard.cardName}");
         }
         
         return drawnCard;
@@ -1672,7 +2927,7 @@ public class GameManager : MonoBehaviour
         
         OnCardDiscarded?.Invoke(player, card);
         
-        Debug.Log($"[GameManager] {player.playerName} discarded: {card.cardName}");
+        // Debug.Log($"[GameManager] {player.playerName} discarded: {card.cardName}");
     }
 
     /// <summary>
@@ -1680,6 +2935,23 @@ public class GameManager : MonoBehaviour
     /// </summary>
     public bool PlayCard(PlayerData player, CardData card)
     {
+        // Loot: entra en la cadena (se puede jugar fuera de turno respondiendo, con la habilidad del personaje)
+        if (card != null && card.cardType == CardType.Loot)
+        {
+            if (!player.hand.Contains(card))
+            {
+                Debug.LogWarning("[GameManager] Card not in player's hand!");
+                return false;
+            }
+            if (!CanPlayLootCard(player, card))
+            {
+                Debug.LogWarning($"[GameManager] {player.playerName} no puede jugar Loot ahora (turno/fase, jugadas o habilidad del personaje)");
+                return false;
+            }
+            DeclareLootPlay(player, card, null);
+            return true;
+        }
+
         // Validar que es el turno del jugador
         if (players[currentPlayerIndex] != player)
         {
@@ -1707,40 +2979,23 @@ public class GameManager : MonoBehaviour
         {
             player.hand.Remove(card);
             OnCardPlayed?.Invoke(player, card);
-            Debug.Log($"[GameManager] {player.playerName} played: {card.cardName}");
+            // Debug.Log($"[GameManager] {player.playerName} played: {card.cardName}");
         }
         
         return success;
     }
 
     /// <summary>
-    /// Flujo para jugar una carta desde la UI: si requiere objetivo, inicia selección y resuelve al elegir.
+    /// Inspecciona los efectos de la carta y determina si alguno requiere selección de objetivo.
+    /// Usado tanto por el flujo local (RequestPlayCard) como por el flujo en red, donde el
+    /// servidor necesita saber esto ANTES de decidir si puede resolver la jugada de una vez o
+    /// si debe pedirle al cliente dueño de la carta que elija el objetivo en su propia pantalla.
     /// </summary>
-    public void RequestPlayCard(PlayerData player, CardData card)
+    internal bool CardEffectsRequireTarget(CardData card, out HashSet<TargetType> allowed)
     {
-        if (player == null || card == null) return;
-
-        // Validaciones básicas
-        if (players[currentPlayerIndex] != player)
-        {
-            Debug.LogWarning($"[GameManager] No es el turno de {player.playerName}");
-            return;
-        }
-        if (currentPhase != GamePhase.Action)
-        {
-            Debug.LogWarning($"[GameManager] No se pueden jugar cartas en fase {currentPhase}");
-            return;
-        }
-        if (!player.hand.Contains(card))
-        {
-            Debug.LogWarning("[GameManager] La carta no está en la mano del jugador");
-            return;
-        }
-
-        // Determinar si algún efecto requiere objetivo
-        var so = card.sourceScriptableObject;
+        allowed = new HashSet<TargetType>();
         bool requiresTarget = false;
-        System.Collections.Generic.HashSet<TargetType> allowed = new System.Collections.Generic.HashSet<TargetType>();
+        var so = card?.sourceScriptableObject;
         if (so != null && so.effects != null)
         {
             foreach (var e in so.effects)
@@ -1753,14 +3008,71 @@ public class GameManager : MonoBehaviour
                 }
             }
         }
+        return requiresTarget;
+    }
+
+    /// <summary>
+    /// Flujo para jugar una carta desde la UI: si requiere objetivo, inicia selección y resuelve al elegir.
+    /// </summary>
+    public void RequestPlayCard(PlayerData player, CardData card)
+    {
+        if (player == null || card == null) return;
+
+        // Validaciones básicas
+        // Validaciones básicas (Loot: turno/fase/jugadas/habilidad del personaje, o respondiendo en una ventana)
+        if (card.cardType == CardType.Loot)
+        {
+            if (!CanPlayLootCard(player, card))
+            {
+                Debug.LogWarning($"[GameManager] {player.playerName} no puede jugar Loot ahora");
+                return;
+            }
+        }
+        else
+        {
+            if (players[currentPlayerIndex] != player)
+            {
+                Debug.LogWarning($"[GameManager] No es el turno de {player.playerName}");
+                return;
+            }
+            if (currentPhase != GamePhase.Action)
+            {
+                Debug.LogWarning($"[GameManager] No se pueden jugar cartas en fase {currentPhase}");
+                return;
+            }
+        }
+        if (!player.hand.Contains(card))
+        {
+            Debug.LogWarning("[GameManager] La carta no está en la mano del jugador");
+            return;
+        }
+
+        // Determinar si algún efecto requiere objetivo
+        bool requiresTarget = CardEffectsRequireTarget(card, out var allowed);
+        if (requiresTarget && allowed.Contains(TargetType.ChainLink) && !HasChainLinkTargets())
+        {
+            Debug.LogWarning($"[GameManager] {card.cardName} apunta a un eslabón de la cadena, pero no hay ninguno que cancelar ahora.");
+            return;
+        }
 
         if (!requiresTarget)
         {
             // Jugar inmediatamente (sin objetivo)
             PlayCard(player, card);
-            
-            // Cerrar preview después de jugar la carta
-            if (CardPreviewUI.Instance != null)
+
+            // Cerrar preview después de jugar la carta. SOLO si el que jugó soy YO (el jugador
+            // local): PlayCard ya disparó OnCardPlayed de forma síncrona, y en red eso puede
+            // haber abierto (vía Server_OnCardPlayedGeneric -> ShowCardUsedAnnounce) el aviso
+            // grande de "carta usada" para MOSTRÁRSELO a este mismo proceso (p.ej. el host
+            // viendo lo que jugó el guest). Si player no es el jugador local y ocultamos acá de
+            // todas formas, se apaga ese aviso a los pocos milisegundos de haberse abierto —
+            // pero como HidePreview() mata el tween de aparición (DOScale hacia Vector3.one) casi
+            // instantáneamente, el "safety fallback" de ShowCardData (que fuerza localScale a
+            // Vector3.one si el tween no llegó a completarse) termina forzando el preview a
+            // visible más tarde, cuando isShowing ya quedó en false — así nada vuelve a
+            // ocultarlo nunca. Por eso este HidePreview() debe aplicar solo a la propia preview
+            // de selección de MI mano, no a un aviso ajeno que se abrió como efecto colateral.
+            if (CardPreviewUI.Instance != null && IsLocalPlayer(player))
             {
                 CardPreviewUI.Instance.HidePreview();
             }
@@ -1774,22 +3086,43 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        Debug.Log("[GameManager] Esta carta requiere objetivo. Iniciando selección...");
-        TargetingManager.Instance.BeginTargeting(allowed, (selection) =>
+        // Debug.Log("[GameManager] Esta carta requiere objetivo. Iniciando selección...");
+        OnTargetingStarted?.Invoke(player, card);
+        BeginTargetSelection(allowed, (selection) =>
         {
             // Ejecutar efectos con el objetivo seleccionado y finalizar el juego de carta
             ResolvePlayCardWithTarget(player, card, selection);
-            
-            // Cerrar preview después de resolver con objetivo
-            if (CardPreviewUI.Instance != null)
+
+            // Cerrar preview después de resolver con objetivo (mismo motivo que arriba: solo si
+            // el que jugó soy yo).
+            if (CardPreviewUI.Instance != null && IsLocalPlayer(player))
             {
                 CardPreviewUI.Instance.HidePreview();
             }
         });
     }
 
-    private void ResolvePlayCardWithTarget(PlayerData player, CardData card, TargetSelection selection)
+    /// <summary>
+    /// True si player es "el jugador de esta pantalla": en modo no-networked, o si es el
+    /// propio host jugando localmente, siempre true (no hay concepto de LocalPlayerIndex). En
+    /// red, solo true si coincide con NetworkGameBridge.Instance.LocalPlayerIndex.
+    /// </summary>
+    private bool IsLocalPlayer(PlayerData player)
     {
+        if (NetworkGameBridge.Instance == null || NetworkGameBridge.Instance.LocalPlayerIndex < 0) return true;
+        return player != null && player.playerId == NetworkGameBridge.Instance.LocalPlayerIndex;
+    }
+
+    internal void ResolvePlayCardWithTarget(PlayerData player, CardData card, TargetSelection selection)
+    {
+        // Loot con objetivo ya elegido: se declara como eslabón (efectos y descarte, al resolver)
+        if (card.cardType == CardType.Loot)
+        {
+            if (!player.hand.Contains(card) || !CanPlayLootCard(player, card)) return;
+            DeclareLootPlay(player, card, selection);
+            return;
+        }
+
         if (card.sourceScriptableObject != null)
         {
             card.sourceScriptableObject.ExecuteEffects(player, this, selection);
@@ -1811,7 +3144,7 @@ public class GameManager : MonoBehaviour
         }
 
         OnCardPlayed?.Invoke(player, card);
-        Debug.Log($"[GameManager] {player.playerName} jugó {card.cardName} con objetivo {selection?.targetType}");
+        // Debug.Log($"[GameManager] {player.playerName} jugó {card.cardName} con objetivo {selection?.targetType}");
     }
 
     #endregion
@@ -1827,6 +3160,11 @@ public class GameManager : MonoBehaviour
         if (players[currentPlayerIndex] != player)
             return false;
 
+        // Un jugador muerto (0 de vida hasta que se cure al final del turno) no puede jugar
+        // cartas, atacar ni comprar; solo terminar el turno.
+        if (player.health <= 0 && actionType != "EndTurn")
+            return false;
+
         switch (actionType)
         {
             case "DrawCard":
@@ -1838,14 +3176,14 @@ public class GameManager : MonoBehaviour
             
             case "Attack":
                 // Debe estar en Acción, no estar en combate y tener ataques restantes
-                return currentPhase == GamePhase.Action && !isInCombat && GetRemainingAttacks(player) > 0;
+                return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress && GetRemainingAttacks(player) > 0;
             
             case "EndTurn":
-                    return currentPhase == GamePhase.Action && !isInCombat;
+                    return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress;
             
             case "Buy":
                     // Placeholder de compra: prohibido durante combate
-                    return currentPhase == GamePhase.Action && !isInCombat;
+                    return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress;
             
             default:
                 return false;
@@ -1859,35 +3197,145 @@ public class GameManager : MonoBehaviour
     private void ProcessStartTurnEffects()
     {
         // TODO: Activar efectos pasivos de inicio de turno
-        Debug.Log($"[GameManager] Processing start turn effects for {GetCurrentPlayer().playerName}");
+        // Debug.Log($"[GameManager] Processing start turn effects for {GetCurrentPlayer().playerName}");
 
         // Recargar objetos ACTIVOS del jugador actual al inicio de su turno
         var player = GetCurrentPlayer();
         if (player != null)
         {
+            bool anyRecharged = false;
             foreach (var item in player.activeItems)
             {
                 if (item == null) continue;
-                if (item.cardType == CardType.Treasure && !item.isPassive)
+                // Los objetos marcados rechargeAtEndOfOwnerTurn (p.ej. Blood Lust) NO se
+                // recargan acá — ya se recargaron al final del turno anterior de su dueño
+                // (ver ProcessEndTurnEffects). Recargarlos también acá los dejaría listos
+                // demasiado pronto (antes de tiempo, en el inicio del turno SIGUIENTE en vez
+                // del final del turno propio).
+                if (item.cardType == CardType.Treasure && !item.isPassive && !item.rechargeAtEndOfOwnerTurn && !item.isReady)
                 {
                     item.isReady = true;
+                    anyRecharged = true;
+                    OnItemRecharged?.Invoke(player, item);
+                }
+            }
+            // Ni ProcessStartTurnEffects ni ProcessEndTurnEffects disparaban ningún evento al
+            // recargar — el tablero (rotación 90°/0° del ítem) solo se refrescaba si otra cosa
+            // no relacionada forzaba un RefreshItems. Refrescar acá directo.
+            if (anyRecharged && UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var startBoard) && startBoard != null)
+            {
+                startBoard.ForceRefreshItems();
+            }
+        }
+
+        // Empujar efectos de inicio de turno de objetos pasivos a la pila (si están definidos como triggers EventTrigger con descripción 'StartOfTurn')
+        if (EffectStackManagerInstance != null)
+        {
+            var p = GetCurrentPlayer();
+            var allPassive = new List<CardData>(p.passiveItems);
+            foreach (var passive in allPassive)
+            {
+                if (passive == null || passive.passiveModifiers == null) continue;
+                foreach (var mod in passive.passiveModifiers)
+                {
+                    if (mod == null) continue;
+                    if (mod.modifierType == PassiveModifierType.EventTrigger && mod.triggerDescription.Contains("Inicio"))
+                    {
+                        var list = new List<CardEffect>();
+                        if (mod.triggerEffect != null) list.Add(mod.triggerEffect);
+                        EffectStackManagerInstance.Push(new EffectStackManager.StackEntry(p, passive, list, null, $"Trigger inicio turno: {passive.cardName}"));
+                    }
                 }
             }
         }
+        if (!NetworkPrototypeHelper.IsRemoteClient) StartCoroutine(StartOfTurnEffectsRoutine(GetCurrentPlayer())); // Trinkets y habitación: tras el loot de inicio de turno
     }
 
     private void ProcessEndTurnEffects()
     {
+        ProcessRoomEndOfTurn(); // habitación activa: Dice Room se descarta al final del turno
         PlayerData player = GetCurrentPlayer();
-        
-        // Verificar límite de mano
-        while (player.hand.Count > maxHandSize)
+        // ¿Murió en este turno? (se mide ANTES de curar a todos al final del turno)
+        bool ownerDiedThisTurn = player != null && player.health <= 0;
+
+        // Límite de mano: el exceso ya se descartó en EndCurrentTurn (EndTurnDiscardRoutine) antes
+        // de llegar acá. (Antes había un while sin salida que congelaba el juego.)
+
+        // Regla oficial de Four Souls: al final de cada turno, TODOS los jugadores recuperan
+        // toda su vida, y todos los monstruos que fueron dañados (pero no derrotados) también
+        // vuelven a su vida completa.
+        foreach (var p in players)
         {
-            // TODO: Pedir al jugador que descarte
-            Debug.LogWarning($"[GameManager] {player.playerName} exceeded hand limit! Must discard.");
+            if (p == null) continue;
+            int missing = p.maxHealth - p.health;
+            if (missing > 0) HealPlayer(p, missing);
         }
-        
+        if (MonsterSlotManager.Instance != null)
+        {
+            foreach (var slot in MonsterSlotManager.Instance.GetAllSlots())
+            {
+                if (slot != null && slot.HasMonster())
+                {
+                    // HealMonster clampea ANTES de sumar (ver ese método), así que pasar
+                    // int.MaxValue es seguro y alcanza para curar completo sin tener que
+                    // calcular el faltante acá.
+                    MonsterSlotManager.Instance.HealMonster(slot, int.MaxValue);
+                }
+            }
+        }
+        // HealPlayer ya dispara OnPlayerHealthChanged (mirrored normalmente). HealMonster no
+        // dispara nada por su cuenta — este evento le avisa a NetworkGameBridge que hay que
+        // mandar un snapshot de vida de TODOS los slots a los demás clientes, ya que el
+        // polling normal (NetworkGameBridge.Update) solo vigila el slot en combate activo, y
+        // acá no hay ningún combate en curso.
+        OnTurnEndHealingApplied?.Invoke();
+
+        // Revertir buffs de ataque temporales (p.ej. Blood Lust: "+1 de ataque hasta el final
+        // del turno") — sin importar de quién era el turno cuando se aplicaron.
+        RevertTemporaryAttackBuffs();
+        ClearAllDamageShields();
+
+        // Recargar acá (no en ProcessStartTurnEffects) los objetos activos del jugador que
+        // terminan su turno AHORA marcados rechargeAtEndOfOwnerTurn (p.ej. Blood Lust: "al
+        // final de tu turno, recarga esto").
+        bool anyRechargedAtEnd = false;
+        foreach (var item in player.activeItems)
+        {
+            if (item == null) continue;
+            if (!ownerDiedThisTurn && item.cardType == CardType.Treasure && !item.isPassive && item.rechargeAtEndOfOwnerTurn && !item.isReady)
+            {
+                item.isReady = true;
+                anyRechargedAtEnd = true;
+                OnItemRecharged?.Invoke(player, item);
+            }
+        }
+        if (anyRechargedAtEnd && UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var endBoard) && endBoard != null)
+        {
+            endBoard.ForceRefreshItems();
+        }
+
         // TODO: Otros efectos de fin de turno
+
+        // Empujar triggers de fin de turno de pasivos a la pila
+        if (EffectStackManagerInstance != null)
+        {
+            var p = player;
+            var allPassive = new List<CardData>(p.passiveItems);
+            foreach (var passive in allPassive)
+            {
+                if (passive == null || passive.passiveModifiers == null) continue;
+                foreach (var mod in passive.passiveModifiers)
+                {
+                    if (mod == null) continue;
+                    if (mod.modifierType == PassiveModifierType.EventTrigger && mod.triggerDescription.Contains("Fin"))
+                    {
+                        var list = new List<CardEffect>();
+                        if (mod.triggerEffect != null) list.Add(mod.triggerEffect);
+                        EffectStackManagerInstance.Push(new EffectStackManager.StackEntry(p, passive, list, null, $"Trigger fin turno: {passive.cardName}"));
+                    }
+                }
+            }
+        }
     }
 
     private bool ProcessCardPlay(PlayerData player, CardData card)
@@ -1896,7 +3344,7 @@ public class GameManager : MonoBehaviour
         {
             case CardType.Loot:
                 // Ejecutar efectos de la carta de Loot
-                Debug.Log($"[GameManager] Ejecutando carta de Loot: {card.cardName}");
+                // Debug.Log($"[GameManager] Ejecutando carta de Loot: {card.cardName}");
                 
                 if (card.sourceScriptableObject != null)
                 {
@@ -1920,7 +3368,7 @@ public class GameManager : MonoBehaviour
                 else
                 {
                     // Si no es de un solo uso, va a objetos activos
-                    player.activeItems.Add(card);
+                    GrantLootAsItem(player, card);
                 }
                 return true;
             
@@ -1929,12 +3377,12 @@ public class GameManager : MonoBehaviour
                 if (card.isPassive)
                 {
                     player.passiveItems.Add(card);
-                    Debug.Log($"[GameManager] {card.cardName} agregado a objetos pasivos");
+                    // Debug.Log($"[GameManager] {card.cardName} agregado a objetos pasivos");
                 }
                 else
                 {
                     player.activeItems.Add(card);
-                    Debug.Log($"[GameManager] {card.cardName} agregado a objetos activos");
+                    // Debug.Log($"[GameManager] {card.cardName} agregado a objetos activos");
                 }
                 return true;
             
@@ -1951,6 +3399,7 @@ public class GameManager : MonoBehaviour
             DeckType.Loot => lootDeck,
             DeckType.Treasure => treasureDeck,
             DeckType.Monster => monsterDeck,
+            DeckType.Room => roomDeck,
             _ => lootDeck
         };
     }
@@ -1963,13 +3412,26 @@ public class GameManager : MonoBehaviour
             CardType.Treasure => treasureDiscard,
             CardType.Monster => monsterDiscard,
             CardType.Boss => monsterDiscard,
+            CardType.Room => roomDiscard,
             _ => lootDiscard
         };
     }
 
-    /// <summary>
-    /// Devuelve la carta superior de la pila de descarte indicada (o null si está vacía)
-    /// </summary>
+    /// <summary>Cantidad de cartas en la pila de descarte indicada.</summary>
+    public int GetDiscardCount(CardType cardType)
+    {
+        var pile = GetDiscardPile(cardType);
+        return pile != null ? pile.Count : 0;
+    }
+
+    /// <summary>Copia de la pila de descarte, de la más antigua a la más reciente (la última es la de arriba).</summary>
+    public List<CardData> GetDiscardCards(CardType cardType)
+    {
+        var pile = GetDiscardPile(cardType);
+        return pile != null ? new List<CardData>(pile) : new List<CardData>();
+    }
+
+    /// <summary>Devuelve la carta superior de la pila de descarte indicada (o null si está vacía).</summary>
     public CardData GetTopDiscard(CardType cardType)
     {
         var pile = GetDiscardPile(cardType);
@@ -1978,16 +3440,503 @@ public class GameManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Descarta un monstruo derrotado a la pila de monstruos (si no otorgó almas)
+    /// Descarta un monstruo derrotado a la pila de monstruos (si no otorgó almas). startWorldPos
+    /// (world-space, normalmente slot.transform.position) es opcional: si se pasa, se anima el
+    /// monstruo volando hasta la pila de descarte (antes esto nunca pasaba, ni siquiera en
+    /// hotseat — el slot simplemente se vaciaba de golpe).
     /// </summary>
-    public void DiscardMonster(CardData monsterCard)
+    public void DiscardMonster(CardData monsterCard, Vector3? startWorldPos = null)
     {
         if (monsterCard == null) return;
+
+        // Suprimir ANTES de agregar a la pila y disparar el evento — si se suprime después
+        // (como estaba antes), DiscardPileUI.HandleCardDiscarded ya alcanzó a pintar la carta
+        // en el mismo frame que OnCardDiscarded se dispara, mostrándola de golpe antes de que
+        // el vuelo (PlayMonsterDiscardFlight, más abajo) siquiera arranque.
+        if (startWorldPos.HasValue)
+        {
+            SuppressDiscardVisuals(CardType.Monster);
+        }
+
         monsterDiscard.Add(monsterCard);
         // Notificar para actualizar UI de descarte de monstruos
         OnCardDiscarded?.Invoke(null, monsterCard);
-        Debug.Log($"[GameManager] Monstruo '{monsterCard.cardName}' descartado");
+        // Debug.Log($"[GameManager] Monstruo '{monsterCard.cardName}' descartado");
+        if (startWorldPos.HasValue)
+        {
+            PlayMonsterDiscardFlight(monsterCard, startWorldPos.Value);
+            if (!NetworkPrototypeHelper.IsRemoteClient) OnMonsterDiscardFlight?.Invoke(monsterCard, startWorldPos.Value); // los clientes ven el mismo vuelo (efectos de habitación, bombas, combate)
+        }
     }
+
+    /// <summary>Servidor: un monstruo descartado vuela desde 'pos' a su pila. El bridge lo replica a los clientes.</summary>
+    public event Action<CardData, Vector3> OnMonsterDiscardFlight;
+
+    /// <summary>
+    /// Reproduce el vuelo visual de un monstruo hacia su pila de descarte, sin tocar la lista
+    /// interna (esa parte ya la maneja DiscardMonster en el servidor, o Network_MirrorCardDiscarded
+    /// en el cliente). Separado de DiscardMonster para que NetworkGameBridge pueda dispararlo en
+    /// los clientes remotos usando solo el cardId + slotIndex que ya viajan por red.
+    /// </summary>
+    public void PlayMonsterDiscardFlight(CardData monsterCard, Vector3 startWorldPos)
+    {
+        // OJO: NO suprimir acá — DiscardMonster ya suprime antes de agregar a la pila y
+        // disparar OnCardDiscarded (para que la pila no se pinte antes de que el vuelo llegue),
+        // y este método siempre corre después de eso en el mismo flujo (local en el servidor, o
+        // vía NetworkGameBridge.MonsterDiscardedFlightClientRpc en un cliente remoto). Suprimir
+        // OTRA VEZ acá dejaría el contador en 2 mientras AnimateMonsterToDiscardRoutine solo
+        // lo baja una vez al terminar, trabando la pila de descarte de Monstruos para siempre.
+        if (monsterCard == null) return;
+        StartCoroutine(AnimateMonsterToDiscardRoutine(monsterCard, startWorldPos));
+    }
+
+    private IEnumerator AnimateMonsterToDiscardRoutine(CardData monsterCard, Vector3 startPos)
+    {
+        GameObject temp = new GameObject("MonsterDiscardAnim");
+        SpriteRenderer sr = temp.AddComponent<SpriteRenderer>();
+        Sprite cardSprite = monsterCard.frontSprite;
+        if (cardSprite == null && !string.IsNullOrEmpty(monsterCard.frontSpritePath))
+        {
+            cardSprite = Resources.Load<Sprite>(monsterCard.frontSpritePath);
+        }
+        sr.sprite = cardSprite;
+        sr.sortingLayerName = "Default";
+        sr.sortingOrder = 1000;
+        temp.transform.position = startPos;
+        temp.transform.localScale = Vector3.one * 0.4f;
+
+        Vector3 targetWorldPos = startPos;
+        if (Camera.main != null)
+        {
+            var targetScreen = TryGetDiscardPileScreenCenter(CardType.Monster);
+            if (targetScreen.HasValue)
+            {
+                targetWorldPos = Camera.main.ScreenToWorldPoint(new Vector3(targetScreen.Value.x, targetScreen.Value.y, 10f));
+                targetWorldPos.z = 0f;
+            }
+        }
+
+        Vector3 midPoint = (startPos + targetWorldPos) * 0.5f;
+        midPoint.y += 2f;
+        Vector3[] path = new Vector3[] { startPos, midPoint, targetWorldPos };
+
+        yield return temp.transform.DOPath(path, slideDuration, PathType.CatmullRom, PathMode.Full3D)
+            .SetEase(slideEase)
+            .WaitForCompletion();
+
+        Destroy(temp);
+        ResumeDiscardVisuals(CardType.Monster, refreshNow: true);
+    }
+
+    #endregion
+
+    #region Networking Helpers (prototipo de red local)
+    // Ayudas usadas exclusivamente por NetworkGameBridge. No se usan en el modo
+    // local/hotseat (sin NetworkManager en escena), donde el juego se comporta
+    // exactamente igual que antes de agregar estos métodos.
+
+    /// <summary>
+    /// Construye un diccionario cardId -> CardDataSO a partir de las configuraciones
+    /// de mazo asignadas, para que un cliente pueda reconstruir CardData recibiendo
+    /// solo IDs por red (nunca se transmiten CardData completas).
+    /// </summary>
+    internal Dictionary<int, CardDataSO> BuildCardRegistry()
+    {
+        var registry = new Dictionary<int, CardDataSO>();
+        void AddConfig(DeckConfiguration config)
+        {
+            if (config == null || config.cards == null) return;
+            foreach (var entry in config.cards)
+            {
+                if (entry != null && entry.card != null && !registry.ContainsKey(entry.card.cardId))
+                {
+                    registry[entry.card.cardId] = entry.card;
+                }
+            }
+        }
+        AddConfig(lootDeckConfig);
+        AddConfig(treasureDeckConfig);
+        AddConfig(monsterDeckConfig);
+        AddConfig(GetRoomDeckConfig());
+
+        // Objetos ETERNOS de los personajes: no están en ningún mazo, así que sin esto
+        // ResolveCard(cardId) devolvía null para ellos en los clientes remotos (no se podía
+        // elegir objetivo de Blood Lust, ni se mostraba el aviso de "carta usada" de un eterno).
+        foreach (var ch in Resources.FindObjectsOfTypeAll<CharacterDataSO>())
+        {
+            if (ch == null || ch.eternalItems == null) continue;
+            foreach (var eso in ch.eternalItems)
+            {
+                if (eso != null && !registry.ContainsKey(eso.cardId)) registry[eso.cardId] = eso;
+            }
+        }
+        return registry;
+    }
+
+    /// <summary>
+    /// Devuelve el orden actual (post-mezcla) de los 3 mazos como listas de cardId.
+    /// Se llama en el servidor justo después de CreateTestCards() para enviarlo a los clientes.
+    /// </summary>
+    internal void GetShuffledDeckIds(out List<int> lootIds, out List<int> treasureIds, out List<int> monsterIds, out List<int> roomIds)
+    {
+        lootIds = lootDeck.ConvertAll(c => c.cardId);
+        treasureIds = treasureDeck.ConvertAll(c => c.cardId);
+        monsterIds = monsterDeck.ConvertAll(c => c.cardId);
+        roomIds = roomDeck.ConvertAll(c => c.cardId);
+    }
+
+    /// <summary>
+    /// Aplica en el cliente el mismo orden de mazos que ya se mezcló en el servidor,
+    /// reconstruyendo CardData desde el registro local (mismos ScriptableObjects,
+    /// ya que ambos procesos cargan los mismos assets). Evita que cada instancia
+    /// mezcle de forma independiente (lo cual las desincronizaría).
+    /// </summary>
+    internal void ApplySyncedDecks(List<int> lootIds, List<int> treasureIds, List<int> monsterIds, List<int> roomIds, Dictionary<int, CardDataSO> registry)
+    {
+        List<CardData> Rebuild(List<int> ids)
+        {
+            var list = new List<CardData>();
+            if (ids == null) return list;
+            foreach (var id in ids)
+            {
+                if (registry.TryGetValue(id, out var so) && so != null)
+                {
+                    list.Add(so.ToCardData());
+                }
+            }
+            return list;
+        }
+
+        lootDeck = Rebuild(lootIds);
+        treasureDeck = Rebuild(treasureIds);
+        monsterDeck = Rebuild(monsterIds);
+        roomDeck = Rebuild(roomIds);
+        networkDecksApplied = true;
+    }
+
+    /// <summary>
+    /// Recorta la lista de jugadores a los primeros 'count' (mínimo 1), para pruebas de
+    /// red más rápidas con menos de los 4 jugadores configurados en la escena. Debe
+    /// llamarse en el servidor antes de InitializeGame()/asignar índices de jugador.
+    /// </summary>
+    internal void TrimPlayersTo(int count)
+    {
+        EnsurePlayersInitialized();
+        int target = Mathf.Clamp(count, 1, players.Count);
+        if (players.Count > target)
+        {
+            players.RemoveRange(target, players.Count - target);
+        }
+    }
+
+    /// <summary>
+    /// Aplica en el cliente los mismos personajes que cada jugador eligió desde su
+    /// propia pantalla (ver NetworkGameBridge.ServerCharacterSelectionFlow).
+    /// </summary>
+    internal void ApplyNetworkedCharacterSelections(List<CharacterType> characters)
+    {
+        EnsurePlayersInitialized();
+        if (characters == null) return;
+        // El pool de CharacterDataSO cargados en memoria — usado para resolver vida/monedas/
+        // ataque iniciales de CADA jugador, no solo el propio. La selección local de cada
+        // cliente (CharacterSelectionUI.ApplyCharacterSelections) solo aplicaba estos stats a
+        // SU PROPIO jugador (su singlePlayerList de 1); para el resto, este era el único punto
+        // que corría en TODOS los procesos con la lista completa — y hasta ahora solo tocaba
+        // "character", nunca vida/monedas/ataque. Hoy no se nota (los 7 personajes cargados
+        // comparten 2 vida / 1 ataque / 3 monedas), pero cualquier personaje con stats distintos
+        // se vería mal en la pantalla de cualquiera que no sea su propio dueño.
+        var allCharSO = Resources.FindObjectsOfTypeAll<CharacterDataSO>();
+        for (int i = 0; i < players.Count && i < characters.Count; i++)
+        {
+            if (players[i] == null) continue;
+            players[i].character = characters[i];
+            players[i].hasChosenCharacter = true;
+
+            CharacterDataSO so = null;
+            foreach (var candidate in allCharSO)
+            {
+                if (candidate != null && candidate.characterType == characters[i]) { so = candidate; break; }
+            }
+            if (so != null)
+            {
+                players[i].health = so.startingHealth;
+                players[i].maxHealth = so.startingHealth;
+                players[i].attackDamage = so.startingAttack;
+            }
+        }
+    }
+
+    // --- Reenvío de eventos para el cliente (mirror puro, sin re-simular) ---
+    // Estos métodos permiten a NetworkGameBridge disparar en el cliente los mismos
+    // eventos públicos que ya dispara el servidor, para que TODA la UI existente
+    // (que ya escucha estos eventos) reaccione sin cambios. El cliente NUNCA vuelve
+    // a ejecutar la lógica real (p.ej. no llama TryBuyFromShopSlot); solo refleja
+    // el resultado que el servidor ya calculó.
+    internal void Network_MirrorPhase(GamePhase phase) { currentPhase = phase; OnPhaseChanged?.Invoke(phase); }
+    internal void Network_MirrorTurn(int playerIndex) { currentPlayerIndex = playerIndex; OnPlayerTurnChanged?.Invoke(playerIndex); }
+    internal void Network_MirrorCardDrawn(PlayerData p, CardData c) { if (p != null && c != null) p.hand.Add(c); OnCardDrawn?.Invoke(p, c); }
+    internal void Network_MirrorHandCountChanged(int playerIndex, int newCount)
+    {
+        // Usado cuando NO se nos permite ver el contenido (mano de otro jugador):
+        // solo ajustamos el tamaño de la lista con cartas "placeholder" ocultas.
+        var p = GetPlayer(playerIndex);
+        if (p == null) return;
+        while (p.hand.Count < newCount) p.hand.Add(new CardData(-1, "(oculta)", CardType.Loot, null) { isFaceUp = false });
+        while (p.hand.Count > newCount) p.hand.RemoveAt(p.hand.Count - 1);
+        OnHandCountChanged?.Invoke(p);
+    }
+    internal void Network_MirrorCardPlayed(PlayerData p, CardData c) { OnCardPlayed?.Invoke(p, c); }
+    internal void Network_MirrorCardDiscarded(PlayerData p, CardData c)
+    {
+        if (c == null) return;
+        // El evento por sí solo alcanza para que DiscardPileUI pinte la carta recién llegada,
+        // pero si NO se agrega también a la lista real (lootDiscard/treasureDiscard/monsterDiscard),
+        // cualquier RefreshTop() posterior en este cliente (p.ej. tras limpiar la supresión de
+        // visuals) vuelve a leer la pila como vacía, porque esa lista nunca se pobló aquí.
+        var discardPile = GetDiscardPile(c.cardType);
+        if (!discardPile.Contains(c)) discardPile.Add(c);
+
+        // Este mirror llega ANTES que el aviso/vuelo específico del tipo de carta (p.ej.
+        // CardUsedAnnounceClientRpc para Loot, MonsterDiscardedFlightClientRpc para Monstruos —
+        // ambos disparados por eventos distintos y posteriores en el servidor), así que sin
+        // suprimir acá, DiscardPileUI ya pintaba la carta de golpe antes de que el vuelo
+        // siquiera empezara. El vuelo correspondiente ya llama ResumeDiscardVisuals al llegar
+        // (balanceando este suppress); si por algún motivo esta carta no tiene ningún vuelo
+        // asociado en este cliente, el watchdog en Update() la libera solo de todas formas.
+        if (c.cardType != CardType.Room) SuppressDiscardVisuals(c.cardType); // las habitaciones no tienen vuelo que libere la supresión
+
+        OnCardDiscarded?.Invoke(p, c);
+    }
+
+    /// <summary>
+    /// Vuelo de una carta de Loot descartada por penalización de muerte, para los OBSERVADORES
+    /// (clientes que no son el dueño). El servidor ya anima esto localmente cuando el dueño no es
+    /// su jugador local, pero nadie lo reproducía en los demás clientes — veían la carta aparecer
+    /// en el descarte de golpe, recién cuando el watchdog liberaba la supresión de visuals.
+    /// Reanuda los visuals del descarte al llegar (balancea el suppress de Network_MirrorCardDiscarded).
+    /// </summary>
+    internal void Network_MirrorLootPenaltyFlight(PlayerData p, CardData c)
+    {
+        if (p == null || c == null) return;
+        var start = TryGetPlayerHandWorldPosition(p);
+        if (start.HasValue) AnimateItemToDiscard(c, p, start.Value, 0.2f);
+        else ResumeDiscardVisuals(c.cardType, refreshNow: true);
+    }
+
+    /// <summary>
+    /// Saca un objeto (activo o pasivo) de la lista real de un jugador en ESTE proceso.
+    /// Network_MirrorCardDiscarded (arriba) solo agrega la carta a la pila de descarte visual,
+    /// nunca toca activeItems/passiveItems — sin esto, ni los observadores ni el propio jugador
+    /// remoto (viendo su propio tablero) veían desaparecer un objeto destruido por la
+    /// penalización de muerte, porque cada proceso tiene su propia instancia de PlayerData.
+    /// </summary>
+    internal void Network_MirrorItemDestroyed(PlayerData p, CardData c, Vector3 startWorldPos)
+    {
+        if (p == null || c == null) return;
+        // La posición que manda el servidor es de SU disposición de tableros (cada pantalla pone al jugador local abajo):
+        // en un cliente, un objeto propio salía volando desde el tablero del rival. Se recalcula con el tablero local.
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out var localBoard) && localBoard != null)
+        {
+            var localPos = GetItemWorldPositionBeforeRemoval(localBoard, c);
+            if (localPos != Vector3.zero) startWorldPos = localPos;
+        }
+        // cardId identifica el DISEÑO de la carta, no una copia física única (ResolveCard(id)
+        // siempre reconstruye una instancia nueva) — con dos objetos iguales (p.ej. dos
+        // Boomerang) en la lista, un RemoveAll por cardId borraba las DOS al destruir solo una.
+        // Solo hace falta sacar UNA coincidencia, sea cual sea.
+        if (!RemoveFirstByCardId(p.activeItems, c.cardId))
+        {
+            RemoveFirstByCardId(p.passiveItems, c.cardId);
+        }
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out var board) && board != null)
+        {
+            board.ForceRefreshItems();
+        }
+        // La supresión de visuals del descarte ya la hizo Network_MirrorCardDiscarded (el
+        // evento genérico OnCardDiscarded llega antes que este) — acá solo faltaba el vuelo que
+        // la reanuda al llegar. Sin esto, cada observador (y el propio dueño remoto) dependía
+        // pura y exclusivamente del watchdog de 2.5s para ver el objeto en el descarte, sin
+        // ninguna animación real.
+        AnimateItemToDiscard(c, p, startWorldPos);
+    }
+
+    /// <summary>
+    /// Marca un objeto activo como agotado (isReady=false) en la copia de ESTE proceso, y
+    /// vuelve a disparar OnCardPlayed para reutilizar el mismo refresh de tablero
+    /// (PlayerBoardDisplay.HandleCardPlayed) que ya usa cualquier otra jugada — sin esto, un
+    /// observador nunca veía la carta volteada 90° cuando otro jugador usaba su objeto activo.
+    /// </summary>
+    internal void Network_MirrorItemActivated(PlayerData p, CardData item, int newCounters, bool newIsReady, bool isNowSoul)
+    {
+        if (item == null) return;
+        item.isReady = newIsReady;
+        item.counters = newCounters;
+        if (isNowSoul && item.cardType != CardType.Soul)
+        {
+            // Se convirtió en alma (The Bone, 5 contadores): replicar que perdió sus habilidades.
+            item.cardType = CardType.Soul;
+            item.abilities.Clear();
+            item.passiveModifiers.Clear();
+            item.itemActivationType = ItemActivationType.Passive;
+        }
+        OnCardPlayed?.Invoke(p, item);
+    }
+
+    /// <summary>Igual que Network_MirrorItemActivated pero para el sentido contrario: recarga (isReady=true).</summary>
+    internal void Network_MirrorItemRecharged(PlayerData p, CardData item)
+    {
+        if (item == null) return;
+        item.isReady = true;
+        OnCardPlayed?.Invoke(p, item);
+    }
+
+    /// <summary>Saca la PRIMERA carta de la lista cuyo cardId coincida (nunca todas). Devuelve true si sacó algo.</summary>
+    private static bool RemoveFirstByCardId(List<CardData> list, int cardId)
+    {
+        if (list == null) return false;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i] != null && list[i].cardId == cardId)
+            {
+                list.RemoveAt(i);
+                return true;
+            }
+        }
+        return false;
+    }
+    internal void Network_MirrorHealthChanged(PlayerData p, int newHealth)
+    {
+        Debug.Log($"[GameManager][DIAG] Network_MirrorHealthChanged: jugador={(p == null ? "NULL" : p.playerName + "#" + p.playerId)}, newHealth={newHealth}");
+        if (p != null) p.health = newHealth;
+        OnPlayerHealthChanged?.Invoke(p, newHealth);
+    }
+    internal void Network_MirrorCoinsChanged(PlayerData p, int newCoins)
+    {
+        if (p == null) return;
+        int delta = newCoins - p.coins;
+        p.coins = newCoins;
+        OnPlayerCoinsChanged?.Invoke(p, newCoins);
+        // ChangePlayerCoins (que solo corre en el servidor) dispara la animación de monedas
+        // directamente; acá se reproduce una versión simple (sin el posicionamiento/demora
+        // especial que usa el servidor) para que el cliente también la vea.
+        Debug.Log($"[GameManager][DIAG] Network_MirrorCoinsChanged: {p.playerName} delta={delta}, CoinGainAnimator.Instance={(CoinGainAnimator.Instance == null ? "NULL" : "ok")}, UIRegistry={(UIRegistry.Instance == null ? "NULL" : "ok")}");
+        if (delta > 0 && CoinGainAnimator.Instance != null)
+        {
+            CoinGainAnimator.Instance.PlayCoinGain(p, delta);
+        }
+    }
+    internal void Network_MirrorPlayerAttackChanged(PlayerData p, int newAttack)
+    {
+        if (p == null) return;
+        p.attackDamage = newAttack;
+        OnPlayerAttackChanged?.Invoke(p, newAttack);
+    }
+    internal void Network_MirrorMonsterAttackChanged(CardData monsterCard, int newAttack)
+    {
+        if (monsterCard == null) return;
+        monsterCard.attackDamage = newAttack;
+        OnMonsterAttackChanged?.Invoke(monsterCard);
+        if (MonsterSlotManager.Instance != null) MonsterSlotManager.Instance.RefreshAttackDisplay(monsterCard);
+    }
+    internal void Network_MirrorSoulCollected(PlayerData p, CardData c)
+    {
+        // Igual que Network_MirrorCardDiscarded: el evento solo no alcanza, hay que mutar el
+        // dato real. AddSouls (que solo corre en el servidor) incrementa p.souls antes de
+        // disparar este mismo evento una vez por alma; sin esto, la UI de almas (que lee
+        // PlayerData.souls directamente) nunca se entera del cambio en ningún cliente remoto.
+        if (p == null) return;
+        p.souls++;
+        AddSoulCardIfNew(p, c);
+        OnSoulCollected?.Invoke(p, c);
+    }
+    internal void Network_MirrorPlayerDamaged(PlayerData p) { OnPlayerDamaged?.Invoke(p); }
+    internal void Network_MirrorPlayerDied(PlayerData p) { OnPlayerDied?.Invoke(p); }
+    internal void Network_MirrorPlayerWon(PlayerData p) { OnPlayerWon?.Invoke(p); }
+    /// <summary>
+    /// isInCombat/combatSlot/combatPlayer son los campos REALES que usa IsInCombatSlot() —
+    /// consultado por OnAttackClicked y el doble-click en WorldTargetable para decidir si el
+    /// próximo click debe iniciar un combate nuevo (RequestAttackServerRpc) o continuar el
+    /// actual (RequestCombatRollServerRpc). Antes este mirror solo disparaba el evento
+    /// (para el highlight visual) pero NUNCA tocaba estos campos — en cualquier cliente
+    /// remoto, IsInCombatSlot() devolvía false SIEMPRE, sin importar lo que hiciera el
+    /// servidor. Con un monstruo de más de 1 golpe, esto se notaba en cuanto el atacante
+    /// remoto intentaba la segunda tirada: el juego trataba de iniciar un combate nuevo
+    /// mientras el servidor todavía tenía uno en curso, y lo rechazaba.
+    /// </summary>
+    internal void Network_MirrorCombatStarted(PlayerData p, MonsterSlot s)
+    {
+        isInCombat = true;
+        combatPlayer = p;
+        combatSlot = s;
+        combatAwaitingRoll = true;
+        combatIsRolling = false;
+        combatRollRequested = false;
+        OnCombatStarted?.Invoke(p, s);
+    }
+    internal void Network_MirrorCombatEnded(PlayerData p, MonsterSlot s)
+    {
+        isInCombat = false;
+        combatPlayer = null;
+        combatSlot = null;
+        combatAwaitingRoll = false;
+        combatIsRolling = false;
+        combatRollRequested = false;
+        OnCombatEnded?.Invoke(p, s);
+        ClearAllCombatHighlights();
+    }
+    internal void Network_MirrorShopUpdated(List<CardData> shop) { shopRevealed = new List<CardData>(shop); OnShopUpdated?.Invoke(new List<CardData>(shopRevealed)); }
+    internal void Network_MirrorTreasurePurchased(PlayerData p, CardData c, int slot)
+    {
+        if (p == null || c == null) return;
+
+        // Suprimir el refresh de items ANTES de mutar activeItems/passiveItems y disparar el
+        // evento: sin esto, PlayerBoardDisplay.RefreshItems() (suscrita a OnCardPlayed más
+        // abajo) pinta el tesoro en el tablero de inmediato, antes de que el vuelo
+        // (AnimateTreasurePurchaseObserved, disparado después por NetworkGameBridge) siquiera
+        // arranque — la animación termina siendo un adorno de más sobre un ítem que ya estaba
+        // ahí. AnimateTreasurePurchaseObservedRoutine es quien reanuda el refresh al terminar.
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out var boardToSuppress) && boardToSuppress != null)
+        {
+            boardToSuppress.SuppressItemRefresh(true);
+        }
+
+        // TryBuyFromShopSlot/TryBuyFromTreasureDeck (que solo corren en el servidor) agregan
+        // la carta a activeItems/passiveItems ahí mismo; acá se replica esa misma mutación
+        // de datos en el cliente, que de otro modo nunca se enteraría de que el jugador
+        // ahora controla ese ítem (el tablero se quedaba sin mostrarlo).
+        (c.isPassive ? p.passiveItems : p.activeItems).Add(c);
+        OnTreasurePurchased?.Invoke(p, c, slot);
+        // TryBuyFromShopSlot/TryBuyFromTreasureDeck también disparan OnCardPlayed en el
+        // servidor (lo que hace que PlayerBoardDisplay.RefreshItems() se actualice); se
+        // reproduce acá porque no reflejamos OnCardPlayed de forma genérica (por la
+        // privacidad de la mano en el caso de cartas de Loot jugadas).
+        OnCardPlayed?.Invoke(p, c);
+    }
+    internal void Network_MirrorDiceRolled(int value)
+    {
+        // RollDice() anima diceRollerUI de forma imperativa y solo corre en el servidor;
+        // acá se reproduce la MISMA animación (agitado de dado) en el cliente, pero forzada
+        // a terminar en el valor que el servidor ya calculó de verdad.
+        if (diceRollerUI != null)
+        {
+            diceRollerUI.RollDice(6, (_) => OnDiceRolled?.Invoke(value), value);
+        }
+        else
+        {
+            OnDiceRolled?.Invoke(value);
+        }
+    }
+    internal void Network_MirrorTimerUpdated(float remaining, float total)
+    {
+        // Además de disparar el evento, actualizar los campos por si algo los lee
+        // directamente en vez de suscribirse a OnTurnTimerUpdated (p.ej. si el timer se ve
+        // "congelado" en el cliente porque nunca corre su propio Update() autoritativo).
+        turnTimeRemaining = remaining;
+        turnDurationSeconds = total;
+        turnTimerActive = true;
+        OnTurnTimerUpdated?.Invoke(remaining, total);
+    }
+    internal void Network_MirrorTimerExpired() { turnTimerActive = false; OnTurnTimerExpired?.Invoke(); }
 
     #endregion
 
@@ -2028,6 +3977,7 @@ public class GameManager : MonoBehaviour
     public bool CanActivateItem(PlayerData owner, CardData item)
     {
         if (owner == null || item == null) return false;
+        if (ChainBlocksPlays) return false;
         // Debe ser un tesoro activo del propietario
         bool owned = owner.activeItems.Contains(item);
         if (!owned) return false;
@@ -2036,9 +3986,17 @@ public class GameManager : MonoBehaviour
         // Debe estar cargado/listo
         if (!item.isReady) return false;
 
-        // Por regla, se permite en cualquier turno; no bloqueamos por turno o fase aquí.
-        // Si alguna carta quisiera restringirlo, podría modelarse con efectos/condiciones futuras.
+        // Un objeto ACTIVO (que se tapea) solo se activa en el turno de su dueño, en su fase de
+        // acción — no durante el robo/inicio/fin de turno ni en el turno de otro jugador.
+        if (!IsOwnersActionPhase(owner)) return false;
         return true;
+    }
+
+    /// <summary>¿Es el turno de 'owner' y está en su fase de acción? (requisito para activar un objeto Activo)</summary>
+    public bool IsOwnersActionPhase(PlayerData owner)
+    {
+        var current = GetCurrentPlayer();
+        return owner != null && owner.health > 0 && current != null && current.playerId == owner.playerId && currentPhase == GamePhase.Action;
     }
 
     /// <summary>
@@ -2053,20 +4011,8 @@ public class GameManager : MonoBehaviour
             return false;
         }
 
-        // Ejecutar efectos definidos en el ScriptableObject
-        if (item.sourceScriptableObject != null)
-        {
-            item.sourceScriptableObject.ExecuteEffects(owner, this);
-        }
-        else
-        {
-            Debug.LogWarning($"[Items] {item.cardName} no tiene efectos asociados (SO null)");
-        }
-
-        // Agotar hasta recarga en inicio del turno del propietario
-        item.isReady = false;
-        OnCardPlayed?.Invoke(owner, item);
-        Debug.Log($"[Items] {owner.playerName} activó: {item.cardName}");
+        DeclareActiveItem(owner, item, null);
+        // Debug.Log($"[Items] {owner.playerName} activó: {item.cardName}");
         return true;
     }
 
@@ -2081,24 +4027,7 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        // Determinar si algún efecto requiere objetivo
-        var so = item.sourceScriptableObject;
-        bool requiresTarget = false;
-        System.Collections.Generic.HashSet<TargetType> allowed = new System.Collections.Generic.HashSet<TargetType>();
-        if (so != null && so.effects != null)
-        {
-            foreach (var e in so.effects)
-            {
-                if (e == null) continue;
-                if (e.RequiresTarget)
-                {
-                    requiresTarget = true;
-                    foreach (var t in e.AllowedTargets) allowed.Add(t);
-                }
-            }
-        }
-
-        if (!requiresTarget)
+        if (!DoesItemRequireTarget(item, out var allowed))
         {
             UseActiveItem(owner, item);
             return;
@@ -2110,18 +4039,336 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        TargetingManager.Instance.BeginTargeting(allowed, (selection) =>
+        OnTargetingStarted?.Invoke(owner, item);
+        BeginTargetSelection(allowed, (selection) =>
         {
-            // Ejecutar con objetivo
-            if (!CanActivateItem(owner, item)) return; // revalidar estado
+            ResolveActiveItemWithTarget(owner, item, selection);
+        });
+    }
+
+    /// <summary>
+    /// ¿Alguno de los efectos de este objeto requiere que el jugador elija un objetivo? Usado
+    /// tanto acá (host local) como por NetworkGameBridge (para saber si tiene que abrirle el
+    /// targeting al cliente remoto dueño del objeto, en vez de resolverlo directo).
+    /// </summary>
+    public bool DoesItemRequireTarget(CardData item, out System.Collections.Generic.HashSet<TargetType> allowedTargets)
+    {
+        allowedTargets = new System.Collections.Generic.HashSet<TargetType>();
+        bool requiresTarget = false;
+        var so = item?.sourceScriptableObject;
+        if (so != null && so.effects != null)
+        {
+            foreach (var e in so.effects)
+            {
+                if (e == null) continue;
+                if (e.RequiresTarget)
+                {
+                    requiresTarget = true;
+                    foreach (var t in e.AllowedTargets) allowedTargets.Add(t);
+                }
+            }
+        }
+        return requiresTarget;
+    }
+
+    /// <summary>
+    /// Ejecuta un objeto activo CON un objetivo ya elegido (targeting local del host, o
+    /// selección remota resuelta por NetworkGameBridge.SubmitItemTargetSelectionServerRpc) y lo
+    /// agota. Revalida el estado por si cambió mientras se elegía el objetivo.
+    /// </summary>
+    public void ResolveActiveItemWithTarget(PlayerData owner, CardData item, TargetSelection selection)
+    {
+        if (!CanActivateItem(owner, item)) return; // revalidar estado
+        DeclareActiveItem(owner, item, selection);
+    }
+
+    /// <summary>Declara la activación de un objeto de una sola habilidad: tapea ahora, efectos al resolver la cadena.</summary>
+    private void DeclareActiveItem(PlayerData owner, CardData item, TargetSelection selection)
+    {
+        item.isReady = false;
+        OnCardPlayed?.Invoke(owner, item);
+        OnItemActivated?.Invoke(owner, item);
+
+        var link = new ChainLink
+        {
+            kind = ChainLinkKind.ItemAbility, owner = owner, card = item, abilityIndex = -1, target = selection,
+            label = item.cardName
+        };
+        link.resolve = () =>
+        {
             if (item.sourceScriptableObject != null)
             {
                 item.sourceScriptableObject.ExecuteEffects(owner, this, selection);
             }
-            item.isReady = false;
-            OnCardPlayed?.Invoke(owner, item);
-            Debug.Log($"[Items] {owner.playerName} activó: {item.cardName} con objetivo {selection?.targetType}");
+            else
+            {
+                Debug.LogWarning($"[Items] {item.cardName} no tiene efectos asociados (SO null)");
+            }
+            OnItemStateChanged?.Invoke(owner, item);
+            return true;
+        };
+        PushChainLink(link);
+    }
+
+    #endregion
+
+    #region Item Abilities (multi-habilidad, ej: The Bone)
+
+    /// <summary>
+    /// Suma contadores a un objeto (nunca por debajo de 0) y avisa vía OnItemCountersChanged.
+    /// Usado por AddCounterEffect.
+    /// </summary>
+    public void AddCounters(PlayerData owner, CardData item, int amount)
+    {
+        if (item == null || amount == 0) return;
+        item.counters = Mathf.Max(0, item.counters + amount);
+        Debug.Log($"[Items][DIAG] AddCounters: '{item.cardName}' de {owner?.playerName} ahora tiene {item.counters} contadores");
+        OnItemCountersChanged?.Invoke(owner, item);
+    }
+
+    /// <summary>
+    /// Remueve contadores de un objeto. Devuelve false (sin mutar nada) si no alcanzan.
+    /// </summary>
+    public bool SpendCounters(PlayerData owner, CardData item, int amount)
+    {
+        if (item == null || amount <= 0) return true;
+        if (item.counters < amount) return false;
+        item.counters -= amount;
+        OnItemCountersChanged?.Invoke(owner, item);
+        return true;
+    }
+
+    /// <summary>
+    /// ¿'owner' puede pagar el costo de 'ability' en este momento? No muta nada.
+    /// </summary>
+    private bool CanAffordAbilityCost(PlayerData owner, CardData item, ItemAbility ability)
+    {
+        switch (ability.costType)
+        {
+            case ItemActivationCostType.None:
+                return true;
+            case ItemActivationCostType.PayCounters:
+                return item.counters >= ability.costAmount;
+            case ItemActivationCostType.PayCoins:
+                return owner.coins >= ability.costAmount;
+            case ItemActivationCostType.PayHealth:
+                return owner.health >= ability.costAmount;
+            case ItemActivationCostType.DiscardLoot:
+                int lootCount = 0;
+                foreach (var c in owner.hand)
+                {
+                    if (c.cardType == CardType.Loot) lootCount++;
+                }
+                return lootCount >= ability.costAmount;
+            case ItemActivationCostType.GiveItem:
+                return GetDonatableItems(owner, item).Count > 0 && HasOtherLivingPlayer(owner);
+            default:
+                // Custom: el costo específico lo valida/paga el propio efecto.
+                return true;
+        }
+    }
+
+    /// <summary>
+    /// Cobra el costo de 'ability' (ya validado por CanAffordAbilityCost). Para DiscardLoot,
+    /// descarta las últimas N cartas de Loot encontradas en la mano (sin selección dirigida por
+    /// el jugador — ninguna carta actual usa este costo en el camino multi-habilidad).
+    /// </summary>
+    private void PayAbilityCost(PlayerData owner, CardData item, ItemAbility ability)
+    {
+        switch (ability.costType)
+        {
+            case ItemActivationCostType.PayCounters:
+                SpendCounters(owner, item, ability.costAmount);
+                break;
+            case ItemActivationCostType.PayCoins:
+                ChangePlayerCoins(owner, -ability.costAmount);
+                break;
+            case ItemActivationCostType.PayHealth:
+                ChangePlayerHealth(owner, -ability.costAmount, preventable: false);
+                break;
+            case ItemActivationCostType.DiscardLoot:
+                int remaining = ability.costAmount;
+                for (int i = owner.hand.Count - 1; i >= 0 && remaining > 0; i--)
+                {
+                    if (owner.hand[i].cardType == CardType.Loot)
+                    {
+                        DiscardCard(owner, owner.hand[i]);
+                        remaining--;
+                    }
+                }
+                break;
+            // None, Custom: nada que pagar acá.
+        }
+    }
+
+    /// <summary>Diagnóstico: por qué una habilidad de objeto puede o no activarse ahora (para logs).</summary>
+    public string ExplainAbility(PlayerData owner, CardData item, int idx)
+    {
+        if (owner == null || item == null) return "owner/item null";
+        if (item.abilities == null || idx < 0 || idx >= item.abilities.Count) return $"{item.cardName}: habilidad {idx} inexistente (abilities={(item.abilities == null ? -1 : item.abilities.Count)})";
+        var a = item.abilities[idx];
+        bool owned = owner.activeItems.Contains(item) || owner.passiveItems.Contains(item);
+        return $"{item.cardName}[{idx}] '{a.label}': propio={owned}, enRespuesta={a.usableInResponse}, tipo={a.activationType}, listo={item.isReady}, " +
+               $"contadores={item.counters}, costo={a.costType}x{a.costAmount}, ventanaAbierta={Chain.IsWindowOpen}, vida={owner.health}, " +
+               $"esDelTurno={(GetCurrentPlayer() == owner)}, fase={currentPhase}, CanActivateAbility={CanActivateAbility(owner, item, idx)}";
+    }
+
+    /// <summary>
+    /// Verifica si la habilidad 'abilityIndex' de un objeto multi-habilidad puede activarse ahora.
+    /// El chequeo de isReady solo aplica a habilidades Active (tapeo); las PaidActive solo
+    /// dependen de poder pagar el costo cada vez.
+    /// </summary>
+    public bool CanActivateAbility(PlayerData owner, CardData item, int abilityIndex)
+    {
+        if (owner == null || item == null || item.abilities == null) return false;
+        if (ChainBlocksPlays) return false; // solo se puede activar dentro de una ventana de respuesta
+        if (abilityIndex < 0 || abilityIndex >= item.abilities.Count) return false;
+        bool owned = owner.activeItems.Contains(item) || owner.passiveItems.Contains(item);
+        if (!owned) return false;
+
+        var ability = item.abilities[abilityIndex];
+
+        // Habilidad que responde a una tirada (D6, The Bone +1): solo con la ventana de respuesta
+        // abierta, en el turno de cualquiera (no exige "turno propio"), con el dueño vivo.
+        if (ability.usableInResponse && (Chain.IsWindowOpen || !ability.usableOutsideResponse))
+        {
+            if (!Chain.IsWindowOpen || owner.health <= 0) return false;
+            if (ability.activationType == ItemActivationType.Active && !item.isReady) return false;
+            if (!CanAffordAbilityCost(owner, item, ability)) return false;
+            // Cada efecto puede exigir condiciones (p.ej. un reroll solo si hay una tirada en la cadena)
+            if (ability.effects != null)
+            {
+                foreach (var e in ability.effects)
+                {
+                    if (e != null && !e.CanPlayNow(this)) return false;
+                }
+            }
+            return true;
+        }
+
+        if (ability.activationType == ItemActivationType.Active)
+        {
+            if (!item.isReady) return false;
+            if (!IsOwnersActionPhase(owner)) return false; // solo en su turno, fase de acción
+        }
+        if (!CanAffordAbilityCost(owner, item, ability)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// ¿Alguno de los efectos de esta habilidad requiere que el jugador elija un objetivo?
+    /// Análogo a DoesItemRequireTarget, pero leyendo de item.abilities[abilityIndex].effects
+    /// en vez de sourceScriptableObject.effects.
+    /// </summary>
+    public bool DoesAbilityRequireTarget(CardData item, int abilityIndex, out System.Collections.Generic.HashSet<TargetType> allowedTargets)
+    {
+        allowedTargets = new System.Collections.Generic.HashSet<TargetType>();
+        bool requiresTarget = false;
+        if (item?.abilities == null || abilityIndex < 0 || abilityIndex >= item.abilities.Count) return false;
+
+        var ability = item.abilities[abilityIndex];
+        if (ability.effects != null)
+        {
+            foreach (var e in ability.effects)
+            {
+                if (e == null) continue;
+                if (e.RequiresTarget)
+                {
+                    requiresTarget = true;
+                    foreach (var t in e.AllowedTargets) allowedTargets.Add(t);
+                }
+            }
+        }
+        return requiresTarget;
+    }
+
+    /// <summary>
+    /// Intenta activar una habilidad inmediatamente (solo efectos sin objetivo), o inicia
+    /// selección de objetivo si algún efecto lo requiere. Análogo a RequestUseActiveItem.
+    /// </summary>
+    public void RequestUseAbility(PlayerData owner, CardData item, int abilityIndex)
+    {
+        if (!CanActivateAbility(owner, item, abilityIndex))
+        {
+            Debug.LogWarning("[Items] No se puede activar esta habilidad en este momento");
+            return;
+        }
+
+        if (!DoesAbilityRequireTarget(item, abilityIndex, out var allowed))
+        {
+            UseAbility(owner, item, abilityIndex);
+            return;
+        }
+
+        if (TargetingManager.Instance == null)
+        {
+            Debug.LogError("[Items] No TargetingManager available to select a target for ability activation");
+            return;
+        }
+
+        OnTargetingStarted?.Invoke(owner, item);
+        BeginTargetSelection(allowed, (selection) =>
+        {
+            ResolveAbilityWithTarget(owner, item, abilityIndex, selection);
         });
+    }
+
+    /// <summary>
+    /// Activa una habilidad sin objetivo: paga el costo, ejecuta sus efectos, y tapea el objeto
+    /// solo si la habilidad es Active (las PaidActive nunca tapean).
+    /// </summary>
+    private bool UseAbility(PlayerData owner, CardData item, int abilityIndex)
+    {
+        if (!CanActivateAbility(owner, item, abilityIndex)) return false;
+        DeclareAbility(owner, item, abilityIndex, null);
+        return true;
+    }
+
+    /// <summary>
+    /// Activa una habilidad CON un objetivo ya elegido (targeting local del host, o selección
+    /// remota resuelta por NetworkGameBridge.SubmitAbilityTargetSelectionServerRpc). Revalida el
+    /// estado por si cambió mientras se elegía el objetivo.
+    /// </summary>
+    public void ResolveAbilityWithTarget(PlayerData owner, CardData item, int abilityIndex, TargetSelection selection)
+    {
+        if (!CanActivateAbility(owner, item, abilityIndex)) return; // revalidar estado
+        DeclareAbility(owner, item, abilityIndex, selection);
+    }
+
+    /// <summary>
+    /// Declara la activación: paga el costo y tapea el objeto AHORA (se avisa a todos con
+    /// OnItemActivated) y apila el eslabón; los efectos ocurren al resolver la cadena.
+    /// </summary>
+    private void DeclareAbility(PlayerData owner, CardData item, int abilityIndex, TargetSelection selection)
+    {
+        var ability = item.abilities[abilityIndex];
+        PayAbilityCost(owner, item, ability);
+        if (ability.activationType == ItemActivationType.Active)
+        {
+            item.isReady = false;
+        }
+        OnCardPlayed?.Invoke(owner, item);
+        OnItemActivated?.Invoke(owner, item);
+
+        var link = new ChainLink
+        {
+            kind = ChainLinkKind.ItemAbility, owner = owner, card = item, abilityIndex = abilityIndex, target = selection,
+            label = string.IsNullOrEmpty(ability.label) ? item.cardName : $"{item.cardName}: {ability.label}"
+        };
+        link.resolve = () =>
+        {
+            if (ability.effects != null)
+            {
+                foreach (var effect in ability.effects)
+                {
+                    effect?.Execute(owner, item, this, selection);
+                }
+            }
+            // Contadores/alma/tapeo pudieron cambiar al resolver: sincronizar a los demás
+            OnItemStateChanged?.Invoke(owner, item);
+            return true;
+        };
+        PushChainLink(link);
     }
 
     #endregion
@@ -2129,11 +4376,265 @@ public class GameManager : MonoBehaviour
     #region Player Stats Management
 
     /// <summary>
+    /// Un buff de ataque temporal aplicado por un efecto (p.ej. Blood Lust: "+1 de ataque hasta
+    /// el final del turno"). Se guarda para poder revertirlo exactamente en ProcessEndTurnEffects,
+    /// sin importar qué otros cambios de attackDamage hayan ocurrido mientras tanto.
+    /// </summary>
+    private class TemporaryAttackBuff
+    {
+        public PlayerData targetPlayer;
+        public CardData targetMonsterCard;
+        public int amount;
+    }
+    private readonly List<TemporaryAttackBuff> _pendingTempAttackBuffs = new List<TemporaryAttackBuff>();
+
+    // ---------------------------------------------------------------- Sleight of Hand: mirar y reordenar la cima de un mazo
+    // El efecto (RearrangeDeckTopEffect) inicia una sesión en el SERVIDOR para el mazo elegido como objetivo; el dueño ve hasta 5 cartas de la
+    // cima y devuelve el nuevo orden. La cadena espera (ChainManager.ResolutionHold) y el fin de turno queda bloqueado.
+
+    private const int DeckPeekCount = 5;
+    private const float DeckRearrangeTimeoutSeconds = 60f;
+
+    private class DeckRearrangeSession
+    {
+        public PlayerData player;
+        public DeckType deck;
+        public List<CardData> peeked;     // cima -> fondo (orden original)
+        public float deadline;
+    }
+    private DeckRearrangeSession _deckRearrange;
+
+    public bool IsDeckRearrangeActive => _deckRearrange != null;
+    public PlayerData DeckRearrangePlayer => _deckRearrange != null ? _deckRearrange.player : null;
+
+    /// <summary>Servidor: cartas de la cima (cima -> fondo) que el dueño debe ordenar.</summary>
+    public event Action<PlayerData, DeckType, List<CardData>> OnDeckCardsRevealed;
+    /// <summary>Servidor: aviso a los demás ("X mira el mazo de Y"); on=false lo cierra.</summary>
+    public event Action<PlayerData, int, bool, int> OnDeckPeekAnnounce; // (jugador, mazo, on, cardId de la carta que lo originó o -1)
+
+    /// <summary>Cartas de la cima de un mazo, de la cima hacia el fondo. Loot/Monstruo: índice 0 es la cima; Tesoro: el último.</summary>
+    public List<CardData> PeekDeckTop(DeckType type, int n)
+    {
+        var deck = GetDeck(type);
+        n = Mathf.Min(n, deck.Count);
+        var result = new List<CardData>();
+        for (int i = 0; i < n; i++) result.Add(type == DeckType.Treasure ? deck[deck.Count - 1 - i] : deck[i]);
+        return result;
+    }
+
+    /// <summary>Reescribe la cima de un mazo. order[i] = índice (dentro de las cartas originales cima->fondo) de la carta que debe quedar en la posición i.</summary>
+    private bool ApplyDeckTopOrder(DeckType type, List<CardData> peeked, int[] order)
+    {
+        if (peeked == null || order == null || order.Length != peeked.Count) return false;
+        var seen = new bool[peeked.Count];
+        foreach (var idx in order)
+        {
+            if (idx < 0 || idx >= peeked.Count || seen[idx]) return false;
+            seen[idx] = true;
+        }
+        var deck = GetDeck(type);
+        if (deck.Count < peeked.Count) return false;
+        for (int i = 0; i < order.Length; i++)
+        {
+            var card = peeked[order[i]];
+            if (type == DeckType.Treasure) deck[deck.Count - 1 - i] = card; else deck[i] = card;
+        }
+        return true;
+    }
+
+    /// <summary>Llamado por RearrangeDeckTopEffect al resolver la habilidad (solo servidor). El mazo ya fue elegido como objetivo.</summary>
+    public void BeginDeckRearrange(PlayerData owner, DeckType deck, CardData source = null)
+    {
+        if (owner == null || _deckRearrange != null) return;
+        var cards = PeekDeckTop(deck, DeckPeekCount);
+        if (cards.Count == 0) { Debug.Log("[GameManager] Sleight of Hand: el mazo elegido está vacío."); return; }
+        _deckRearrange = new DeckRearrangeSession { player = owner, deck = deck, peeked = cards, deadline = Time.unscaledTime + DeckRearrangeTimeoutSeconds };
+        PauseTurnTimer();
+        int srcId = source != null ? source.cardId : -1;
+        OnDeckPeekAnnounce?.Invoke(owner, (int)deck, true, srcId);
+        ShowDeckPeekMessageLocal(owner, (int)deck, true, source);
+        OnDeckCardsRevealed?.Invoke(owner, deck, cards);
+        if (IsLocalPlayer(owner) && DeckRearrangeUI.Instance != null) DeckRearrangeUI.Instance.ShowOrder(deck, cards);
+    }
+
+    /// <summary>Servidor: el dueño envió el orden final (permutación de índices). Un orden inválido deja el mazo como estaba.</summary>
+    public void SubmitDeckOrder(int[] order)
+    {
+        var s = _deckRearrange;
+        if (s == null) return;
+        if (!ApplyDeckTopOrder(s.deck, s.peeked, order)) Debug.LogWarning("[GameManager] Orden de mazo inválido; se conserva el original.");
+        EndDeckRearrange();
+    }
+
+    private void EndDeckRearrange()
+    {
+        var s = _deckRearrange;
+        if (s == null) return;
+        _deckRearrange = null;
+        ResumeTurnTimer();
+        OnDeckPeekAnnounce?.Invoke(s.player, -1, false, -1);
+        ShowDeckPeekMessageLocal(s.player, -1, false, null);
+        if (DeckRearrangeUI.Instance != null) DeckRearrangeUI.Instance.Hide();
+        // El cierre para un dueño remoto lo manda NetworkGameBridge (OnDeckPeekAnnounce con on=false)
+    }
+
+    /// <summary>Acción del jugador local (UI): en el servidor se aplica directo; en un cliente remoto viaja por RPC.</summary>
+    public void RequestSubmitDeckOrder(int[] order)
+    {
+        if (NetworkPrototypeHelper.IsRemoteClient) NetworkGameBridge.Instance?.SubmitDeckOrderServerRpc(order);
+        else SubmitDeckOrder(order);
+    }
+
+    /// <summary>True (en cada proceso) mientras alguien está ordenando la cima de un mazo: la cadena se oculta para que se vea el aviso.</summary>
+    public bool DeckPeekInProgress { get; private set; }
+
+    /// <summary>Aviso "X mira el mazo de Y" + preview de la carta de origen para los jugadores que NO son el dueño (el dueño ve su propia UI).</summary>
+    internal void ShowDeckPeekMessageLocal(PlayerData p, int deckIndex, bool on, CardData source = null)
+    {
+        DeckPeekInProgress = on;
+        if (!on)
+        {
+            if (turnAnnouncerUI != null) turnAnnouncerUI.HideMessage();
+            if (CardPreviewUI.Instance != null) CardPreviewUI.Instance.HidePreview();
+            return;
+        }
+        if (turnAnnouncerUI == null || p == null) return;
+        if (IsLocalPlayer(p)) return;
+        string deckName = deckIndex == (int)DeckType.Loot ? "Loot" : deckIndex == (int)DeckType.Treasure ? "Tesoros" : deckIndex == (int)DeckType.Monster ? "Monstruos" : deckIndex == (int)DeckType.Room ? "Habitaciones" : null;
+        turnAnnouncerUI.ShowPersistentMessage(deckName != null ? $"{p.playerName} está eligiendo el orden del mazo de {deckName}" : $"{p.playerName} usa Sleight of Hand");
+        if (source != null && CardPreviewUI.Instance != null) CardPreviewUI.Instance.ShowCardData(source, false, null);
+    }
+
+    private void UpdateDeckRearrangeTimeout()
+    {
+        if (_deckRearrange != null && Time.unscaledTime > _deckRearrange.deadline)
+        {
+            Debug.LogWarning("[GameManager] Sleight of Hand: tiempo agotado, se conserva el orden del mazo.");
+            EndDeckRearrange();
+        }
+    }
+
+    // ---------------------------------------------------------------- Yum Heart: prevenir la próxima instancia de daño
+
+    /// <summary>Da el escudo al jugador o monstruo objetivo (dura hasta consumirse o hasta el final del turno).</summary>
+    public void ApplyDamageShield(TargetSelection target)
+    {
+        if (target == null) return;
+        if (target.targetType == TargetType.Player && target.targetPlayer != null)
+        {
+            target.targetPlayer.damageShield = true;
+            OnDamageShieldChanged?.Invoke(target.targetPlayer, null, true);
+        }
+        else if (target.targetType == TargetType.Monster && target.targetMonsterCard != null)
+        {
+            target.targetMonsterCard.damageShield = true;
+            OnDamageShieldChanged?.Invoke(null, target.targetMonsterCard, true);
+        }
+    }
+
+    /// <summary>Si el monstruo tiene el escudo, lo consume y devuelve true (el daño se previene).</summary>
+    public bool ConsumeMonsterDamageShield(CardData monster)
+    {
+        if (monster == null || !monster.damageShield) return false;
+        monster.damageShield = false;
+        OnDamageShieldChanged?.Invoke(null, monster, false);
+        return true;
+    }
+
+    /// <summary>Al final del turno se pierden todos los escudos sin consumir ("en este turno").</summary>
+    private void ClearAllDamageShields()
+    {
+        foreach (var p in players)
+        {
+            if (p != null && p.damageShield)
+            {
+                p.damageShield = false;
+                OnDamageShieldChanged?.Invoke(p, null, false);
+            }
+        }
+        if (MonsterSlotManager.Instance != null)
+        {
+            foreach (var slot in MonsterSlotManager.Instance.GetAllSlots())
+            {
+                if (slot == null || !slot.HasMonster()) continue;
+                var m = slot.GetMonsterData();
+                if (m != null && m.damageShield)
+                {
+                    m.damageShield = false;
+                    OnDamageShieldChanged?.Invoke(null, m, false);
+                }
+            }
+        }
+    }
+
+    internal void Network_MirrorDamageShield(PlayerData p, CardData monster, bool on)
+    {
+        if (p != null) p.damageShield = on;
+        if (monster != null) monster.damageShield = on;
+        OnDamageShieldChanged?.Invoke(p, monster, on);
+    }
+
+    /// <summary>
+    /// Aplica un bonus temporal de ataque a un jugador o monstruo (objetivo ya resuelto por
+    /// TargetingManager), válido hasta el final del turno actual. Usado por GrantTemporaryAttackEffect.
+    /// </summary>
+    public void ApplyTemporaryAttackBuff(TargetSelection target, int amount)
+    {
+        if (target == null || amount == 0) return;
+        if (target.targetType == TargetType.Player && target.targetPlayer != null)
+        {
+            target.targetPlayer.attackDamage += amount;
+            _pendingTempAttackBuffs.Add(new TemporaryAttackBuff { targetPlayer = target.targetPlayer, amount = amount });
+            OnPlayerAttackChanged?.Invoke(target.targetPlayer, target.targetPlayer.attackDamage);
+        }
+        else if (target.targetType == TargetType.Monster && target.targetMonsterCard != null)
+        {
+            target.targetMonsterCard.attackDamage += amount;
+            _pendingTempAttackBuffs.Add(new TemporaryAttackBuff { targetMonsterCard = target.targetMonsterCard, amount = amount });
+            OnMonsterAttackChanged?.Invoke(target.targetMonsterCard);
+            if (MonsterSlotManager.Instance != null) MonsterSlotManager.Instance.RefreshAttackDisplay(target.targetMonsterCard);
+        }
+    }
+
+    /// <summary>
+    /// Revierte todos los buffs de ataque temporales pendientes. Llamado desde
+    /// ProcessEndTurnEffects, una vez por final de turno (cualquier jugador).
+    /// </summary>
+    private void RevertTemporaryAttackBuffs()
+    {
+        if (_pendingTempAttackBuffs.Count == 0) return;
+        foreach (var buff in _pendingTempAttackBuffs)
+        {
+            if (buff.targetPlayer != null)
+            {
+                buff.targetPlayer.attackDamage -= buff.amount;
+                OnPlayerAttackChanged?.Invoke(buff.targetPlayer, buff.targetPlayer.attackDamage);
+            }
+            else if (buff.targetMonsterCard != null)
+            {
+                buff.targetMonsterCard.attackDamage -= buff.amount;
+                OnMonsterAttackChanged?.Invoke(buff.targetMonsterCard);
+                if (MonsterSlotManager.Instance != null) MonsterSlotManager.Instance.RefreshAttackDisplay(buff.targetMonsterCard);
+            }
+        }
+        _pendingTempAttackBuffs.Clear();
+    }
+
+    /// <summary>
     /// Modifica la vida de un jugador
     /// </summary>
-    public void ChangePlayerHealth(PlayerData player, int amount)
+    public void ChangePlayerHealth(PlayerData player, int amount, bool preventable = true)
     {
         if (player == null) return;
+        // Yum Heart: previene la próxima instancia de DAÑO (no aplica a pagar vida como costo ni a curar)
+        if (amount < 0 && preventable && player.damageShield)
+        {
+            player.damageShield = false;
+            OnDamageShieldChanged?.Invoke(player, null, false);
+            return;
+        }
+
+        if (amount < 0 && preventable && TryBeginDamageReplacement(player, -amount)) return; // Guppy's Hairball: el daño se retiene hasta resolver la tirada
 
         int oldHealth = player.health;
         player.health += amount;
@@ -2142,7 +4643,7 @@ public class GameManager : MonoBehaviour
         if (player.health < 0)
             player.health = 0;
 
-        Debug.Log($"[GameManager] {player.playerName} vida: {oldHealth} → {player.health}");
+        // Debug.Log($"[GameManager] {player.playerName} vida: {oldHealth} → {player.health}");
 
         // Disparar eventos
         OnPlayerHealthChanged?.Invoke(player, player.health);
@@ -2150,11 +4651,74 @@ public class GameManager : MonoBehaviour
         if (amount < 0)
             OnPlayerDamaged?.Invoke(player);
 
-        // Verificar muerte
-        if (player.health <= 0)
+        // "Cada vez que recibas daño..." (Fanny Pack): cuenta también pagar vida como costo (decisión del usuario), con el jugador aún vivo
+        if (amount < 0 && player.health > 0 && player.health < oldHealth && !NetworkPrototypeHelper.IsRemoteClient)
+            FireTrigger(TriggerEvent.OnTakeDamage, player, new TriggerContext { amount = oldHealth - player.health });
+
+        // Verificar muerte. Solo en la TRANSICIÓN vivo -> muerto (oldHealth > 0): un jugador que
+        // ya está muerto (0 de vida hasta el final del turno) y recibe más daño NO vuelve a
+        // morir — antes cada bomba extra repetía las penalizaciones y el trigger de Lazarus'
+        // Rags (que robó 2 tesoros).
+        if (player.health <= 0 && oldHealth > 0)
         {
             OnPlayerDied?.Invoke(player);
-            Debug.Log($"[GameManager] {player.playerName} ha muerto!");
+            FireOtherPlayerDeathTriggers(player); // The Left Hand...
+            if (_deckRearrange != null && _deckRearrange.player == player) EndDeckRearrange(); // murió mirando el mazo: se cancela sin cambios
+            // Al morir, la habilidad del personaje queda gastada hasta que vuelva a ser SU turno
+            // (ResetLootStateForTurn la recarga al inicio de su próximo turno).
+            player.characterAbilityReady = false;
+            DeactivateAllActiveItems(player);
+            OnPlayerLootStateChanged?.Invoke(player);
+            // Debug.Log($"[GameManager] {player.playerName} ha muerto!");
+            // Si la muerte no ocurrió en combate, aplicar penalizaciones aquí.
+            // En combate ya se gestionan penalizaciones dentro del flujo de combate.
+            if (!isInCombat || player != combatPlayer)
+            {
+                StartCoroutine(DeathOutsideCombatRoutine(player));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Al morir un jugador, todos sus objetos ACTIVOS quedan desactivados (tapeados). Se recargan por
+    /// las vías normales: al inicio de su próximo turno, o al final de su próximo turno los que dicen
+    /// "al final de tu turno, recarga esto" (el final del turno en que murió NO los recarga).
+    /// </summary>
+    private void DeactivateAllActiveItems(PlayerData p)
+    {
+        if (p == null) return;
+        bool any = false;
+        foreach (var item in p.activeItems)
+        {
+            if (item == null || item.cardType != CardType.Treasure || item.isPassive || !item.isReady) continue;
+            item.isReady = false;
+            any = true;
+            OnItemStateChanged?.Invoke(p, item); // se sincroniza a los demás clientes
+        }
+        if (any && UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out var board) && board != null)
+        {
+            board.ForceRefreshItems();
+        }
+    }
+
+    /// <summary>
+    /// Muerte fuera de combate (p.ej. una bomba): paga penalizaciones y, si murió el jugador
+    /// del turno, el turno termina (igual que cuando muere en combate).
+    /// </summary>
+    private System.Collections.IEnumerator DeathOutsideCombatRoutine(PlayerData player)
+    {
+        yield return StartCoroutine(ApplyDeathPenaltiesRoutine(player));
+
+        if (GetCurrentPlayer() == player && !isInCombat)
+        {
+            // Esperar a que se libere cualquier bloqueo transitorio (targeting, pagos pendientes)
+            float waited = 0f;
+            while (waited < 10f && (isInCombat || (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)))
+            {
+                waited += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            if (GetCurrentPlayer() == player) EndCurrentTurn();
         }
     }
 
@@ -2164,6 +4728,7 @@ public class GameManager : MonoBehaviour
     public void ChangePlayerCoins(PlayerData player, int amount)
     {
         if (player == null) return;
+        if (amount > 0 && TryBeginCoinReplacement(player, amount)) return; // Poker Chip: la ganancia se retiene hasta decidir la cantidad final
 
         int oldCoins = player.coins;
         player.coins += amount;
@@ -2172,7 +4737,7 @@ public class GameManager : MonoBehaviour
         if (player.coins < 0)
             player.coins = 0;
 
-        Debug.Log($"[GameManager] {player.playerName} monedas: {oldCoins} → {player.coins}");
+        Debug.Log($"[GameManager][DIAG] ChangePlayerCoins: {player.playerName}#{player.playerId} monedas {oldCoins} -> {player.coins} (amount={amount}), IsServer={(NetworkGameBridge.Instance != null ? NetworkGameBridge.Instance.IsServer.ToString() : "sin red")}");
 
         // Si se ganan monedas, preparar animación visual hacia el icono del jugador
         bool gained = amount > 0;
@@ -2183,6 +4748,7 @@ public class GameManager : MonoBehaviour
         }
 
         OnPlayerCoinsChanged?.Invoke(player, player.coins);
+        if (gained) FireCoinGainTrigger(player, amount); // Trinkets (Counterfeit Penny...): su efecto entra como siguiente eslabón
 
         // Disparar animación de monedas: si estamos esperando a que llegue una carta de Loot al descarte,
         // posponer la animación hasta que termine AnimateCardToDiscardRoutine
@@ -2330,14 +4896,44 @@ public class GameManager : MonoBehaviour
         player.activeItems.Add(soul);
         OnSoulCollected?.Invoke(player, soul);
 
-        Debug.Log($"[GameManager] {player.playerName} recolectó alma: {soul.cardName}");
+        // Debug.Log($"[GameManager] {player.playerName} recolectó alma: {soul.cardName}");
 
         // Verificar condición de victoria
         int soulCount = player.activeItems.FindAll(c => c.cardType == CardType.Soul).Count;
         if (soulCount >= soulsToWin)
         {
             OnPlayerWon?.Invoke(player);
-            Debug.Log($"[GameManager] ¡{player.playerName} ha ganado con {soulCount} almas!");
+            // Debug.Log($"[GameManager] ¡{player.playerName} ha ganado con {soulCount} almas!");
+        }
+    }
+
+    /// <summary>
+    /// Convierte un objeto que el jugador YA controla (ej: The Bone al gastar 5 contadores) en un
+    /// alma, perdiendo todas sus habilidades. A diferencia de CollectSoul, NO se agrega a
+    /// activeItems (ya está ahí) — solo se muta el tipo y se limpia lo que lo hacía un objeto.
+    /// </summary>
+    public void ConvertItemToSoul(PlayerData owner, CardData item)
+    {
+        if (owner == null || item == null) return;
+        if (item.cardType == CardType.Soul) return; // ya es alma, evitar doble conteo
+
+        item.cardType = CardType.Soul;
+        item.abilities.Clear();
+        item.passiveModifiers.Clear();
+        item.itemActivationType = ItemActivationType.Passive;
+        item.counters = 0;
+        // Vuelve a su orientación normal (si estaba tapeada por "Pon un contador" no debe quedar
+        // girada: ya no tiene habilidades que recargar).
+        item.isReady = true;
+
+        // El alma cuenta de verdad: player.souls es lo que lee la UI de almas (y el mirror de
+        // red SoulCollectedClientRpc lo replica en los demás clientes) — antes solo se disparaba
+        // el evento, sin sumar nada, así que el contador de almas nunca subía.
+        AddSouls(owner, 1, item);
+
+        if (owner.souls >= soulsToWin)
+        {
+            OnPlayerWon?.Invoke(owner);
         }
     }
 
@@ -2358,22 +4954,46 @@ public class GameManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Agrega una cantidad de almas al jugador y notifica a la UI
+    /// Agrega una cantidad de almas al jugador y notifica a la UI. sourceMonster: el monstruo
+    /// cuya derrota otorgó estas almas (si aplica). Se guarda en player.soulCards para poder
+    /// mostrarlo luego al hacer click en el icono de almas — estos monstruos NO van al
+    /// descarte (ver MonsterSlotManager.DefeatMonster: solo se descartan los que NO otorgan
+    /// almas).
     /// </summary>
-    public void AddSouls(PlayerData player, int count)
+    public void AddSouls(PlayerData player, int count, CardData sourceMonster = null)
     {
         if (player == null || count <= 0) return;
 
         int previousSouls = player.souls;
         player.souls += count;
-        Debug.Log($"[GameManager] AddSouls: {player.playerName} recibió {count} almas. Total: {previousSouls} -> {player.souls}");
-        
+        // Debug.Log($"[GameManager] AddSouls: {player.playerName} recibió {count} almas. Total: {previousSouls} -> {player.souls}");
+
+        AddSoulCardIfNew(player, sourceMonster);
+
         for (int i = 0; i < count; i++)
         {
-            // No tenemos una CardData específica de alma en este flujo
-            Debug.Log($"[GameManager] Invocando OnSoulCollected para {player.playerName} (evento {i+1}/{count})");
-            OnSoulCollected?.Invoke(player, null);
+            // Debug.Log($"[GameManager] Invocando OnSoulCollected para {player.playerName} (evento {i+1}/{count})");
+            OnSoulCollected?.Invoke(player, sourceMonster);
         }
+    }
+
+    /// <summary>
+    /// Agrega card a player.soulCards si no está ya (comparando por cardId, no por referencia:
+    /// las cartas reconstruidas en el cliente vía ResolveCard(cardId) son siempre instancias
+    /// nuevas, así que comparar por referencia nunca detectaría un duplicado ahí). Limitación
+    /// conocida y aceptada: si el mismo TIPO de monstruo (mismo cardId) otorga almas dos veces
+    /// en la partida, la lista solo muestra una entrada — el registro de cartas no distingue
+    /// instancias individuales del mismo tipo, solo el tipo en sí. No afecta el conteo real de
+    /// almas (player.souls), solo esta lista de visualización.
+    /// </summary>
+    private void AddSoulCardIfNew(PlayerData player, CardData card)
+    {
+        if (player == null || card == null) return;
+        foreach (var existing in player.soulCards)
+        {
+            if (existing != null && existing.cardId == card.cardId) return;
+        }
+        player.soulCards.Add(card);
     }
 
     /// <summary>
@@ -2427,12 +5047,13 @@ public class GameManager : MonoBehaviour
         combatIsRolling = false;
         combatRollRequested = false;
         PauseTurnTimer();
+        Debug.Log($"[GameManager][DIAG] BeginCombat: isInCombat=true, jugador={player.playerName}, slot={slot.name}, turnTimerPauseCount={turnTimerPauseCount}");
         OnCombatStarted?.Invoke(player, slot);
 
         // Resaltar visualmente el monstruo en combate
         if (combatSlot != null)
         {
-            ApplyCombatHighlight(combatSlot, true);
+            // (el tinte azul se reemplazó por el icono de enfado: ShowCombatMarker, vía OnCombatStarted)
         }
 
         StartCoroutine(CombatRoutine());
@@ -2450,23 +5071,74 @@ public class GameManager : MonoBehaviour
                 break;
 
             // Esperar a que el jugador pida tirar (permite jugar Loot/activar objetos antes de la tirada)
-            yield return new WaitUntil(() => combatRollRequested && !combatIsRolling);
+            // También despierta si el monstruo desaparece mientras se espera la tirada (una bomba/efecto lo mató entre tiradas):
+            // antes el combate se quedaba abierto para siempre y bloqueaba el fin de turno.
+            yield return new WaitUntil(() => (combatRollRequested && !combatIsRolling)
+                || combatSlot == null || !combatSlot.HasMonster() || combatSlot.CurrentMonster != monsterBefore
+                || combatPlayer == null || combatPlayer.health <= 0);
+            if (combatSlot == null || !combatSlot.HasMonster() || combatSlot.CurrentMonster != monsterBefore)
+            {
+                var gone = combatPlayer;
+                EndCombat(monsterDefeated: true, playerDefeated: false);
+                if (gone != null && gone.health <= 0) StartCoroutine(DeathOutsideCombatRoutine(gone));
+                yield break;
+            }
+            if (combatPlayer == null || combatPlayer.health <= 0)
+            {
+                var dead = combatPlayer;
+                if (dead != null)
+                {
+                    yield return StartCoroutine(ApplyDeathPenaltiesRoutine(dead));
+                    EndCombat(monsterDefeated: false, playerDefeated: true);
+                    EndCurrentTurn();
+                }
+                yield break;
+            }
             combatRollRequested = false;
             combatAwaitingRoll = false;
             combatIsRolling = true;
 
             int? roll = null;
-            RollDice(6, (value) => { roll = value; });
+            combatRollAttackBonus = 0;
+            _nextRollIsAttack = true;
+            RollDice(6, (value) => { roll = value; }, combatPlayer);
             yield return new WaitUntil(() => roll.HasValue);
 
             int rollValue = roll.Value;
-            Debug.Log($"[Combat] {combatPlayer.playerName} tiró {rollValue} contra {monsterBefore.cardName} (req {monsterBefore.diceRequirement}+)");
+            // Debug.Log($"[Combat] {combatPlayer.playerName} tiró {rollValue} contra {monsterBefore.cardName} (req {monsterBefore.diceRequirement}+)");
+
+            // La cadena de respuestas pudo matar al monstruo (p.ej. una bomba) o al propio jugador
+            // ANTES de aplicar la tirada: el resultado ya no se aplica (sin daño al jugador).
+            {
+                var attacker = combatPlayer;
+                bool monsterGone = combatSlot == null || !combatSlot.HasMonster() || combatSlot.CurrentMonster != monsterBefore;
+                if (monsterGone)
+                {
+                    EndCombat(monsterDefeated: true, playerDefeated: false);
+                    // Si el atacante murió en la misma cadena, ya no hay combate: es una muerte normal
+                    if (attacker != null && attacker.health <= 0) StartCoroutine(DeathOutsideCombatRoutine(attacker));
+                    yield break;
+                }
+                if (attacker != null && attacker.health <= 0)
+                {
+                    if (CardPreviewUI.Instance != null) CardPreviewUI.Instance.HidePreview();
+                    yield return StartCoroutine(ApplyDeathPenaltiesRoutine(attacker));
+                    EndCombat(monsterDefeated: false, playerDefeated: true);
+                    EndCurrentTurn();
+                    yield break;
+                }
+            }
 
             if (rollValue >= monsterBefore.diceRequirement)
             {
                 // Hit al monstruo - la animación se maneja en DamageMonster()
-                MonsterSlotManager.Instance.DamageMonster(combatSlot, combatPlayer.attackDamage);
+                int hitDamage = combatPlayer.attackDamage + combatRollAttackBonus; // +ataque de esta tirada (Curved Horn...)
+                combatRollAttackBonus = 0;
+                MonsterSlotManager.Instance.DamageMonster(combatSlot, hitDamage);
+                if (hitDamage > 0) FireTrigger(TriggerEvent.OnDealCombatDamage, combatPlayer); // Brimstone: entra en la cadena (se puede responder, no cancelar)
                 yield return new WaitForSeconds(0.4f);
+                yield return null;
+                while (_pendingDamageReplacements > 0 || Chain.IsRunning || IsCardDecisionOpen) yield return null;
 
                 // Si el monstruo murió, el slot se vaciará/rellenará en DefeatMonster()
                 if (!combatSlot.HasMonster() || combatSlot.CurrentMonster != monsterBefore)
@@ -2481,6 +5153,7 @@ public class GameManager : MonoBehaviour
                 combatSlot.PlayAttackAnimation();
                 yield return new WaitForSeconds(0.3f);
                 ChangePlayerHealth(combatPlayer, -monsterBefore.attackDamage);
+                while (_pendingDamageReplacements > 0 || Chain.IsRunning) yield return null; // Guppy's Hairball: el daño puede estar esperando una tirada
                 if (combatPlayer.health <= 0)
                 {
                     // Penalizaciones de muerte (con selección interactiva)
@@ -2542,14 +5215,17 @@ public class GameManager : MonoBehaviour
         combatAwaitingRoll = false;
         combatIsRolling = false;
         combatRollRequested = false;
+        combatRollAttackBonus = 0;
         ResumeTurnTimer();
+        Debug.Log($"[GameManager][DIAG] EndCombat: isInCombat=false, monsterDefeated={monsterDefeated}, playerDefeated={playerDefeated}, turnTimerPauseCount={turnTimerPauseCount}");
         OnCombatEnded?.Invoke(endedPlayer, endedSlot);
-        Debug.Log($"[Combat] Termina combate. MonsterDefeated={monsterDefeated}, PlayerDefeated={playerDefeated}");
+        // Debug.Log($"[Combat] Termina combate. MonsterDefeated={monsterDefeated}, PlayerDefeated={playerDefeated}");
 
         // Quitar highlight del monstruo (si sigue existiendo)
         if (endedSlot != null)
         {
             ApplyCombatHighlight(endedSlot, false);
+            ClearAllCombatHighlights();
         }
 
         // Si el monstruo fue derrotado, cerrar cualquier preview abierta
@@ -2567,15 +5243,77 @@ public class GameManager : MonoBehaviour
     {
         if (player == null) yield break;
 
-        Debug.Log($"[Death] Aplicando penalizaciones a {player.playerName}");
-
-        // 1) Perder 1 moneda si tiene
-        if (player.coins > 0)
+        // Ver comentario junto a _deathPenaltyInProgress: esperar a que cualquier otra
+        // penalización de muerte en curso termine antes de tocar los campos compartidos.
+        while (_deathPenaltyInProgress)
         {
-            ChangePlayerCoins(player, -1);
+            yield return null;
         }
+        _deathPenaltyInProgress = true;
+        yield return StartCoroutine(ApplyDeathPenaltiesRoutineLocked(player));
+        // Al morir, todos los objetos activos del jugador se descargan hasta el inicio de su turno
+        // También los de "recarga al final del turno": no se recargan al final del turno en que morió el dueño (ver ProcessEndTurnEffects),
+        // sino al final de su SIGUIENTE turno.
+        bool anyTapped = false;
+        foreach (var it in player.activeItems)
+        {
+            if (it == null || it.isPassive || it.cardType == CardType.Soul || !it.isReady) continue;
+            it.isReady = false;
+            anyTapped = true;
+            OnItemStateChanged?.Invoke(player, it);
+        }
+        if (anyTapped) { RefreshBoardItems(player); OnItemsChanged?.Invoke(player); }
+        // Disparado DESPUÉS de pagar todas las penalizaciones (moneda, loot, objeto) pero
+        // ANTES de liberar el lock — para objetos como Lazarus' Rags ("cada vez que mueras,
+        // después de pagar las penalizaciones, gana +1 tesoro").
+        bool deathTriggerFired = ProcessDeathPenaltyPaidTriggers(player);
+        OnDeathPenaltyPaid?.Invoke(player);
+        // Dejar que el aviso del trigger (p.ej. Lazarus' Rags) se vea unos segundos antes de que el
+        // turno pase al siguiente (StartPlayerTurn oculta la preview).
+        if (deathTriggerFired) yield return new WaitForSeconds(3f);
+        _deathPenaltyInProgress = false;
+    }
 
-        // 2) Descartar 1 carta de Loot de la mano (selección del jugador si es posible)
+    /// <summary>
+    /// Ejecuta directo (sin pasar por EffectStackManager) los triggers pasivos de "al morir"
+    /// del jugador. Los bloques equivalentes de "Inicio"/"Fin" de turno en ProcessStartTurnEffects/
+    /// ProcessEndTurnEffects empujan al stack en vez de ejecutar directo — pero StackEntry.Push
+    /// solo se resuelve cuando autoResolveIfIdle=true (con ventana de respuesta) o cuando algo
+    /// llama PassPriority() lo suficiente, y ninguno de los dos pasa acá (no hay UI que interactúe
+    /// con la pila para un trigger automático como este), así que el efecto quedaba empujado en
+    /// la pila para siempre sin ejecutarse nunca. Para un trigger sin objetivo ni necesidad de
+    /// respuesta de otros jugadores, ejecutar directo es más simple y confiable.
+    /// </summary>
+    private bool ProcessDeathPenaltyPaidTriggers(PlayerData player)
+    {
+        if (player == null) return false;
+        bool fired = false;
+        var allPassive = new List<CardData>(player.passiveItems);
+        foreach (var passive in allPassive)
+        {
+            if (passive == null || passive.passiveModifiers == null) continue;
+            foreach (var mod in passive.passiveModifiers)
+            {
+                if (mod == null) continue;
+                if (mod.modifierType == PassiveModifierType.EventTrigger && mod.triggerDescription.Contains("Muerte"))
+                {
+                    Debug.Log($"[GameManager][DIAG] ProcessDeathPenaltyPaidTriggers: {player.playerName} tiene '{passive.cardName}' con trigger de muerte, triggerEffect={(mod.triggerEffect == null ? "NULL" : mod.triggerEffect.name)}");
+                    mod.triggerEffect?.Execute(player, passive, this, null);
+                    OnPassiveItemTriggered?.Invoke(player, passive);
+                    fired = true;
+                }
+            }
+        }
+        return fired;
+    }
+
+    private System.Collections.IEnumerator ApplyDeathPenaltiesRoutineLocked(PlayerData player)
+    {
+        // Debug.Log($"[Death] Aplicando penalizaciones a {player.playerName}");
+
+        // Orden de las penalizaciones: 1) carta de Loot, 2) objeto (tesoro), 3) moneda (con animación).
+
+        // 1) Descartar 1 carta de Loot de la mano (selección del jugador si es posible)
         CardData lootToDiscard = null;
         var lootOptions = new System.Collections.Generic.List<CardData>();
         for (int i = 0; i < player.hand.Count; i++)
@@ -2587,7 +5325,33 @@ public class GameManager : MonoBehaviour
         if (lootOptions.Count == 1)
         {
             // Auto-descartar si hay exactamente una carta
-            DiscardCard(player, lootOptions[0]);
+            var autoLoot = lootOptions[0];
+            // Posición de la mano ANTES de descartar (DiscardCard suprime visuals de Loot; sin
+            // una animación que las reanude, la pila quedaba congelada hasta que el watchdog de
+            // 2.5s la liberaba a la fuerza — por eso nunca se veía ninguna animación acá).
+            Vector3? autoLootStartPos = TryGetPlayerHandWorldPosition(player);
+            int autoLootHandIndex = player.hand.IndexOf(autoLoot);
+            DiscardCard(player, autoLoot);
+            OnDeathPenaltyLootDiscarded?.Invoke(player, autoLoot, autoLootHandIndex);
+            // Si el jugador que murió es el jugador LOCAL de este proceso, PlayerHandUI.
+            // HandleCardDiscarded ya reacciona al OnCardDiscarded de arriba y anima esta misma
+            // carta desde su mano real (AnimateCardToDiscard) — y esa rutina ya se encarga de
+            // ResumeDiscardVisuals al llegar. Lanzar ACÁ otra vuelo (AnimateItemToDiscard, desde
+            // el abanico world-space del tablero) duplicaba la animación: la carta parecía salir
+            // a la vez de la mano y del abanico. Solo hace falta este vuelo extra para el caso en
+            // que nadie más la vaya a animar (observadores / el propio jugador si es remoto, ya
+            // que ApplyDeathPenaltiesRoutine corre solo en el servidor).
+            if (!IsLocalPlayer(player))
+            {
+                if (autoLootStartPos.HasValue)
+                {
+                    AnimateItemToDiscard(autoLoot, player, autoLootStartPos.Value);
+                }
+                else
+                {
+                    ResumeDiscardVisuals(autoLoot.cardType, refreshNow: true);
+                }
+            }
         }
         else if (lootOptions.Count > 1)
         {
@@ -2609,7 +5373,8 @@ public class GameManager : MonoBehaviour
             if (!selectionCompleted && awaitingLootDiscardSelection)
             {
                 lootToDiscard = lootOptions[UnityEngine.Random.Range(0, lootOptions.Count)];
-                Debug.Log($"[Death] Timeout 30s en selección de Loot. Se descarta al azar: {lootToDiscard.cardName}");
+                // Debug.Log($"[Death] Timeout 30s en selección de Loot. Se descarta al azar: {lootToDiscard.cardName}");
+                OnLootDiscardSelectionTimedOut?.Invoke(player);
             }
 
             if (lootToDiscard == null)
@@ -2619,8 +5384,32 @@ public class GameManager : MonoBehaviour
             }
             if (lootToDiscard != null)
             {
+                Vector3? lootStartPos = TryGetPlayerHandWorldPosition(player);
+                int lootHandIndex = player.hand.IndexOf(lootToDiscard);
                 DiscardCard(player, lootToDiscard);
+                OnDeathPenaltyLootDiscarded?.Invoke(player, lootToDiscard, lootHandIndex);
+                // Mismo motivo que en la rama de auto-descarte de arriba: si el jugador es el
+                // local de este proceso, PlayerHandUI ya anima esta carta sola (y ya reanuda las
+                // visuals) — no duplicar el vuelo acá.
+                if (!IsLocalPlayer(player))
+                {
+                    if (lootStartPos.HasValue)
+                    {
+                        AnimateItemToDiscard(lootToDiscard, player, lootStartPos.Value);
+                    }
+                    else
+                    {
+                        ResumeDiscardVisuals(lootToDiscard.cardType, refreshNow: true);
+                    }
+                }
             }
+            // Si llegamos acá por timeout (nunca se llamó a ConfirmLootDiscardSelection, que es
+            // el único otro lugar que resetea esto), awaitingLootDiscardSelection se quedaba en
+            // true para siempre — bloqueando EndCurrentTurn indefinidamente a partir de ahora.
+            awaitingLootDiscardSelection = false;
+            lootSelectionPlayer = null;
+            onLootDiscardSelected = null;
+            pendingLootSelectionCandidate = null;
             // Asegurar overlay desactivado tras finalizar selección o fallback
             SetSelectionOverlay(false);
             if (turnAnnouncerUI != null)
@@ -2644,13 +5433,39 @@ public class GameManager : MonoBehaviour
         {
             // Auto-descartar si hay exactamente un objeto válido
             var item = validItems[0];
+            
+            // ANTES de quitar el item, obtener su posición en el tablero
+            Vector3 itemWorldPos = Vector3.zero;
+            if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var board) && board != null)
+            {
+                itemWorldPos = GetItemWorldPositionBeforeRemoval(board, item);
+            }
+            
             // Quitar de activos o pasivos
             if (!player.activeItems.Remove(item))
                 player.passiveItems.Remove(item);
-            var pile = GetDiscardPile(item.cardType);
-            pile.Add(item);
-            OnCardDiscarded?.Invoke(player, item);
-            Debug.Log($"[Death] {player.playerName} descarta objeto (auto): {item.cardName}");
+            
+            // Refrescar el board para que el item desaparezca del tablero
+            if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out board) && board != null)
+            {
+                board.ForceRefreshItems();
+            }
+            
+            // Battle Royale: si este jugador fue atacado este turno, el objeto va al jugador activo en vez de al descarte
+            if (!TryGiveDeathItemToAttacker(player, item))
+            {
+                // Suprimir visual del descarte hasta que termine la animación
+                SuppressDiscardVisuals(item.cardType);
+
+                var pile = GetDiscardPile(item.cardType);
+                pile.Add(item);
+                OnCardDiscarded?.Invoke(player, item);
+                OnDeathPenaltyItemDiscarded?.Invoke(player, item, itemWorldPos);
+                // Debug.Log($"[Death] {player.playerName} descarta objeto (auto): {item.cardName}");
+
+                // Animar el item volando al descarte (con la posición guardada)
+                AnimateItemToDiscard(item, player, itemWorldPos);
+            }
         }
         else if (validItems.Count > 1)
         {
@@ -2676,7 +5491,8 @@ public class GameManager : MonoBehaviour
                 // Quitar de su lista para simular confirmación
                 if (!player.activeItems.Remove(itemToDiscard))
                     player.passiveItems.Remove(itemToDiscard);
-                Debug.Log($"[Death] Timeout 30s en selección de item. Se descarta al azar: {itemToDiscard.cardName}");
+                // Debug.Log($"[Death] Timeout 30s en selección de item. Se descarta al azar: {itemToDiscard.cardName}");
+                OnItemDiscardSelectionTimedOut?.Invoke(player);
             }
 
             if (itemToDiscard == null)
@@ -2704,30 +5520,72 @@ public class GameManager : MonoBehaviour
 
             if (itemToDiscard != null)
             {
+                // ANTES de quitar el item, obtener su posición en el tablero
+                Vector3 itemWorldPos = Vector3.zero;
+                if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var board2) && board2 != null)
+                {
+                    itemWorldPos = GetItemWorldPositionBeforeRemoval(board2, itemToDiscard);
+                }
+                
                 // Si no se eliminó en fallback, quitar de su lista
                 if (player.activeItems.Contains(itemToDiscard)) player.activeItems.Remove(itemToDiscard);
                 else if (player.passiveItems.Contains(itemToDiscard)) player.passiveItems.Remove(itemToDiscard);
 
-                // Enviar al descarte correspondiente
-                var pile = GetDiscardPile(itemToDiscard.cardType);
-                pile.Add(itemToDiscard);
-                OnCardDiscarded?.Invoke(player, itemToDiscard);
-                Debug.Log($"[Death] {player.playerName} descarta objeto: {itemToDiscard.cardName}");
+                // Refrescar el board para que el item desaparezca del tablero
+                if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var board) && board != null)
+                {
+                    board.ForceRefreshItems();
+                }
+
+                // Battle Royale: si este jugador fue atacado este turno, el objeto va al jugador activo en vez de al descarte
+                if (!TryGiveDeathItemToAttacker(player, itemToDiscard))
+                {
+                    // Suprimir visual del descarte hasta que termine la animación
+                    SuppressDiscardVisuals(itemToDiscard.cardType);
+
+                    // Enviar al descarte correspondiente
+                    var pile = GetDiscardPile(itemToDiscard.cardType);
+                    pile.Add(itemToDiscard);
+                    OnCardDiscarded?.Invoke(player, itemToDiscard);
+                    OnDeathPenaltyItemDiscarded?.Invoke(player, itemToDiscard, itemWorldPos);
+                    // Debug.Log($"[Death] {player.playerName} descarta objeto: {itemToDiscard.cardName}");
+
+                    // Animar el item volando al descarte (con la posición guardada)
+                    AnimateItemToDiscard(itemToDiscard, player, itemWorldPos);
+                }
             }
+            // Mismo motivo que en la sección de Loot: por timeout nunca se llama a
+            // ConfirmItemDiscardSelection (el único otro lugar que resetea esto), así que sin
+            // este reseteo explícito awaitingItemDiscardSelection se quedaba en true para
+            // siempre, bloqueando EndCurrentTurn indefinidamente.
+            awaitingItemDiscardSelection = false;
+            itemSelectionPlayer = null;
+            onItemDiscardSelected = null;
             // Asegurar overlay desactivado tras finalizar selección o fallback
             SetSelectionOverlay(false);
+            SetItemDiscardHighlight(player, false);
             if (turnAnnouncerUI != null)
             {
                 turnAnnouncerUI.HideMessage();
             }
         }
 
-        // Reaparecer con vida al máximo
-        int toHeal = Mathf.Max(0, player.maxHealth - player.health);
-        if (toHeal > 0)
+        // 3) Perder 1 moneda si tiene: al final, con la animación de la moneda yendo del jugador al
+        // mazo de Loot (pequeña espera para que no se pise con el vuelo de la carta/objeto anterior).
+        if (player.coins > 0)
         {
-            HealPlayer(player, toHeal);
+            yield return new WaitForSeconds(0.6f);
+            Vector2? lootPileScreen = TryGetDiscardPileScreenCenter(CardType.Loot);
+            ChangePlayerCoins(player, -1);
+            if (CoinGainAnimator.Instance != null) CoinGainAnimator.Instance.PlayCoinLoss(player, 1, lootPileScreen);
+            // Los demás jugadores ven la misma animación en su pantalla
+            OnCoinLossAnimation?.Invoke(player, 1);
         }
+
+        // NO curar acá: la regla oficial es que un jugador se queda a 0 de vida (muerto/
+        // incapacitado) hasta que se cure junto con todos al FINAL de un turno cualquiera
+        // (ProcessEndTurnEffects, ya implementado). Antes esta rutina lo revivía de inmediato
+        // apenas terminaba de pagar la penalización, lo cual contradecía esa regla.
     }
 
     /// <summary>
@@ -2749,7 +5607,7 @@ public class GameManager : MonoBehaviour
         if (player == null || count <= 0) return;
         int current = GetRemainingAttacks(player);
         remainingAttacksByPlayer[player.playerId] = current + count;
-        Debug.Log($"[Combat] {player.playerName} gana {count} ataque(s) adicional(es). Restantes: {remainingAttacksByPlayer[player.playerId]}");
+        // Debug.Log($"[Combat] {player.playerName} gana {count} ataque(s) adicional(es). Restantes: {remainingAttacksByPlayer[player.playerId]}");
     }
 
     /// <summary>
@@ -2776,6 +5634,80 @@ public class GameManager : MonoBehaviour
     public MonsterSlot GetCombatSlot()
     {
         return combatSlot;
+    }
+
+    /// <summary>
+    /// Quita el tinte azul de "en combate" de TODOS los monstruos (inmediato, sin tween). El resaltado
+    /// de un combate solo se apagaba en el servidor y sobre el objeto del slot en ese momento: si el
+    /// monstruo cambiaba de objeto o un tween de daño pisaba el de restauración, o el proceso era un
+    /// cliente (que nunca lo apagaba), la carta se quedaba azul para siempre.
+    /// </summary>
+    private void ClearAllCombatHighlights()
+    {
+        var slots = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
+        if (slots == null) return;
+        foreach (var slot in slots)
+        {
+            if (slot == null) continue;
+            var obj = slot.GetMonsterObject();
+            if (obj == null) continue;
+            foreach (var sr in obj.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                sr.DOKill();
+                sr.color = new Color(1f, 1f, 1f, sr.color.a);
+            }
+        }
+    }
+
+    // ---- Marca de combate: icono de "vena de enfado" encima del monstruo que se está atacando (todas
+    // las pantallas, vía OnCombatStarted/OnCombatEnded; se quita al terminar el combate). Reemplaza al
+    // tinte azul, que solo se aplicaba en el servidor. ----
+    private GameObject _combatMarker;
+    private Sprite _angerSprite;
+
+    private void ShowCombatMarker(PlayerData attacker, MonsterSlot slot)
+    {
+        HideCombatMarker();
+        if (slot == null) return;
+        var obj = slot.GetMonsterObject();
+        if (obj == null) return;
+        var sr = obj.GetComponent<SpriteRenderer>();
+        if (sr == null) sr = obj.GetComponentInChildren<SpriteRenderer>();
+        if (sr == null) return;
+        _combatMarker = BuildAngerMarker(sr, obj.transform);
+    }
+
+    /// <summary>Crea el icono pulsante de "vena de enfado" en la esquina superior derecha de 'sr', como hijo de 'parent'.</summary>
+    private GameObject BuildAngerMarker(SpriteRenderer sr, Transform parent)
+    {
+        if (sr == null || parent == null) return null;
+        if (_angerSprite == null) _angerSprite = Resources.Load<Sprite>("Elementos/AngerVein");
+        if (_angerSprite == null) return null;
+
+        var go = new GameObject("CombatAngerMarker");
+        go.transform.SetParent(parent, true);
+        var msr = go.AddComponent<SpriteRenderer>();
+        msr.sprite = _angerSprite;
+        msr.sortingLayerID = sr.sortingLayerID;
+        msr.sortingOrder = sr.sortingOrder + 30;
+
+        // Esquina superior derecha de la carta, ~38% de su ancho (medidas de mundo)
+        var b = sr.bounds;
+        float spriteW = Mathf.Max(0.0001f, _angerSprite.bounds.size.x);
+        float worldScale = (b.size.x * 0.38f) / spriteW;
+        go.transform.position = new Vector3(b.max.x - b.size.x * 0.1f, b.max.y - b.size.y * 0.06f, sr.transform.position.z - 0.2f);
+        float parentScale = Mathf.Max(0.0001f, Mathf.Abs(parent.lossyScale.x));
+        go.transform.localScale = Vector3.one * (worldScale / parentScale);
+        go.transform.DOScale(go.transform.localScale * 1.18f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine).SetLink(go);
+        return go;
+    }
+
+    private void HideCombatMarker()
+    {
+        if (_combatMarker == null) return;
+        _combatMarker.transform.DOKill();
+        Destroy(_combatMarker);
+        _combatMarker = null;
     }
 
     // Visual helpers
@@ -2839,14 +5771,22 @@ public class GameManager : MonoBehaviour
         onLootDiscardSelected = onSelected;
         lootSelectionPlayer = player;
         pendingLootSelectionCandidate = null;
-        Debug.Log("[Death] Elige una carta de Loot de tu mano para descartar.");
-        // Mostrar mensaje reutilizando el TurnAnnouncer si existe
-        if (turnAnnouncerUI != null)
+        // Debug.Log("[Death] Elige una carta de Loot de tu mano para descartar.");
+        // Este método corre siempre en el servidor (ApplyDeathPenaltiesRoutine es parte de la
+        // simulación real). Si el jugador que tiene que elegir NO es el jugador local de esta
+        // pantalla, el mensaje/overlay NO debe mostrarse acá — antes se mostraba siempre,
+        // así que si moría un jugador remoto, el mensaje de "descarta una carta" aparecía en
+        // la pantalla del host aunque fuera OTRO jugador quien tenía que elegir (y nunca podía
+        // hacerlo, porque su propia pantalla no sabía que tenía que hacerlo).
+        if (IsLocalPlayer(player))
         {
-            turnAnnouncerUI.ShowPersistentMessage("Descarta una carta");
+            if (turnAnnouncerUI != null)
+            {
+                turnAnnouncerUI.ShowPersistentMessage("Descarta una carta");
+            }
+            SetSelectionOverlay(true);
         }
-        // Activar overlay de enfoque
-        SetSelectionOverlay(true);
+        OnLootDiscardSelectionBegan?.Invoke(player);
     }
 
     /// <summary>
@@ -2857,12 +5797,33 @@ public class GameManager : MonoBehaviour
         awaitingItemDiscardSelection = true;
         onItemDiscardSelected = onSelected;
         itemSelectionPlayer = player;
-        Debug.Log("[Death] Elige un objeto NO eterno para descartar.");
-        if (turnAnnouncerUI != null)
+        // Debug.Log("[Death] Elige un objeto NO eterno para descartar.");
+        // Mismo motivo que en BeginLootDiscardSelection: no mostrar la UI local si quien tiene
+        // que elegir no es el jugador de esta pantalla.
+        if (IsLocalPlayer(player))
         {
-            turnAnnouncerUI.ShowPersistentMessage("Descarta un objeto no eterno");
+            if (turnAnnouncerUI != null)
+            {
+                turnAnnouncerUI.ShowPersistentMessage("Descarta un objeto no eterno");
+            }
+            SetSelectionOverlay(true);
+            SetItemDiscardHighlight(player, true);
         }
-        SetSelectionOverlay(true);
+        OnItemDiscardSelectionBegan?.Invoke(player);
+    }
+
+    /// <summary>
+    /// Resalta (o apaga el resaltado de) los objetos de un jugador en SU PROPIA pantalla, para
+    /// que quede claro que está en modo "elegir qué descartar" — antes no había ninguna señal
+    /// visual, a diferencia de apuntar con una bomba (que sí resalta los objetivos válidos).
+    /// </summary>
+    private void SetItemDiscardHighlight(PlayerData player, bool on)
+    {
+        if (player == null) return;
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var board) && board != null)
+        {
+            board.SetItemsHighlighted(on);
+        }
     }
 
     /// <summary>
@@ -2878,7 +5839,7 @@ public class GameManager : MonoBehaviour
 
         // No confirmar inmediatamente: solo marcar la candidata para que el botón de la preview pueda confirmar
         pendingLootSelectionCandidate = clicked;
-        Debug.Log($"[Death] Candidata seleccionada (pendiente de confirmar): {clicked.cardName}");
+        // Debug.Log($"[Death] Candidata seleccionada (pendiente de confirmar): {clicked.cardName}");
     }
 
     /// <summary>
@@ -2914,7 +5875,7 @@ public class GameManager : MonoBehaviour
         var owner = lootSelectionPlayer;
         lootSelectionPlayer = null;
         cb?.Invoke(card);
-        Debug.Log($"[Death] Confirmado descarte: {card.cardName}");
+        // Debug.Log($"[Death] Confirmado descarte: {card.cardName}");
         // Desactivar overlay de enfoque
         SetSelectionOverlay(false);
         if (turnAnnouncerUI != null)
@@ -2942,8 +5903,9 @@ public class GameManager : MonoBehaviour
         var owner = itemSelectionPlayer;
         itemSelectionPlayer = null;
         cb?.Invoke(item);
-        Debug.Log($"[Death] Confirmado descarte de objeto: {item.cardName}");
+        // Debug.Log($"[Death] Confirmado descarte de objeto: {item.cardName}");
         SetSelectionOverlay(false);
+        SetItemDiscardHighlight(owner, false);
         if (turnAnnouncerUI != null)
         {
             turnAnnouncerUI.HideMessage();
@@ -2960,9 +5922,64 @@ public class GameManager : MonoBehaviour
 
     public bool IsAwaitingLootDiscardSelection() => awaitingLootDiscardSelection;
     public PlayerData GetLootSelectionPlayer() => lootSelectionPlayer;
+    public PlayerData GetItemSelectionPlayer() => itemSelectionPlayer;
     public bool IsValidLootDiscardCandidate(CardData card)
     {
         return awaitingLootDiscardSelection && lootSelectionPlayer != null && card != null && card.cardType == CardType.Loot && lootSelectionPlayer.hand.Contains(card);
+    }
+
+    /// <summary>
+    /// Reproduce en un cliente remoto la misma UI que BeginLootDiscardSelection habría
+    /// mostrado localmente si el jugador que muere fuera el host — sin esto, el mensaje +
+    /// overlay de "descarta una carta" aparecía en la pantalla del servidor/host aunque quien
+    /// realmente estuviera muriendo (y tuviera que elegir) fuera OTRO jugador.
+    /// </summary>
+    internal void ApplyRemoteLootDiscardSelectionPending(PlayerData player)
+    {
+        if (player == null) return;
+        awaitingLootDiscardSelection = true;
+        lootSelectionPlayer = player;
+        pendingLootSelectionCandidate = null;
+        if (turnAnnouncerUI != null) turnAnnouncerUI.ShowPersistentMessage("Descarta una carta");
+        SetSelectionOverlay(true);
+    }
+
+    /// <summary>
+    /// Limpia el estado local de selección de Loot SIN confirmar nada (la confirmación real la
+    /// resuelve el servidor vía NetworkGameBridge.SubmitLootDiscardSelectionServerRpc) — usado
+    /// en el cliente remoto justo después de mandar su elección.
+    /// </summary>
+    internal void ClearLocalLootDiscardSelectionUIOnly()
+    {
+        awaitingLootDiscardSelection = false;
+        lootSelectionPlayer = null;
+        pendingLootSelectionCandidate = null;
+        onLootDiscardSelected = null;
+        SetSelectionOverlay(false);
+        if (turnAnnouncerUI != null) turnAnnouncerUI.HideMessage();
+    }
+
+    /// <summary>Igual que ApplyRemoteLootDiscardSelectionPending, pero para objetos.</summary>
+    internal void ApplyRemoteItemDiscardSelectionPending(PlayerData player)
+    {
+        if (player == null) return;
+        awaitingItemDiscardSelection = true;
+        itemSelectionPlayer = player;
+        if (turnAnnouncerUI != null) turnAnnouncerUI.ShowPersistentMessage("Descarta un objeto no eterno");
+        SetSelectionOverlay(true);
+        SetItemDiscardHighlight(player, true);
+    }
+
+    /// <summary>Igual que ClearLocalLootDiscardSelectionUIOnly, pero para objetos.</summary>
+    internal void ClearLocalItemDiscardSelectionUIOnly()
+    {
+        var owner = itemSelectionPlayer;
+        awaitingItemDiscardSelection = false;
+        itemSelectionPlayer = null;
+        onItemDiscardSelected = null;
+        SetSelectionOverlay(false);
+        SetItemDiscardHighlight(owner, false);
+        if (turnAnnouncerUI != null) turnAnnouncerUI.HideMessage();
     }
 
     #endregion

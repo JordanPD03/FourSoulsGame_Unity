@@ -33,6 +33,8 @@ public class DiceRollerUI : MonoBehaviour
 
     private bool isRolling = false;
     public bool IsOverlayVisible => overlayGroup != null && overlayGroup.alpha > 0.99f;
+    /// <summary>true desde que se pide una tirada hasta que termina su animación (incluye la espera a que la cadena se retire).</summary>
+    public bool IsRolling => isRolling;
 
     private void Reset()
     {
@@ -65,19 +67,44 @@ public class DiceRollerUI : MonoBehaviour
     /// Lanza un dado de "sides" caras y muestra una animación.
     /// Invoca el callback con el resultado (1..sides) al finalizar.
     /// </summary>
+    /// <summary>Duración aproximada de una animación completa de tirada (fade + pop + agitado + resultado + fade).</summary>
+    public float EstimatedDuration => overlayFadeDuration * 2f + windowPopDuration + rollDuration + resultHoldDuration + 0.2f;
+
     public void RollDice(int sides = 6, Action<int> onComplete = null)
+    {
+        RollDice(sides, onComplete, null);
+    }
+
+    /// <summary>
+    /// Igual que RollDice, pero si se pasa forcedResult, la animación (agitado/permutado de
+    /// caras) se reproduce igual que siempre, pero el resultado final queda fijado a ese
+    /// valor en vez de a uno aleatorio. Se usa en el prototipo de red: el servidor es quien
+    /// realmente tira el dado (con Random real); a los clientes se les manda ese resultado
+    /// ya conocido para que puedan reproducir la MISMA animación visual terminando en el
+    /// valor correcto, en vez de quedarse sin ver ninguna animación de dado.
+    /// </summary>
+    public void RollDice(int sides, Action<int> onComplete, int? forcedResult)
     {
         if (isRolling)
             return;
         if (sides < 2)
             sides = 2;
 
-        StartCoroutine(RollRoutine(sides, onComplete));
+        isRolling = true; // la cadena se desvanece desde ya; el dado empieza cuando su panel haya desaparecido
+        StartCoroutine(RollRoutine(sides, onComplete, forcedResult));
     }
 
-    private IEnumerator RollRoutine(int sides, Action<int> onComplete)
+    private IEnumerator RollRoutine(int sides, Action<int> onComplete, int? forcedResult = null)
     {
         isRolling = true;
+
+        // Si el panel de la cadena sigue en pantalla, esperar a que se haya retirado (tope de 1.5 s por seguridad)
+        float waited = 0f;
+        while (ChainUI.Instance != null && ChainUI.Instance.IsPanelVisible && waited < 1.5f)
+        {
+            waited += Time.unscaledDeltaTime;
+            yield return null;
+        }
 
         // Preparar UI
         if (diceImage != null)
@@ -134,8 +161,8 @@ public class DiceRollerUI : MonoBehaviour
             yield return null;
         }
 
-        // Resultado final
-        int result = UnityEngine.Random.Range(1, sides + 1);
+        // Resultado final: el forzado (si vino uno) o uno al azar como siempre
+        int result = forcedResult ?? UnityEngine.Random.Range(1, sides + 1);
         ApplyFace(result, useNumeric);
 
         // Pop del resultado

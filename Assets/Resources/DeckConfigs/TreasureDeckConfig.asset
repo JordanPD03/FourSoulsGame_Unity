@@ -16,7 +16,7 @@ MonoBehaviour:
   deckType: 1
   cards:
   - card: {fileID: 11400000, guid: 8fac89492cd89c944bf9c458eb3ff515, type: 2}
-    quantity: 1
+    quantity: 6
   - card: {fileID: 11400000, guid: 69c84a1a952444045ad0c5abd6883271, type: 2}
     quantity: 1
   - card: {fileID: 11400000, guid: 4e624785e14c3cd49a9e1b99532c997f, type: 2}
@@ -25,4 +25,4 @@ MonoBehaviour:
     quantity: 1
   - card: {fileID: 11400000, guid: 3ba990b8a98739d48816850096eb55b4, type: 2}
     quantity: 1
-  totalCards: 0
+  totalCards: 10

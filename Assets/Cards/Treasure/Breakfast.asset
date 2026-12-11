@@ -40,5 +40,15 @@ MonoBehaviour:
   lootConvertsToTreasure: 0
   lootTreasureResult: {fileID: 0}
   treasureDestroyable: 1
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers:
+  - modifierType: 0
+    statType: 0
+    modifierValue: 1
+    triggerDescription: 
+    triggerDiceValue: 0
+    triggerEffect: {fileID: 0}
   monsterRank: 0
   bossSouls: 0

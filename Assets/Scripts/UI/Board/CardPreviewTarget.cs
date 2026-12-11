@@ -16,11 +16,14 @@ public class CardPreviewTarget : MonoBehaviour, IPointerEnterHandler, IPointerEx
 
     [Header("Comportamiento")]
     [Tooltip("Mostrar al pasar el cursor por encima")]
-    public bool showOnHover = true;
+    public bool showOnHover = false;
     [Tooltip("Mostrar al hacer click")]
     public bool showOnClick = true;
     [Tooltip("Offset en unidades de mundo respecto a este objeto")]
-    public Vector3 worldOffset = new Vector3(0.12f, 0.12f, 0f);
+    // Default offset: show preview to the LEFT of the card (more consistent with loot previews)
+    public Vector3 worldOffset = new Vector3(-0.18f, 0.12f, 0f);
+    [Tooltip("Si es true, forzar la preview grande (CardPreviewUI) en lugar de la pequeña world-space preview")]
+    public bool preferLargePreview = true;
 
     [Header("Hover Animation")]
     public bool hoverScaleEnabled = true;
@@ -37,6 +40,8 @@ public class CardPreviewTarget : MonoBehaviour, IPointerEnterHandler, IPointerEx
 
     public void OnPointerEnter(PointerEventData eventData)
     {
+        // Respect global preview suppression (e.g., after pressing Use/Attack)
+        if (CardPreviewUI.IsPreviewSuppressed()) return;
         if (hoverScaleEnabled)
         {
             transform.DOKill();
@@ -61,6 +66,8 @@ public class CardPreviewTarget : MonoBehaviour, IPointerEnterHandler, IPointerEx
 
     public void OnPointerClick(PointerEventData eventData)
     {
+        // Respect global preview suppression
+        if (CardPreviewUI.IsPreviewSuppressed()) return;
         if (!showOnClick) return;
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting) return;
         Show();
@@ -68,45 +75,50 @@ public class CardPreviewTarget : MonoBehaviour, IPointerEnterHandler, IPointerEx
 
     public void Show()
     {
+        // Respect global preview suppression
+        if (CardPreviewUI.IsPreviewSuppressed()) return;
         // No mostrar preview mientras esté activo el targeting
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting) return;
         if (CardPreviewManager.Instance == null) return;
-        if (cardData != null)
+        // If caller prefers the large preview UI, use CardPreviewUI directly when available
+        // Usar SIEMPRE la preview grande cuando esté disponible
+        if (CardPreviewUI.Instance != null)
         {
-            CardPreviewManager.Instance.Show(cardData, transform, worldOffset);
-            _isShown = true;
-            return;
+            if (cardData != null)
+            {
+                CardPreviewUI.Instance.ShowCardData(cardData);
+                _isShown = true;
+                return;
+            }
+            if (cardDataSO != null)
+            {
+                CardData tmp = cardDataSO.ToCardData();
+                CardPreviewUI.Instance.ShowCardData(tmp);
+                _isShown = true;
+                return;
+            }
+            if (spriteOverride != null)
+            {
+                var tmp = new CardData(-1, "Preview", CardType.Loot, "") { frontSprite = spriteOverride, isFaceUp = true };
+                CardPreviewUI.Instance.ShowCardData(tmp);
+                _isShown = true;
+                return;
+            }
         }
-        if (cardDataSO != null)
-        {
-            CardPreviewManager.Instance.Show(cardDataSO, transform, worldOffset);
-            _isShown = true;
-            return;
-        }
-        if (spriteOverride != null)
-        {
-            CardPreviewManager.Instance.Show(spriteOverride, transform, worldOffset);
-            _isShown = true;
-            return;
-        }
+        // Si no hay CardPreviewUI, opcionalmente podríamos caer al world-space preview, pero por requerimiento, lo desactivamos
     }
 
     public void Hide()
     {
         if (!_isShown) return;
-        if (CardPreviewManager.Instance == null) return;
-        CardPreviewManager.Instance.Hide();
+        // Al ocultar, no necesitamos hacer nada con CardPreviewUI aquí; el cierre lo gestiona el propio UI
         _isShown = false;
     }
 
     private void OnDisable()
     {
         // Asegurar que se oculte si el objeto se desactiva
-        if (_isShown && CardPreviewManager.Instance != null)
-        {
-            CardPreviewManager.Instance.Hide();
-            _isShown = false;
-        }
+        _isShown = false;
         if (hoverScaleEnabled)
         {
             transform.DOKill();

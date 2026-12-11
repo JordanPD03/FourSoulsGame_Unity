@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
 /// Efecto que cura al jugador.
@@ -30,11 +30,11 @@ public class HealEffect : CardEffect
         if (actualHeal > 0)
         {
             player.health = Mathf.Min(player.health + actualHeal, player.maxHealth);
-            Debug.Log($"[HealEffect] {player.playerName} recuperó {actualHeal} de vida (ahora: {player.health}/{player.maxHealth})");
+            // Debug.Log($"[HealEffect] {player.playerName} recuperó {actualHeal} de vida (ahora: {player.health}/{player.maxHealth})");
         }
         else
         {
-            Debug.Log($"[HealEffect] {player.playerName} ya tiene vida completa");
+            // Debug.Log($"[HealEffect] {player.playerName} ya tiene vida completa");
         }
     }
 

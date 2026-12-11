@@ -83,6 +83,12 @@ public class CardDataSO : ScriptableObject
     
     [Tooltip("Se descarta inmediatamente después de usar")]
     public bool isSingleUse = true;
+
+    [Tooltip("Trinket: al resolverse esta carta de Loot se queda en el tablero como objeto (no va al descarte)")]
+    public bool lootBecomesItem = false;
+
+    [Tooltip("Efectos pasivos del objeto que entran solos en la cadena cuando ocurre su evento (Trinkets)")]
+    public List<PassiveTrigger> passiveTriggers = new List<PassiveTrigger>();
     
     [Tooltip("Es un objeto pasivo (permanece en juego)")]
     public bool isPassive = false;
@@ -104,6 +110,43 @@ public class CardDataSO : ScriptableObject
     [Header("Treasure - Opciones")]
     [Tooltip("Este tesoro puede destruirse por penalización. Los objetos eternos no son destruibles.")]
     public bool treasureDestroyable = true;
+    
+    [Header("Item Activation (Treasures)")]
+    [Tooltip("Tipo de activación del objeto: Pasivo (siempre activo), Activo (se tapea), o Activo de Paga (requiere costo)")]
+    public ItemActivationType itemActivationType = ItemActivationType.Passive;
+    
+    [Tooltip("Tipo de costo para objetos de paga")]
+    public ItemActivationCostType activationCostType = ItemActivationCostType.None;
+    
+    [Tooltip("Cantidad del costo (ej: 3 monedas, 1 loot a descartar)")]
+    public int activationCostAmount = 0;
+    
+    [Tooltip("Modificadores pasivos que aplica este objeto (solo para Passive type)")]
+    public List<PassiveModifier> passiveModifiers = new List<PassiveModifier>();
+
+    [Tooltip("Si true, este objeto activo recarga al FINAL del turno de su propietario en vez de al inicio del siguiente (ej: Blood Lust)")]
+    public bool rechargeAtEndOfOwnerTurn = false;
+
+    [Tooltip("Contadores iniciales sobre este objeto (normalmente 0)")]
+    public int counters = 0;
+
+    [Tooltip("Loot que puede abrir una ventana de respuesta de quien lo tiene en mano (bomba, cancelar...). Las monedas no.")]
+    public bool usableInResponse = false;
+
+    [Tooltip("Lista de habilidades para objetos con VARIAS habilidades en una sola carta (ej: The Bone). Si está vacía, se usa el camino de una sola habilidad de arriba (itemActivationType/effects/activationCostType/activationCostAmount).")]
+    public List<ItemAbility> abilities = new List<ItemAbility>();
+
+    [Header("Habitación (solo cartas de tipo Room)")]
+    [Tooltip("Efecto pasivo mientras la habitación está activa")]
+    public RoomPassive roomPassive = RoomPassive.None;
+    [Tooltip("Efectos al entrar en juego (se ejecutan en la cadena, con el jugador activo como dueño)")]
+    public List<CardEffect> roomOnEnterEffects = new List<CardEffect>();
+    [Tooltip("Efectos al inicio del turno de cada jugador")]
+    public List<CardEffect> roomOnTurnStartEffects = new List<CardEffect>();
+    [Tooltip("Al final del turno en que entró, se descarta y sale otra habitación")]
+    public bool roomDiscardAtEndOfTurn = false;
+    [Tooltip("No puede ser la primera habitación de la partida (sí puede salir después)")]
+    public bool roomNotFirst = false;
 
     [Header("Monster - Opciones")]
     [Tooltip("Rango del enemigo (normal o jefe)")]
@@ -137,6 +180,39 @@ public class CardDataSO : ScriptableObject
         data.frontSprite = frontSprite;
         data.backSprite = backSprite;
         data.sourceScriptableObject = this; // Mantener referencia al SO original
+        
+    // Item activation system
+    data.itemActivationType = itemActivationType;
+    data.costType = activationCostType;
+    data.costAmount = activationCostAmount;
+    data.rechargeAtEndOfOwnerTurn = rechargeAtEndOfOwnerTurn;
+    data.counters = counters;
+    data.usableInResponse = usableInResponse;
+
+    // Habitación
+    data.roomPassive = roomPassive;
+    data.roomOnEnterEffects = roomOnEnterEffects != null ? new List<CardEffect>(roomOnEnterEffects) : new List<CardEffect>();
+    data.roomOnTurnStartEffects = roomOnTurnStartEffects != null ? new List<CardEffect>(roomOnTurnStartEffects) : new List<CardEffect>();
+    data.roomDiscardAtEndOfTurn = roomDiscardAtEndOfTurn;
+    data.roomNotFirst = roomNotFirst;
+
+    if (passiveTriggers != null && passiveTriggers.Count > 0)
+    {
+        data.passiveTriggers = new List<PassiveTrigger>(passiveTriggers);
+    }
+    if (lootBecomesItem) data.isSingleUse = false;
+
+    // Copy passive modifiers
+    if (passiveModifiers != null && passiveModifiers.Count > 0)
+    {
+        data.passiveModifiers = new List<PassiveModifier>(passiveModifiers);
+    }
+
+    // Copy multi-ability list (objetos con varias habilidades en una carta, ej: The Bone)
+    if (abilities != null && abilities.Count > 0)
+    {
+        data.abilities = new List<ItemAbility>(abilities);
+    }
         
     // Trigger de combate
     data.hasCombatTrigger = hasCombatTrigger;
@@ -202,8 +278,8 @@ public class CardDataSO : ScriptableObject
         switch (cardType)
         {
             case CardType.Loot:
-                // Todas las cartas de Loot son de 1 solo uso
-                isSingleUse = true;
+                // Las cartas de Loot son de 1 solo uso, salvo los Trinkets
+                isSingleUse = !lootBecomesItem; // los Trinkets (lootBecomesItem) no son de un solo uso
                 // Algunas cartas de Loot pueden ser únicas, no forzamos false para permitir casos especiales
                 break;
             case CardType.Treasure:

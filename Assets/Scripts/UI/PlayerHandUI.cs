@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -38,6 +38,24 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         if (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
         {
             canvasCamera = canvas.worldCamera;
+        }
+        // Asegurar que la mano (Canvas) se renderice por encima de elementos del tablero (sprites world-space)
+        if (canvas != null)
+        {
+            // Forzar override para controlar orden de render
+            if (!canvas.overrideSorting) canvas.overrideSorting = true;
+            // Intentar usar la capa 'UI' y un orden alto para que la mano quede por encima
+            try
+            {
+                canvas.sortingLayerName = "UI";
+            }
+            catch { }
+            int desiredOrder = 10000;
+            if (canvas.sortingOrder < desiredOrder)
+            {
+                canvas.sortingOrder = desiredOrder;
+                // Debug.Log($"[PlayerHandUI] Forzando canvas sortingOrder a {desiredOrder} para mostrar la mano encima del tablero");
+            }
         }
         
         // Suscribirse a eventos del GameManager
@@ -108,7 +126,7 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
     {
         // Este evento se dispara DESPUÉS de que DrawCardController añade la carta visual
         // Solo necesitamos reorganizar si es necesario
-        Debug.Log($"[PlayerHandUI] {player.playerName} drew {cardData.cardName}");
+        // Debug.Log($"[PlayerHandUI] {player.playerName} drew {cardData.cardName}");
     }
 
     private void HandleCardPlayed(PlayerData player, CardData cardData)
@@ -144,7 +162,7 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         if (toRemove == null) return;
 
         // Si es una carta de Loot usada, animar hacia la pila de descarte usando el sprite de la carta
-        if (cardData.cardType == CardType.Loot && GameManager.Instance != null)
+        if (cardData.cardType == CardType.Loot && cardData.isSingleUse && GameManager.Instance != null) // los Trinkets no van al descarte
         {
             try
             {
@@ -267,13 +285,13 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
     public void CardHovered(CardUI card)
     {
         // Por ejemplo, puedes levantar la carta o mostrar su detalle
-        Debug.Log($"Carta {card.name} fue resaltada.");
+        // Debug.Log($"Carta {card.name} fue resaltada.");
     }
 
     public void CardClicked(CardUI card)
     {
         // Mostrar carta ampliada en el centro, o ejecutar su acción
-        Debug.Log($"Carta {card.name} fue seleccionada.");
+        // Debug.Log($"Carta {card.name} fue seleccionada.");
 
         // Notificar al GameManager por si estamos en selección de descarte por muerte
         if (GameManager.Instance != null && card != null)

@@ -40,5 +40,22 @@ MonoBehaviour:
   lootConvertsToTreasure: 0
   lootTreasureResult: {fileID: 0}
   treasureDestroyable: 0
+  itemActivationType: 1
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 1
+  counters: 0
+  abilities:
+  - label: Dar +1 ataque
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.9
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 47279f8e78844a939ccae94939ab78be, type: 2}
   monsterRank: 0
   bossSouls: 0

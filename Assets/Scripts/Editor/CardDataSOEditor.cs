@@ -32,6 +32,8 @@ public class CardDataSOEditor : Editor
     SerializedProperty isUniqueProp;
     SerializedProperty canPlayOtherTurnProp;
     SerializedProperty isSingleUseProp;
+    SerializedProperty lootBecomesItemProp;
+    SerializedProperty passiveTriggersProp;
     SerializedProperty isPassiveProp;
     SerializedProperty isEternalProp;
 
@@ -75,6 +77,8 @@ public class CardDataSOEditor : Editor
         isUniqueProp = serializedObject.FindProperty("isUnique");
         canPlayOtherTurnProp = serializedObject.FindProperty("canPlayOnOtherTurn");
         isSingleUseProp = serializedObject.FindProperty("isSingleUse");
+        lootBecomesItemProp = serializedObject.FindProperty("lootBecomesItem");
+        passiveTriggersProp = serializedObject.FindProperty("passiveTriggers");
         isPassiveProp = serializedObject.FindProperty("isPassive");
         isEternalProp = serializedObject.FindProperty("isEternal");
 
@@ -205,6 +209,13 @@ public class CardDataSOEditor : Editor
         if (lootConvertsToTreasureProp.boolValue)
         {
             EditorGUILayout.PropertyField(lootTreasureResultProp, new GUIContent("Tesoro Destino"));
+        }
+        EditorGUILayout.PropertyField(lootBecomesItemProp, new GUIContent("Trinket: se vuelve objeto"));
+        if (lootBecomesItemProp.boolValue)
+        {
+            EditorGUILayout.HelpBox("Al resolverse se queda en el tablero como objeto pasivo (marca 'Es Pasivo'). Sus efectos van en 'Passive Triggers' y entran solos en la cadena.", MessageType.Info);
+            EditorGUILayout.PropertyField(isPassiveProp, new GUIContent("Es Pasivo"));
+            EditorGUILayout.PropertyField(passiveTriggersProp, true);
         }
         EditorGUILayout.HelpBox("Define el efecto con 'effects' para modularidad (CardEffects).", MessageType.Info);
     }

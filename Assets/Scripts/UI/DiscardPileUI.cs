@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using DG.Tweening;
+using UnityEngine.EventSystems;
 
 /// <summary>
 /// Muestra la carta superior de una pila de descarte (por defecto, Loot) en el tablero/Canvas.
@@ -246,6 +247,8 @@ public class DiscardPileUI : MonoBehaviour
 
         if (front != null)
         {
+            // Las habitaciones son horizontales; el objeto del descarte viene girado 90°, así que se contra-gira para verlas derechas
+            if (pileType == CardType.Room && worldRenderer != null) worldRenderer.transform.rotation = Quaternion.identity;
             SetSprite(front);
             FitTopCardToBackground();
             CaptureBaseTopScale();
@@ -328,6 +331,12 @@ public class DiscardPileUI : MonoBehaviour
 
     private void OnMouseDown()
     {
+        if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
+        // Si el puntero está sobre UI, ignorar el click del mundo (p.ej., al pulsar un botón de la preview)
+        if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+        {
+            return;
+        }
         if (!enableClickPreview) return;
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
         {
@@ -337,11 +346,14 @@ public class DiscardPileUI : MonoBehaviour
         if (GameManager.Instance == null || CardPreviewUI.Instance == null) return;
         var top = GameManager.Instance.GetTopDiscard(pileType);
         if (top == null) return;
-        CardPreviewUI.Instance.ShowCardData(top, grayscale: true);
+        // Abre el visor lateral con todas las cartas de la pila (clic en una = su preview en gris); si no existe, preview de la de arriba
+        if (DiscardBrowserUI.Instance != null) DiscardBrowserUI.Instance.Toggle(pileType);
+        else CardPreviewUI.Instance.ShowCardData(top, grayscale: true);
     }
 
     private void OnMouseEnter()
     {
+        if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
         if (!enableHover) return;
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting) return;
         if (worldRenderer == null || !worldRenderer.enabled || worldRenderer.sprite == null) return;

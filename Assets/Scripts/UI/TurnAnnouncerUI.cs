@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using TMPro;
 using DG.Tweening;
 using System;
@@ -51,7 +51,7 @@ public class TurnAnnouncerUI : MonoBehaviour
 
     private void Awake()
     {
-        Debug.Log("[TurnAnnouncerUI] Awake llamado");
+        // Debug.Log("[TurnAnnouncerUI] Awake llamado");
         if (container == null) container = GetComponent<RectTransform>();
         if (canvasGroup == null) canvasGroup = GetComponent<CanvasGroup>();
 
@@ -61,27 +61,27 @@ public class TurnAnnouncerUI : MonoBehaviour
             canvasGroup.alpha = 0f;
             canvasGroup.interactable = false;
             canvasGroup.blocksRaycasts = false;
-            Debug.Log("[TurnAnnouncerUI] CanvasGroup configurado (alpha=0)");
+            // Debug.Log("[TurnAnnouncerUI] CanvasGroup configurado (alpha=0)");
         }
         if (container != null)
         {
             container.localScale = Vector3.one;
-            Debug.Log("[TurnAnnouncerUI] Container configurado (scale=1)");
+            // Debug.Log("[TurnAnnouncerUI] Container configurado (scale=1)");
         }
     }
 
     private void OnEnable()
     {
-        Debug.Log("[TurnAnnouncerUI] OnEnable llamado");
+        // Debug.Log("[TurnAnnouncerUI] OnEnable llamado");
         TrySubscribe();
     }
 
     private void Start()
     {
-        Debug.Log("[TurnAnnouncerUI] Start llamado");
-        Debug.Log($"[TurnAnnouncerUI] turnText asignado: {turnText != null}");
-        Debug.Log($"[TurnAnnouncerUI] canvasGroup asignado: {canvasGroup != null}");
-        Debug.Log($"[TurnAnnouncerUI] container asignado: {container != null}");
+        // Debug.Log("[TurnAnnouncerUI] Start llamado");
+        // Debug.Log($"[TurnAnnouncerUI] turnText asignado: {turnText != null}");
+        // Debug.Log($"[TurnAnnouncerUI] canvasGroup asignado: {canvasGroup != null}");
+        // Debug.Log($"[TurnAnnouncerUI] container asignado: {container != null}");
         
         // Intentar suscribirse si aún no fue posible en OnEnable (por orden de ejecución)
         TrySubscribe();
@@ -89,7 +89,7 @@ public class TurnAnnouncerUI : MonoBehaviour
         // Anunciar el primer turno en cuanto el GameManager esté listo
         if (playOnGameStart)
         {
-            Debug.Log("[TurnAnnouncerUI] playOnGameStart = true, iniciando AnnounceWhenReady...");
+            // Debug.Log("[TurnAnnouncerUI] playOnGameStart = true, iniciando AnnounceWhenReady...");
             StartCoroutine(AnnounceWhenReady());
         }
     }
@@ -113,7 +113,7 @@ public class TurnAnnouncerUI : MonoBehaviour
 
     private void HandlePlayerTurnChanged(int playerIndex)
     {
-        Debug.Log($"[TurnAnnouncerUI] ===== HandlePlayerTurnChanged RECIBIDO: playerIndex = {playerIndex} =====");
+        // Debug.Log($"[TurnAnnouncerUI] ===== HandlePlayerTurnChanged RECIBIDO: playerIndex = {playerIndex} =====");
         var gm = GameManager.Instance;
         if (gm == null)
         {
@@ -128,7 +128,7 @@ public class TurnAnnouncerUI : MonoBehaviour
             return;
         }
 
-        Debug.Log($"[TurnAnnouncerUI] Mostrando anuncio para: {player.playerName}");
+        // Debug.Log($"[TurnAnnouncerUI] Mostrando anuncio para: {player.playerName}");
         string msg = string.Format(messageFormat, player.playerName);
         PlayMessage(msg);
     }
@@ -138,7 +138,7 @@ public class TurnAnnouncerUI : MonoBehaviour
     /// </summary>
     public void PlayMessage(string message)
     {
-        Debug.Log($"[TurnAnnouncerUI] PlayMessage llamado: '{message}'");
+        // Debug.Log($"[TurnAnnouncerUI] PlayMessage llamado: '{message}'");
         
         if (turnText == null || canvasGroup == null || container == null)
         {
@@ -148,21 +148,21 @@ public class TurnAnnouncerUI : MonoBehaviour
         }
 
         turnText.text = message;
-        Debug.Log($"[TurnAnnouncerUI] Texto configurado: '{turnText.text}'");
+        // Debug.Log($"[TurnAnnouncerUI] Texto configurado: '{turnText.text}'");
 
         KillSequence();
 
         // Estado inicial antes de animar
         canvasGroup.alpha = 0f;
         container.localScale = Vector3.one * startScale;
-        Debug.Log($"[TurnAnnouncerUI] Estado inicial: alpha=0, scale={startScale}");
+        // Debug.Log($"[TurnAnnouncerUI] Estado inicial: alpha=0, scale={startScale}");
 
         // Secuencia con DOTween
         currentSeq = DOTween.Sequence();
         currentSeq.SetUpdate(true); // asegurar que corre aunque Time.timeScale cambie
 
         // Notificar inicio
-        Debug.Log("[TurnAnnouncerUI] OnAnimationStarted invocado");
+        // Debug.Log("[TurnAnnouncerUI] OnAnimationStarted invocado");
         OnAnimationStarted?.Invoke();
 
         // Fade in + pequeño zoom (overshoot)
@@ -182,11 +182,11 @@ public class TurnAnnouncerUI : MonoBehaviour
         // Callback al terminar la secuencia completa
         currentSeq.OnComplete(() =>
         {
-            Debug.Log("[TurnAnnouncerUI] Animación completada, OnAnimationComplete invocado");
+            // Debug.Log("[TurnAnnouncerUI] Animación completada, OnAnimationComplete invocado");
             OnAnimationComplete?.Invoke();
         });
 
-        Debug.Log("[TurnAnnouncerUI] Iniciando secuencia DOTween...");
+        // Debug.Log("[TurnAnnouncerUI] Iniciando secuencia DOTween...");
         currentSeq.Play();
     }
 
@@ -271,14 +271,13 @@ public class TurnAnnouncerUI : MonoBehaviour
 
     private System.Collections.IEnumerator AnnounceWhenReady()
     {
-        Debug.Log("[TurnAnnouncerUI] AnnounceWhenReady iniciado...");
+        // Debug.Log("[TurnAnnouncerUI] AnnounceWhenReady iniciado...");
         // Esperar hasta que GameManager indique que están listos los anuncios (tras setup/selección)
         while (true)
         {
             var gm = GameManager.Instance;
             if (gm != null)
             {
-                Debug.Log("[TurnAnnouncerUI] GameManager encontrado");
                 // No anunciar hasta que el GameManager indique que el setup terminó
                 if (gm.IsReadyForTurnAnnouncements)
                 {
@@ -286,19 +285,11 @@ public class TurnAnnouncerUI : MonoBehaviour
                     if (p != null)
                     {
                         // El evento OnPlayerTurnChanged disparará el mensaje; salir sin forzar PlayMessage para evitar duplicado
-                        Debug.Log("[TurnAnnouncerUI] Setup listo; esperando evento de turno para anunciar");
+                        // Debug.Log("[TurnAnnouncerUI] Setup listo; esperando evento de turno para anunciar");
                         yield break;
-                    }
-                    else
-                    {
-                        Debug.LogWarning("[TurnAnnouncerUI] GetCurrentPlayer() devolvió NULL tras setup; esperando...");
                     }
                 }
                 // Aún no listo para anunciar (probablemente en selección de personajes)
-            }
-            else
-            {
-                Debug.LogWarning("[TurnAnnouncerUI] GameManager.Instance es NULL, esperando...");
             }
             yield return null;
         }

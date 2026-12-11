@@ -35,3 +35,4 @@ MonoBehaviour:
   canPlayOnOtherTurn: 1
   isSingleUse: 1
   isPassive: 0
+  usableInResponse: 1

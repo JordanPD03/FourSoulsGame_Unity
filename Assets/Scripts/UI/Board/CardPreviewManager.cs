@@ -21,7 +21,8 @@ public class CardPreviewManager : MonoBehaviour
     [Tooltip("Tamaño (en unidades de Canvas) de la carta de preview")] 
     public Vector2 previewSize = new Vector2(280f, 390f);
     [Tooltip("Offset en unidades de mundo respecto al objetivo (si no se especifica otro al mostrar)")]
-    public Vector3 defaultWorldOffset = new Vector3(0.12f, 0.12f, 0f);
+    // Default offset: prefer preview shown to the LEFT of the card
+    public Vector3 defaultWorldOffset = new Vector3(-0.18f, 0.12f, 0f);
     [Tooltip("Escala inicial de aparición (1 = tamaño final)")]
     public float popStartScale = 0.9f;
     [Tooltip("Duración de tween de aparición/desaparición")]
@@ -47,71 +48,42 @@ public class CardPreviewManager : MonoBehaviour
     public void Show(CardData data, Transform followTarget, Vector3? worldOffset = null)
     {
         if (data == null) return;
-        var sprite = data.isFaceUp ? (data.frontSprite != null ? data.frontSprite : data.sourceScriptableObject != null ? data.sourceScriptableObject.frontSprite : null) : (data.backSprite != null ? data.backSprite : data.sourceScriptableObject != null ? data.sourceScriptableObject.backSprite : null);
-        Show(sprite, followTarget, worldOffset);
+        // Forzar SIEMPRE la preview grande en pantalla si está disponible
+        if (CardPreviewUI.Instance != null)
+        {
+            CardPreviewUI.Instance.ShowCardData(data);
+            return;
+        }
+        // Si no existe CardPreviewUI, no mostrar preview pequeña (requerimiento)
     }
 
     public void Show(CardDataSO so, Transform followTarget, Vector3? worldOffset = null)
     {
         if (so == null) return;
-        Show(so.frontSprite, followTarget, worldOffset);
+        if (CardPreviewUI.Instance != null)
+        {
+            var cd = so.ToCardData();
+            CardPreviewUI.Instance.ShowCardData(cd);
+            return;
+        }
+        // Si no existe CardPreviewUI, no mostrar preview pequeña (requerimiento)
     }
 
     public void Show(Sprite sprite, Transform followTarget, Vector3? worldOffset = null)
     {
         if (sprite == null || followTarget == null) return;
-
-        Canvas canvas = followTarget.GetComponentInParent<Canvas>();
-        if (canvas == null)
+        if (CardPreviewUI.Instance != null)
         {
-            Debug.LogWarning("[CardPreviewManager] No se encontró Canvas ancestro para la vista previa; cancelado.");
+            var temp = new CardData(-1, "Preview", CardType.Loot, "") { frontSprite = sprite, isFaceUp = true };
+            CardPreviewUI.Instance.ShowCardData(temp);
             return;
         }
-
-        EnsurePreview(canvas.transform);
-
-        _previewImage.sprite = sprite;
-        _previewImage.enabled = true;
-        _previewImage.preserveAspect = true;
-        _previewImage.raycastTarget = false; // no bloquear eventos
-        _previewRect.sizeDelta = previewSize;
-
-        // Posicionar en mundo cerca del objetivo
-        var offset = worldOffset.HasValue ? worldOffset.Value : defaultWorldOffset;
-        _previewRect.position = followTarget.position + offset;
-        _previewRect.rotation = followTarget.rotation; // respetar orientación del canvas del jugador
-
-        // Animación pop
-        _previewRect.DOKill();
-        _previewImage.DOKill();
-        var finalScale = Vector3.one;
-        _previewRect.localScale = Vector3.one * Mathf.Max(0.01f, popStartScale);
-        _previewImage.color = new Color(1f, 1f, 1f, 0f);
-        _previewRect.DOScale(finalScale, tweenDuration).SetEase(Ease.OutCubic);
-        _previewImage.DOFade(1f, tweenDuration).SetEase(Ease.OutCubic);
+        // Si no existe CardPreviewUI, no mostrar preview pequeña (requerimiento)
     }
 
     public void Hide()
     {
-        if (_previewRect == null || _previewImage == null) return;
-        _previewRect.DOKill();
-        _previewImage.DOKill();
-        // Usar una secuencia para evitar destruir mientras otro tween sigue activo
-        var seq = DOTween.Sequence();
-        _isHiding = true;
-        seq.Join(_previewRect.DOScale(_previewRect.localScale * 0.95f, tweenDuration).SetEase(Ease.OutCubic));
-        seq.Join(_previewImage.DOFade(0f, tweenDuration).SetEase(Ease.OutCubic));
-        seq.OnComplete(() =>
-        {
-            if (_previewRect != null)
-            {
-                Destroy(_previewRect.gameObject);
-            }
-            _previewRect = null;
-            _previewImage = null;
-            _currentCanvas = null;
-            _isHiding = false;
-        });
+        // Al desactivar la preview pequeña, no hay nada que ocultar aquí
     }
 
     /// <summary>
@@ -119,17 +91,7 @@ public class CardPreviewManager : MonoBehaviour
     /// </summary>
     public void HideImmediate()
     {
-        if (_previewRect == null || _previewImage == null) return;
-        _previewRect.DOKill();
-        _previewImage.DOKill();
-        if (_previewRect != null)
-        {
-            Destroy(_previewRect.gameObject);
-        }
-        _previewRect = null;
-        _previewImage = null;
-        _currentCanvas = null;
-        _isHiding = false;
+        // No-op: preview pequeña deshabilitada
     }
 
     private void OnDisable()
@@ -184,16 +146,6 @@ public class CardPreviewManager : MonoBehaviour
     private void Update()
     {
         // Si hay una preview visible y el usuario hace click en un área sin UI, ocultar inmediatamente.
-        if (_previewRect != null && !_isHiding)
-        {
-            if (Input.GetMouseButtonDown(0))
-            {
-                bool overUI = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-                if (!overUI)
-                {
-                    HideImmediate();
-                }
-            }
-        }
+        // Sin lógica: preview world-space deshabilitada
     }
 }

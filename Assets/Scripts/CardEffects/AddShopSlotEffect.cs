@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
 /// Efecto de carta: añade 1 o más slots de tienda (hasta el máximo).
@@ -28,11 +28,11 @@ public class AddShopSlotEffect : CardEffect
             {
                 TreasureShopManager.Instance.ExpandShop(newSize);
             }
-            Debug.Log($"[AddShopSlotEffect] Tienda expandida a {newSize} slots");
+            // Debug.Log($"[AddShopSlotEffect] Tienda expandida a {newSize} slots");
         }
         else
         {
-            Debug.Log("[AddShopSlotEffect] No se expandió la tienda (posible máximo alcanzado)");
+            // Debug.Log("[AddShopSlotEffect] No se expandió la tienda (posible máximo alcanzado)");
         }
     }
 }

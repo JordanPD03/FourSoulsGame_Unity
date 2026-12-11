@@ -1,0 +1,17 @@
+using UnityEngine;
+
+/// <summary>Trinket (The Left Hand): "puedes recargar un objeto": el dueño decide, uno por uno, qué objeto gastado recarga.</summary>
+[CreateAssetMenu(fileName = "RechargeItemPromptEffect", menuName = "Four Souls/Effects/Trinket - Recharge An Item")]
+public class RechargeItemPromptEffect : CardEffect
+{
+    [Tooltip("true = \"Recarga uno de los objetos que controles\"; false = \"Recarga un objeto\" (de cualquier jugador)")]
+    public bool ownItemsOnly = false;
+
+    protected override void ExecuteInternal(PlayerData player, CardData card, GameManager gameManager, TargetSelection target)
+    {
+        if (player == null || gameManager == null) return;
+        gameManager.BeginRechargeChoice(player, ownItemsOnly);
+    }
+
+    public override string GetDescription() => ownItemsOnly ? "Recarga uno de los objetos que controles" : "Recarga un objeto";
+}

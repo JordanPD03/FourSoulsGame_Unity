@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using System.Collections.Generic;
 using TMPro;
@@ -25,8 +25,10 @@ public class TreasureShopManager : MonoBehaviour
     [SerializeField] private GameObject treasureCardPrefab;
 
     [Header("Deck Buy UI (Opcional)")]
-    [Tooltip("Botón para comprar del mazo de tesoros")]
+    [Tooltip("Botón para comprar del mazo de tesoros (legacy, usa TreasureDeckUI si está disponible)")]
     [SerializeField] private Button buyFromDeckButton;
+    [Tooltip("Componente visual del mazo de tesoros con hover/click")]
+    [SerializeField] private TreasureDeckUI treasureDeckUI;
     [Tooltip("Texto de feedback (opcional)")]
     [SerializeField] private TMP_Text feedbackText;
 
@@ -51,7 +53,7 @@ public class TreasureShopManager : MonoBehaviour
                 treasureSlots[i].OnClicked += TryBuySlot;
                 // Asegurar visibles en escena (no ocultamos slots por tamaño de tienda)
                 treasureSlots[i].gameObject.SetActive(true);
-                Debug.Log($"[TreasureShopManager] Slot {i} indexado y suscrito a OnClicked");
+                // Debug.Log($"[TreasureShopManager] Slot {i} indexado y suscrito a OnClicked");
             }
         }
 
@@ -102,6 +104,22 @@ public class TreasureShopManager : MonoBehaviour
                 {
                     // Crear objeto visual de carta si se desea usar un prefab
                     var cardGO = Instantiate(treasureCardPrefab, slot.transform);
+                    // Normalizar transform del prefab para evitar escalados inesperados al instanciar bajo un objeto en mundo
+                    try
+                    {
+                        cardGO.transform.localScale = Vector3.one;
+                        cardGO.transform.localRotation = Quaternion.identity;
+                        cardGO.transform.localPosition = Vector3.zero;
+                        // Si es UI (RectTransform), asegurar anchored position y escala
+                        var rt = cardGO.GetComponent<RectTransform>();
+                        if (rt != null)
+                        {
+                            rt.anchoredPosition3D = Vector3.zero;
+                            rt.localScale = Vector3.one;
+                        }
+                    }
+                    catch (System.Exception) { }
+
                     var cardUI = cardGO.GetComponent<CardUI>();
                     if (cardUI != null)
                     {
@@ -113,11 +131,14 @@ public class TreasureShopManager : MonoBehaviour
                         cardUI.SetCardData(card, front, null);
                     }
                     slot.SetTreasure(card, cardGO);
+                    // Ensure visual sizing is recomputed now that we've assigned visuals
+                    slot.RefitVisual();
                 }
                 else
                 {
                     // Solo sprite del slot
                     slot.SetTreasure(card, null);
+                    slot.RefitVisual();
                 }
             }
             else
@@ -160,19 +181,28 @@ public class TreasureShopManager : MonoBehaviour
 
     public void TryBuySlot(int index)
     {
-        Debug.Log($"[TreasureShopManager] TryBuySlot llamado para índice {index}");
+        // Debug.Log($"[TreasureShopManager] TryBuySlot llamado para índice {index}");
         if (GameManager.Instance == null) return;
         if (index < 0 || index >= treasureSlots.Count) return;
         var slot = treasureSlots[index];
         if (slot == null || !slot.HasTreasure()) return;
 
         var card = slot.GetTreasure();
-        Debug.Log($"[TreasureShopManager] Abriendo preview para carta: {card.cardName}");
-        // Abrir preview en modo Tienda con botones Comprar/Cancelar
+        // Debug.Log($"[TreasureShopManager] Abriendo preview para carta: {card.cardName}");
+        // Preferir la preview grande en modo tienda (muestra Comprar/Cancelar)
         if (CardPreviewUI.Instance != null)
         {
             CardPreviewUI.Instance.ShowShopTreasure(card, index);
+            return;
         }
+        // Fallback: intentar usar CardPreviewManager (world-space side preview)
+        if (CardPreviewManager.Instance != null)
+        {
+            CardPreviewManager.Instance.Show(card, slot.transform, new Vector3(-0.18f, 0.08f, 0f));
+            return;
+        }
+        // Si no hay ningún sistema de preview disponible, avisar
+        Debug.LogWarning($"[TreasureShopManager] No hay sistema de preview disponible para mostrar la carta de tienda: {card.cardName}");
     }
 
     /// <summary>

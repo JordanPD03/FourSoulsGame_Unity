@@ -70,13 +70,14 @@ public class CoinGainAnimator : MonoBehaviour
 
         // Determinar destino: primero intentar Board (world-space), luego HUD legacy
         RectTransform targetRect = null;
+        Transform worldTarget = null;
         Sprite coinSprite = null;
         PlayerBoardDisplay board = null;
         PlayerStatsUI stats = null;
 
         if (UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out board) && board != null)
         {
-            targetRect = board.GetCoinsTargetRect();
+            worldTarget = board.GetCoinsWorldTransform();
             coinSprite = board.GetCoinSprite();
         }
         else if (UIRegistry.Instance.TryGetPlayerStats(player.playerId, out stats) && stats != null && stats.coinsIcon != null)
@@ -85,12 +86,19 @@ public class CoinGainAnimator : MonoBehaviour
             coinSprite = stats.coinsIcon.sprite;
         }
 
-        if (targetRect == null) return;
-
         // Convertir target a posición local del layer
         Vector2 targetLocal;
-        if (!TryGetIconCenterInLayer(targetRect, layer, out targetLocal))
-            return;
+        if (board != null)
+        {
+            if (!TryGetWorldPointInLayer(worldTarget, layer, out targetLocal))
+                return;
+        }
+        else
+        {
+            if (targetRect == null) return;
+            if (!TryGetIconCenterInLayer(targetRect, layer, out targetLocal))
+                return;
+        }
 
         // Posición inicial (pantalla → layer local)
         Vector2 startLocal;
@@ -109,6 +117,51 @@ public class CoinGainAnimator : MonoBehaviour
             StartCoroutine(PlaySequenceBoard(board, layer, startLocal, targetLocal, visuals, coinSprite));
         else if (stats != null)
             StartCoroutine(PlaySequenceStats(stats, layer, startLocal, targetLocal, visuals, coinSprite));
+    }
+
+    /// <summary>
+    /// Moneda(s) perdida(s): vuelan desde el icono de monedas del jugador hacia 'endScreenPos'
+    /// (p.ej. el mazo/descarte de Loot). Inverso de PlayCoinGain; no pulsa el icono al llegar.
+    /// </summary>
+    public void PlayCoinLoss(PlayerData player, int amount, Vector2? endScreenPos = null)
+    {
+        if (player == null || amount <= 0 || UIRegistry.Instance == null) return;
+        RectTransform layer = ResolveAnimationLayer();
+        if (layer == null) return;
+
+        Vector2 startLocal = Vector2.zero;
+        Sprite coinSprite = null;
+        if (UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var board) && board != null)
+        {
+            coinSprite = board.GetCoinSprite();
+            if (!TryGetWorldPointInLayer(board.GetCoinsWorldTransform(), layer, out startLocal)) return;
+        }
+        else if (UIRegistry.Instance.TryGetPlayerStats(player.playerId, out var stats) && stats != null && stats.coinsIcon != null)
+        {
+            coinSprite = stats.coinsIcon.sprite;
+            if (!TryGetIconCenterInLayer(stats.coinsIcon.rectTransform, layer, out startLocal)) return;
+        }
+        else return;
+
+        Vector2 endLocal = Vector2.zero;
+        if (endScreenPos.HasValue)
+        {
+            var canvas = layer.GetComponentInParent<Canvas>();
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, endScreenPos.Value, canvas != null ? canvas.worldCamera : null, out endLocal))
+                endLocal = Vector2.zero;
+        }
+
+        int visuals = Mathf.Clamp(amount, 1, Mathf.Max(1, maxVisualCoins));
+        StartCoroutine(PlayLossSequence(layer, startLocal, endLocal, visuals, coinSprite));
+    }
+
+    private IEnumerator PlayLossSequence(RectTransform layer, Vector2 startLocal, Vector2 endLocal, int visuals, Sprite coinSprite)
+    {
+        for (int i = 0; i < visuals; i++)
+        {
+            SpawnAndFlyOneCommon(layer, startLocal, endLocal, coinSprite, null);
+            if (spawnInterval > 0f) yield return new WaitForSeconds(spawnInterval);
+        }
     }
 
     private IEnumerator PlaySequenceStats(PlayerStatsUI stats, RectTransform layer, Vector2 startLocal, Vector2 targetLocal, int visuals, Sprite coinSprite)
@@ -181,6 +234,18 @@ public class CoinGainAnimator : MonoBehaviour
         var canvas = layer.GetComponentInParent<Canvas>();
         Camera cam = canvas != null ? canvas.worldCamera : null;
         Vector3 world = icon.TransformPoint(icon.rect.center);
+        Vector2 screen = RectTransformUtility.WorldToScreenPoint(cam, world);
+        return RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, screen, cam, out local);
+    }
+
+    private bool TryGetWorldPointInLayer(Transform worldTarget, RectTransform layer, out Vector2 local)
+    {
+        local = Vector2.zero;
+        if (worldTarget == null || layer == null) return false;
+
+        var canvas = layer.GetComponentInParent<Canvas>();
+        Camera cam = canvas != null ? canvas.worldCamera : Camera.main;
+        Vector3 world = worldTarget.position;
         Vector2 screen = RectTransformUtility.WorldToScreenPoint(cam, world);
         return RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, screen, cam, out local);
     }

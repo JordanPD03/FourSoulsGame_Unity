@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
@@ -41,6 +41,12 @@ public class TargetingManager : MonoBehaviour
 
     public bool IsTargeting => isActive;
 
+    /// <summary>El jugador local canceló la selección (ESC / click derecho). No se dispara al elegir un objetivo.</summary>
+    public static event Action OnTargetingUserCanceled;
+
+    /// <summary>Para otras vías de selección (p.ej. elegir un eslabón de la cadena) que también pueden cancelarse con ESC.</summary>
+    public static void NotifyUserCanceled() { OnTargetingUserCanceled?.Invoke(); }
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -51,6 +57,35 @@ public class TargetingManager : MonoBehaviour
         Instance = this;
     }
 
+    private void Start()
+    {
+        // Si se acaba el tiempo del turno (o cambia el turno) mientras se elige un objetivo, la
+        // selección se cierra sola en TODOS los procesos (el evento se refleja también en los
+        // clientes). Antes la pantalla de selección seguía abierta y dejaba elegir fuera de turno.
+        var gm = GameManager.Instance;
+        if (gm == null) return;
+        gm.OnTurnTimerExpired += HandleForcedTurnEnd;
+        gm.OnPlayerTurnChanged += HandleTurnChangedCancel;
+    }
+
+    private void OnDestroy()
+    {
+        var gm = GameManager.Instance;
+        if (gm == null) return;
+        gm.OnTurnTimerExpired -= HandleForcedTurnEnd;
+        gm.OnPlayerTurnChanged -= HandleTurnChangedCancel;
+    }
+
+    private void HandleForcedTurnEnd()
+    {
+        if (isActive) CancelTargeting();
+    }
+
+    private void HandleTurnChangedCancel(int playerIndex)
+    {
+        if (isActive) CancelTargeting();
+    }
+
     private void Update()
     {
         // Permitir cancelar con ESC o click derecho
@@ -58,6 +93,7 @@ public class TargetingManager : MonoBehaviour
         {
             if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1))
             {
+                OnTargetingUserCanceled?.Invoke();
                 CancelTargeting();
             }
         }
@@ -147,7 +183,7 @@ public class TargetingManager : MonoBehaviour
             // Reaplicar tamaño/posición por si cambiaron en inspector
             var tr = overlayPromptText.rectTransform;
             tr.sizeDelta = promptSize;
-            tr.anchoredPosition = promptAnchoredPosition;
+            tr.anchoredPosition = new Vector2(promptAnchoredPosition.x, Mathf.Min(promptAnchoredPosition.y, -125f)); // por debajo del temporizador
             overlayPromptText.enabled = true;
         }
 
@@ -185,7 +221,7 @@ public class TargetingManager : MonoBehaviour
             t.SetInteractable(can);
         }
 
-        Debug.Log($"[TargetingManager] Selección iniciada. Tipos permitidos: {string.Join(", ", allowed)}");
+        // Debug.Log($"[TargetingManager] Selección iniciada. Tipos permitidos: {string.Join(", ", allowed)}");
     }
 
     /// <summary>
@@ -231,7 +267,7 @@ public class TargetingManager : MonoBehaviour
             t.Highlight(false);
         }
 
-        Debug.Log("[TargetingManager] Selección cancelada");
+        // Debug.Log("[TargetingManager] Selección cancelada");
     }
 
     /// <summary>
@@ -265,9 +301,14 @@ public class TargetingManager : MonoBehaviour
     /// <summary>
     /// Completa el proceso de targeting y ejecuta el callback
     /// </summary>
+    /// <summary>Frame en que terminó la última selección: evita que el mismo clic active también la acción normal del objeto (p.ej. atacar el mazo).</summary>
+    public static int LastCompletedFrame = -1;
+    public static bool CompletedThisFrame => LastCompletedFrame == Time.frameCount;
+
     private void CompleteTargeting(TargetSelection selection)
     {
-        Debug.Log($"[TargetingManager] Objetivo seleccionado: {selection.targetType}");
+        LastCompletedFrame = Time.frameCount;
+        // Debug.Log($"[TargetingManager] Objetivo seleccionado: {selection.targetType}");
 
         // Guardar callback antes de limpiar
         var callback = onTargetChosen;
@@ -315,7 +356,7 @@ public class TargetingManager : MonoBehaviour
         textRect.anchorMin = new Vector2(0.5f, 1f);
         textRect.anchorMax = new Vector2(0.5f, 1f);
         textRect.pivot = new Vector2(0.5f, 1f);
-        textRect.anchoredPosition = promptAnchoredPosition;
+        textRect.anchoredPosition = new Vector2(promptAnchoredPosition.x, Mathf.Min(promptAnchoredPosition.y, -125f));
         textRect.sizeDelta = promptSize;
         overlayPromptText = textGO.AddComponent<TextMeshProUGUI>();
         overlayPromptText.text = defaultPrompt;

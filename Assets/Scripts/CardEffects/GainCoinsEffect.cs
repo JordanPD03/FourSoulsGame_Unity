@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
 /// Efecto que otorga monedas al jugador.
@@ -20,7 +20,7 @@ public class GainCoinsEffect : CardEffect
 
     // Usar origen desde la pila de descarte de Loot para la animación
     gameManager.ChangePlayerCoinsFromLoot(player, coinAmount);
-        Debug.Log($"[GainCoinsEffect] {player.playerName} ganó {coinAmount} monedas");
+        // Debug.Log($"[GainCoinsEffect] {player.playerName} ganó {coinAmount} monedas");
     }
 
     public override string GetDescription()

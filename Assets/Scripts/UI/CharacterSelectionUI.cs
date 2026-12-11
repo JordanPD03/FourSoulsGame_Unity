@@ -1,9 +1,10 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using DG.Tweening;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine.EventSystems;
 
 /// <summary>
@@ -66,6 +67,36 @@ public partial class CharacterSelectionUI : MonoBehaviour
     private List<List<GameObject>> eternalItemGroups = new List<List<GameObject>>(); // agrupados por carta
     private List<CharacterDataSO> remainingCharacters = new List<CharacterDataSO>(); // pool global para unicidad
     private CharacterDataSO selectedCharacter;
+    // Ver GetTwoRandomCharacters(): si está seteado (modo red), reemplaza el sorteo local.
+    private List<CharacterDataSO> _dealtOptionsOverride = null;
+
+    /// <summary>
+    /// Fuerza las 2 cartas exactas que se van a ofrecer en la PRÓXIMA selección (ShowSelectionForPlayer
+    /// las consume una sola vez). Usado por NetworkGameBridge para repartir un mazo compartido y
+    /// único entre todos los jugadores conectados, en vez de que cada cliente sortee por su cuenta.
+    /// </summary>
+    public void SetDealtOptions(List<CharacterDataSO> options)
+    {
+        _dealtOptionsOverride = options;
+    }
+
+    /// <summary>Lista de CharacterType configurados en availableCharacters (para que el servidor arme el mazo a repartir).</summary>
+    public List<CharacterType> GetAvailableCharacterTypes()
+    {
+        var result = new List<CharacterType>();
+        if (availableCharacters == null) return result;
+        foreach (var so in availableCharacters)
+        {
+            if (so != null) result.Add(so.characterType);
+        }
+        return result;
+    }
+
+    /// <summary>Resuelve un CharacterType a su CharacterDataSO dentro de availableCharacters (para reconstruir lo que repartió el servidor).</summary>
+    public CharacterDataSO ResolveCharacterSO(CharacterType type)
+    {
+        return availableCharacters?.Find(so => so != null && so.characterType == type);
+    }
     private bool isSelectionComplete = false;
     private float remainingTime;
     private int currentPlayerIndex = 0;
@@ -93,8 +124,8 @@ public partial class CharacterSelectionUI : MonoBehaviour
         var canvas = GetComponentInParent<Canvas>();
         if (canvas != null)
         {
-            Debug.Log($"[CharacterSelectionUI] Canvas encontrado: '{canvas.gameObject.name}'");
-            Debug.Log($"[CharacterSelectionUI] Canvas ANTES - RenderMode: {canvas.renderMode}, Enabled: {canvas.enabled}, GameObject activo: {canvas.gameObject.activeInHierarchy}");
+            // Debug.Log($"[CharacterSelectionUI] Canvas encontrado: '{canvas.gameObject.name}'");
+            // Debug.Log($"[CharacterSelectionUI] Canvas ANTES - RenderMode: {canvas.renderMode}, Enabled: {canvas.enabled}, GameObject activo: {canvas.gameObject.activeInHierarchy}");
             
             // FORZAR Screen Space Overlay si está en modo que requiere cámara y no la tiene
             if (canvas.renderMode == RenderMode.ScreenSpaceCamera && canvas.worldCamera == null)
@@ -112,17 +143,17 @@ public partial class CharacterSelectionUI : MonoBehaviour
             canvas.overrideSorting = true;
             int targetOrder = forceCanvasSortingOrder > 0 ? forceCanvasSortingOrder : 5000;
             canvas.sortingOrder = targetOrder;
-            Debug.Log($"[CharacterSelectionUI] Canvas sorting FORZADO a {canvas.sortingOrder} (overrideSorting={canvas.overrideSorting})");
+            // Debug.Log($"[CharacterSelectionUI] Canvas sorting FORZADO a {canvas.sortingOrder} (overrideSorting={canvas.overrideSorting})");
             
             // Mover el canvas al FINAL de la jerarquía (se dibuja último = encima)
             canvas.transform.SetAsLastSibling();
-            Debug.Log($"[CharacterSelectionUI] Canvas movido a último hermano (índice: {canvas.transform.GetSiblingIndex()})");
+            // Debug.Log($"[CharacterSelectionUI] Canvas movido a último hermano (índice: {canvas.transform.GetSiblingIndex()})");
             
             // Log crítico de configuración de Canvas
-            Debug.Log($"[CharacterSelectionUI] Canvas DESPUÉS - RenderMode: {canvas.renderMode}, PixelPerfect: {canvas.pixelPerfect}");
+            // Debug.Log($"[CharacterSelectionUI] Canvas DESPUÉS - RenderMode: {canvas.renderMode}, PixelPerfect: {canvas.pixelPerfect}");
             if (canvas.renderMode == RenderMode.ScreenSpaceCamera || canvas.renderMode == RenderMode.WorldSpace)
             {
-                Debug.Log($"[CharacterSelectionUI] Canvas WorldCamera: {(canvas.worldCamera != null ? canvas.worldCamera.name : "NULL")}");
+                // Debug.Log($"[CharacterSelectionUI] Canvas WorldCamera: {(canvas.worldCamera != null ? canvas.worldCamera.name : "NULL")}");
                 if (canvas.worldCamera == null)
                 {
                     Debug.LogError("[CharacterSelectionUI] ¡PROBLEMA! Canvas requiere cámara pero worldCamera es NULL");
@@ -130,7 +161,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
                     else
                     {
                         // Verificar Plane Distance (muy alto = canvas muy lejos = invisible)
-                        Debug.Log($"[CharacterSelectionUI] Canvas PlaneDistance: {canvas.planeDistance}");
+                        // Debug.Log($"[CharacterSelectionUI] Canvas PlaneDistance: {canvas.planeDistance}");
                         if (canvas.planeDistance > 50f)
                         {
                             Debug.LogWarning($"[CharacterSelectionUI] PlaneDistance muy alto ({canvas.planeDistance})! Ajustando a 10 para visibilidad");
@@ -141,7 +172,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
             
             // Verificar si hay GraphicRaycaster
             var raycaster = canvas.GetComponent<UnityEngine.UI.GraphicRaycaster>();
-            Debug.Log($"[CharacterSelectionUI] GraphicRaycaster presente: {raycaster != null}, enabled: {(raycaster != null ? raycaster.enabled.ToString() : "N/A")}");
+            // Debug.Log($"[CharacterSelectionUI] GraphicRaycaster presente: {raycaster != null}, enabled: {(raycaster != null ? raycaster.enabled.ToString() : "N/A")}");
         }
         else
         {
@@ -170,13 +201,13 @@ public partial class CharacterSelectionUI : MonoBehaviour
         {
             var crt = cardContainer.GetComponent<RectTransform>();
             if (crt != null) EnsureStretchFull(crt);
-            Debug.Log("[CharacterSelectionUI] Card Container stretch aplicado");
+            // Debug.Log("[CharacterSelectionUI] Card Container stretch aplicado");
         }
         if (eternalItemsContainer != null)
         {
             var ert = eternalItemsContainer.GetComponent<RectTransform>();
             if (ert != null) EnsureStretchFull(ert);
-            Debug.Log("[CharacterSelectionUI] Eternal Container stretch aplicado");
+            // Debug.Log("[CharacterSelectionUI] Eternal Container stretch aplicado");
         }
 
         // Asegurar Overlay detrás del contenido para no tapar cartas
@@ -185,7 +216,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
             try
             {
                 overlay.transform.SetAsFirstSibling();
-                Debug.Log($"[CharacterSelectionUI] Overlay movido a índice de hermano {overlay.transform.GetSiblingIndex()} (debe ser 0)");
+                // Debug.Log($"[CharacterSelectionUI] Overlay movido a índice de hermano {overlay.transform.GetSiblingIndex()} (debe ser 0)");
             }
             catch { }
         }
@@ -202,7 +233,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         // Inicializar pool global de personajes disponibles (unicidad)
         remainingCharacters = new List<CharacterDataSO>(availableCharacters);
         
-        Debug.Log("[CharacterSelectionUI] StartCharacterSelection llamado: activando Selection Panel y comenzando secuencia");
+        // Debug.Log("[CharacterSelectionUI] StartCharacterSelection llamado: activando Selection Panel y comenzando secuencia");
         // Ocultar HUD de stats mientras dura la selección
         SetAllPlayerStatsVisible(false);
         // Ocultar cualquier TurnTimerUI que no sea el dedicado a la selección
@@ -227,7 +258,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
             currentPlayerIndex = i;
             PlayerData player = players[i];
             
-            Debug.Log($"[CharacterSelectionUI] Mostrando selección para jugador: {player.playerName} (id {player.playerId})");
+            // Debug.Log($"[CharacterSelectionUI] Mostrando selección para jugador: {player.playerName} (id {player.playerId})");
             yield return StartCoroutine(ShowSelectionForPlayer(player));
         }
         
@@ -263,7 +294,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         if (selectionPanel != null)
         {
             selectionPanel.SetActive(true);
-            Debug.Log("[CharacterSelectionUI] Selection Panel activado");
+            // Debug.Log("[CharacterSelectionUI] Selection Panel activado");
             
             // Forzar rebuild inmediato del Canvas para evitar retraso en renderizado
             var canvas = GetComponentInParent<Canvas>();
@@ -273,7 +304,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
                 canvas.overrideSorting = true;
                 canvas.sortingOrder = Mathf.Max(canvas.sortingOrder, 5000);
                 canvas.transform.SetAsLastSibling();
-                Debug.Log($"[CharacterSelectionUI] Canvas re-forzado: sorting={canvas.sortingOrder}, hermano={canvas.transform.GetSiblingIndex()}");
+                // Debug.Log($"[CharacterSelectionUI] Canvas re-forzado: sorting={canvas.sortingOrder}, hermano={canvas.transform.GetSiblingIndex()}");
                 
                 UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(selectionPanel.GetComponent<RectTransform>());
                 Canvas.ForceUpdateCanvases();
@@ -309,7 +340,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         {
             selectionTurnTimerUI.SetExternalMode(true);
             selectionTurnTimerUI.ExternalUpdate(remainingTime, selectionTimeLimit);
-            Debug.Log("[CharacterSelectionUI] TurnTimerUI en modo externo para selección");
+            // Debug.Log("[CharacterSelectionUI] TurnTimerUI en modo externo para selección");
         }
         else
         {
@@ -329,11 +360,22 @@ public partial class CharacterSelectionUI : MonoBehaviour
             yield return null;
         }
         
-        // Si no seleccionó, elegir al azar
-        if (selectedCharacter == null && availableCharacters.Count > 0)
+        // Si no seleccionó, elegir al azar ENTRE LAS CARTAS QUE REALMENTE SE LE OFRECIERON
+        // (characterCards), no de todo availableCharacters — de lo contrario el timeout podía
+        // "robar" un personaje que ya estaba repartido a otro jugador (mazo compartido, ver
+        // GetTwoRandomCharacters/_dealtOptionsOverride), rompiendo la unicidad garantizada.
+        if (selectedCharacter == null && characterCards.Count > 0)
         {
-            selectedCharacter = availableCharacters[Random.Range(0, availableCharacters.Count)];
-            Debug.Log($"[CharacterSelection] Tiempo agotado. Selección aleatoria: {selectedCharacter.characterName}");
+            var offered = characterCards
+                .Select(go => go != null ? go.GetComponent<CharacterCard>() : null)
+                .Where(cc => cc != null && cc.characterData != null)
+                .Select(cc => cc.characterData)
+                .ToList();
+            if (offered.Count > 0)
+            {
+                selectedCharacter = offered[Random.Range(0, offered.Count)];
+                // Debug.Log($"[CharacterSelection] Tiempo agotado. Selección aleatoria: {selectedCharacter.characterName}");
+            }
         }
         
         // Guardar selección
@@ -357,7 +399,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         if (selectionTurnTimerUI != null)
         {
             selectionTurnTimerUI.SetExternalMode(false);
-            Debug.Log("[CharacterSelectionUI] TurnTimerUI sale de modo externo tras selección");
+            // Debug.Log("[CharacterSelectionUI] TurnTimerUI sale de modo externo tras selección");
         }
         SetSelectionTimerVisible(false);
         
@@ -369,7 +411,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
     {
         if (canvasGroup != null)
         {
-            Debug.Log("[CharacterSelectionUI] FadeIn: habilitando CanvasGroup");
+            // Debug.Log("[CharacterSelectionUI] FadeIn: habilitando CanvasGroup");
             canvasGroup.alpha = 0f;
             canvasGroup.interactable = true;
             canvasGroup.blocksRaycasts = true;
@@ -410,7 +452,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         var ccRT = cardContainer.GetComponent<RectTransform>();
         if (ccRT != null)
         {
-            Debug.Log($"[CharacterSelectionUI] Card Container rect size: {ccRT.rect.size}");
+            // Debug.Log($"[CharacterSelectionUI] Card Container rect size: {ccRT.rect.size}");
         }
 
         // Desactivar temporalmente LayoutGroups para no interferir con posiciones/animaciones
@@ -440,7 +482,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         // Crear 2 cartas aleatorias boca abajo
         List<CharacterDataSO> selectedChars = GetTwoRandomCharacters();
 
-        Debug.Log($"[CharacterSelectionUI] Generando {selectedChars.Count} cartas para selección");
+        // Debug.Log($"[CharacterSelectionUI] Generando {selectedChars.Count} cartas para selección");
         
         for (int i = 0; i < selectedChars.Count; i++)
         {
@@ -477,7 +519,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
             if (cardImage != null && selectedChars[i].characterCardBack != null)
             {
                 cardImage.sprite = selectedChars[i].characterCardBack;
-                Debug.Log($"[CharacterSelectionUI] Carta {i}: back sprite asignado '{selectedChars[i].characterCardBack.name}'");
+                // Debug.Log($"[CharacterSelectionUI] Carta {i}: back sprite asignado '{selectedChars[i].characterCardBack.name}'");
             }
             else
             {
@@ -497,7 +539,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
             
             characterCards.Add(cardObj);
             
-            Debug.Log($"[CharacterSelectionUI] Carta {i} instanciada: pos={rt.anchoredPosition}, size={rt.sizeDelta}, scale={rt.localScale}, activo={cardObj.activeSelf}");
+            // Debug.Log($"[CharacterSelectionUI] Carta {i} instanciada: pos={rt.anchoredPosition}, size={rt.sizeDelta}, scale={rt.localScale}, activo={cardObj.activeSelf}");
 
             // Preparar objetos eternos de este personaje a su lado (instanciar ocultos; se revelan luego)
             if (eternalItemsContainer != null && eternalItemCardPrefab != null)
@@ -534,6 +576,15 @@ public partial class CharacterSelectionUI : MonoBehaviour
                         {
                             itemImage.sprite = itemSO.frontSprite;
                         }
+                        // Attach preview target so the eternal items can be previewed with a click
+                        var preview = itemObj.GetComponent<CardPreviewTarget>();
+                        if (preview == null) preview = itemObj.AddComponent<CardPreviewTarget>();
+                        preview.cardDataSO = itemSO;
+                        preview.showOnHover = false; // hover only scale; preview on click
+                        preview.showOnClick = true;
+                        preview.hoverScaleEnabled = true;
+                        preview.preferLargePreview = true;
+                        preview.worldOffset = new Vector3(-0.18f, 0.08f, 0f);
                         eternalItemCards.Add(itemObj);
                         groupList.Add(itemObj);
                     }
@@ -654,6 +705,15 @@ public partial class CharacterSelectionUI : MonoBehaviour
             {
                 itemImage.sprite = itemSO.frontSprite;
             }
+            // Adjuntar preview target para el item eterno (clic para ver)
+            var preview = itemObj.GetComponent<CardPreviewTarget>();
+            if (preview == null) preview = itemObj.AddComponent<CardPreviewTarget>();
+            preview.cardDataSO = itemSO;
+            preview.showOnHover = false;
+            preview.showOnClick = true;
+            preview.hoverScaleEnabled = true;
+            preview.preferLargePreview = true;
+            preview.worldOffset = new Vector3(-0.18f, 0.08f, 0f);
             
             eternalItemCards.Add(itemObj);
             
@@ -754,6 +814,19 @@ public partial class CharacterSelectionUI : MonoBehaviour
     
     private List<CharacterDataSO> GetTwoRandomCharacters()
     {
+        // Modo red: el servidor ya repartió 2 cartas concretas y ÚNICAS para este jugador desde
+        // un mazo compartido entre todos los jugadores conectados (ver NetworkGameBridge.
+        // ServerCharacterSelectionFlow). remainingCharacters de acá abajo es un pool LOCAL a esta
+        // instancia de CharacterSelectionUI — en red, cada cliente corre su propia instancia sin
+        // saber qué le tocó a los demás, así que sortear de remainingCharacters podía ofrecerle a
+        // dos jugadores distintos el mismo personaje. Con el override, ese sorteo nunca se usa en red.
+        if (_dealtOptionsOverride != null && _dealtOptionsOverride.Count > 0)
+        {
+            var dealt = _dealtOptionsOverride;
+            _dealtOptionsOverride = null;
+            return dealt;
+        }
+
         List<CharacterDataSO> result = new List<CharacterDataSO>();
 
         if (remainingCharacters == null || remainingCharacters.Count == 0)
@@ -787,7 +860,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         // deprecated path kept for compatibility if called elsewhere
         if (isAnimatingSelection || isSelectionComplete) return;
         selectedCharacter = character;
-        Debug.Log($"[CharacterSelection] Jugador seleccionó (legacy): {character.characterName}");
+        // Debug.Log($"[CharacterSelection] Jugador seleccionó (legacy): {character.characterName}");
         // Buscar carta seleccionada y ejecutar animación antes de completar selección
         int selIndex = FindSelectedCardIndex(character);
         StartCoroutine(PlaySelectionAnimation(selIndex));
@@ -974,7 +1047,8 @@ public partial class CharacterSelectionUI : MonoBehaviour
             {
                 // Aplicar tipo de personaje
                 player.character = charData.characterType;
-                
+                player.hasChosenCharacter = true;
+
                 // Aplicar stats iniciales
                 player.health = charData.startingHealth;
                 player.maxHealth = charData.startingHealth;
@@ -1007,7 +1081,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
                     }
                 }
                 
-                Debug.Log($"[CharacterSelection] {player.playerName} ahora es {charData.characterName} (HP:{player.health}, Coins:{player.coins}, ATK:{player.attackDamage})");
+                // Debug.Log($"[CharacterSelection] {player.playerName} ahora es {charData.characterName} (HP:{player.health}, Coins:{player.coins}, ATK:{player.attackDamage})");
 
                 // Asignar icono del personaje al panel del jugador si existe
                 Sprite icon = (charData != null) ? charData.CharacterIcon : null;
@@ -1054,7 +1128,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         if (boardManager != null)
         {
             boardManager.TrySetup();
-            Debug.Log("[CharacterSelection] BoardUIManager actualizado con las selecciones de personajes.");
+            // Debug.Log("[CharacterSelection] BoardUIManager actualizado con las selecciones de personajes.");
         }
     }
 }
@@ -1110,7 +1184,7 @@ partial class CharacterSelectionUI
             return;
         }
         var rt = text.rectTransform;
-        Debug.Log($"[CharacterSelectionUI] {name}: activeSelf={text.gameObject.activeSelf}, activeInHierarchy={text.gameObject.activeInHierarchy}, pos={rt.anchoredPosition}, anchors=({rt.anchorMin}->{rt.anchorMax}), pivot={rt.pivot}");
+        // Debug.Log($"[CharacterSelectionUI] {name}: activeSelf={text.gameObject.activeSelf}, activeInHierarchy={text.gameObject.activeInHierarchy}, pos={rt.anchoredPosition}, anchors=({rt.anchorMin}->{rt.anchorMax}), pivot={rt.pivot}");
     }
 
     private void EnsureTextRendering(TMP_Text text)
@@ -1170,7 +1244,7 @@ partial class CharacterSelectionUI
             {
                 t.gameObject.SetActive(false);
                 turnTimersToRestore.Add(t);
-                Debug.Log($"[CharacterSelectionUI] Ocultando TurnTimerUI: {t.gameObject.name}");
+                // Debug.Log($"[CharacterSelectionUI] Ocultando TurnTimerUI: {t.gameObject.name}");
             }
         }
     }
@@ -1183,7 +1257,7 @@ partial class CharacterSelectionUI
             if (!t.gameObject.activeSelf)
             {
                 t.gameObject.SetActive(true);
-                Debug.Log($"[CharacterSelectionUI] Restaurando TurnTimerUI: {t.gameObject.name}");
+                // Debug.Log($"[CharacterSelectionUI] Restaurando TurnTimerUI: {t.gameObject.name}");
             }
         }
         turnTimersToRestore.Clear();
@@ -1214,6 +1288,22 @@ public partial class CharacterCard : MonoBehaviour, IPointerEnterHandler, IPoint
         }
         
         button.onClick.AddListener(OnClick);
+    }
+
+    // Soporte para abrir preview con click derecho (no interferir con la selección por click izquierdo)
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (eventData == null) return;
+        if (eventData.button == PointerEventData.InputButton.Right)
+        {
+            // Mostrar la preview GRANDE a la izquierda (igual que Loot/Monstruo)
+            if (characterData != null && CardPreviewUI.Instance != null)
+            {
+                var spr = characterData.characterCardFront != null ? characterData.characterCardFront : characterData.characterCardBack;
+                var temp = new CardData(-1, characterData.characterName ?? "Character", CardType.Character, "") { frontSprite = spr, isFaceUp = true };
+                CardPreviewUI.Instance.ShowCardData(temp);
+            }
+        }
     }
     
     void OnDisable()
@@ -1247,4 +1337,6 @@ public partial class CharacterCard
         if (hoverTween != null && hoverTween.IsActive()) hoverTween.Kill();
         hoverTween = rt.DOScale(baseScale, 0.12f).SetEase(Ease.OutQuad);
     }
+
 }
+

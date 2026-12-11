@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using TMPro;
 using UnityEngine.UI;
 
@@ -71,7 +71,7 @@ public class PlayerStatsPanel : MonoBehaviour
         // Actualización inicial
         UpdateAllStats();
 
-        Debug.Log($"[PlayerStatsPanel] Panel inicializado para {playerData.playerName}");
+        // Debug.Log($"[PlayerStatsPanel] Panel inicializado para {playerData.playerName}");
     }
 
     private void OnDestroy()

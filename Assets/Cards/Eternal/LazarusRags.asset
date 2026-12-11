@@ -40,5 +40,16 @@ MonoBehaviour:
   lootConvertsToTreasure: 0
   lootTreasureResult: {fileID: 0}
   treasureDestroyable: 0
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers:
+  - modifierType: 1
+    statType: 0
+    modifierValue: 0
+    triggerDescription: Trigger de Muerte (tras pagar penalizaciones)
+    triggerDiceValue: 0
+    triggerEffect: {fileID: 11400000, guid: c569fb398a944788ae4a6f97e0d87f12, type: 2}
+  rechargeAtEndOfOwnerTurn: 0
   monsterRank: 0
   bossSouls: 0

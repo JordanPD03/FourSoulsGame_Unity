@@ -13,17 +13,35 @@ public class PlayerData
     public List<CardData> hand = new List<CardData>();
     public List<CardData> activeItems = new List<CardData>();
     public List<CardData> passiveItems = new List<CardData>();
+    // Monstruos que otorgaron un alma al ser derrotados (esas cartas no van al descarte, se
+    // quedan asociadas a este jugador para mostrarlas al hacer click en el icono de almas).
+    public List<CardData> soulCards = new List<CardData>();
     
     // Stats de Four Souls
     public int health = 2;
     public int maxHealth = 2;
+    public int attackBonusApplied = 0; // bonus de ataque de objetos (+N⚔) ya sumado a attackDamage (ver GameManager.ReconcilePassiveAttack)
+    public int maxHealthBonusApplied = 0; // bonus de vida máxima de objetos (+N♥) ya sumado a maxHealth (ver GameManager.ReconcilePassiveMaxHealth)
     public int coins = 3;
     public int attackDamage = 1;
     public int souls = 0;
     
     // Estado
     public bool isDead = false;
+
+    // Jugadas de Loot disponibles este turno (1 gratis al inicio de TU turno) y habilidad del
+    // personaje ("juega una carta de loot adicional en este turno" / responder fuera de turno),
+    // que se recarga al inicio de tu turno. Ver GameManager.CanPlayLoot.
+    public int lootPlaysRemaining = 0;
+    public bool characterAbilityReady = true;
+
+    /// <summary>Escudo de Yum Heart: previene la próxima instancia de daño que reciba este turno.</summary>
+    public bool damageShield = false;
     public CharacterType character;
+    // false hasta que este jugador confirma (o se le resuelve) su elección real de personaje.
+    // Mientras esté en false, PlayerBoardDisplay oculta la carta de personaje y el ítem eterno
+    // en vez de mostrar el valor por defecto (Isaac) de este campo.
+    public bool hasChosenCharacter = false;
     
     public PlayerData(int id, string name, CharacterType characterType = CharacterType.Isaac)
     {

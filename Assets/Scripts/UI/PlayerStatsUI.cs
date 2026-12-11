@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using DG.Tweening;
 using TMPro;
@@ -117,7 +117,7 @@ public class PlayerStatsUI : MonoBehaviour
                     if (parentCanvas.sortingOrder < minCanvasSortingOrder)
                     {
                         parentCanvas.sortingOrder = minCanvasSortingOrder;
-                        Debug.Log($"[PlayerStatsUI] Canvas sorting order ajustado a {minCanvasSortingOrder} para renderizarse encima de monstruos");
+                        // Debug.Log($"[PlayerStatsUI] Canvas sorting order ajustado a {minCanvasSortingOrder} para renderizarse encima de monstruos");
                     }
                 }
             }
@@ -142,6 +142,16 @@ public class PlayerStatsUI : MonoBehaviour
         if (characterIconImage != null)
             characterIconOriginalScale = characterIconImage.transform.localScale;
 
+        // Click en el icono de almas: mostrar los monstruos que las otorgaron (no van al
+        // descarte, se quedan asociados al jugador — ver PlayerData.soulCards).
+        if (soulsIcon != null)
+        {
+            var soulsButton = soulsIcon.GetComponent<Button>();
+            if (soulsButton == null) soulsButton = soulsIcon.gameObject.AddComponent<Button>();
+            soulsButton.transition = Selectable.Transition.None;
+            soulsButton.onClick.AddListener(ShowSoulCardsPopup);
+        }
+
         cachedRect = GetComponent<RectTransform>();
         if (panelBackground != null)
         {
@@ -165,7 +175,7 @@ public class PlayerStatsUI : MonoBehaviour
             GameManager.Instance.OnCardPlayed += HandleCardPlayed;
             GameManager.Instance.OnCardDiscarded += HandleCardDiscarded;
             
-            Debug.Log($"[PlayerStatsUI] PlayerStatsUI para playerIndex={playerIndex} suscrito a eventos del GameManager");
+            // Debug.Log($"[PlayerStatsUI] PlayerStatsUI para playerIndex={playerIndex} suscrito a eventos del GameManager");
         }
         else
         {
@@ -274,13 +284,18 @@ public class PlayerStatsUI : MonoBehaviour
     /// </summary>
     private void HandleHealthChanged(PlayerData player, int newHealth)
     {
-        if (currentPlayer == null || player.playerId != currentPlayer.playerId) return;
+        if (currentPlayer == null || player.playerId != currentPlayer.playerId)
+        {
+            Debug.Log($"[PlayerStatsUI][DIAG] HandleHealthChanged IGNORADO en panel playerIndex={playerIndex}: currentPlayer={(currentPlayer == null ? "NULL" : currentPlayer.playerId.ToString())}, evento para player={(player == null ? "NULL" : player.playerId.ToString())}");
+            return;
+        }
+        Debug.Log($"[PlayerStatsUI][DIAG] HandleHealthChanged en panel playerIndex={playerIndex} (jugador correcto): newHealth={newHealth}, animateOnChange={animateOnChange}, healthIcon={(healthIcon == null ? "NULL" : "ok")}");
 
         if (animateOnChange && healthIcon != null)
         {
             AnimatePunch(healthIcon.transform, ref healthPunchCoroutine, healthIconOriginalScale);
         }
-        
+
         UpdateUI();
     }
 
@@ -311,17 +326,17 @@ public class PlayerStatsUI : MonoBehaviour
     /// </summary>
     private void HandleSoulCollected(PlayerData player, CardData soul)
     {
-        Debug.Log($"[PlayerStatsUI] HandleSoulCollected llamado: player.playerId={player.playerId}, playerName={player.playerName}, this.playerIndex={playerIndex}, currentPlayer={(currentPlayer != null ? currentPlayer.playerId.ToString() : "null")}");
+        // Debug.Log($"[PlayerStatsUI] HandleSoulCollected llamado: player.playerId={player.playerId}, playerName={player.playerName}, this.playerIndex={playerIndex}, currentPlayer={(currentPlayer != null ? currentPlayer.playerId.ToString() : "null")}");
         
         if (currentPlayer == null || player.playerId != currentPlayer.playerId) return;
 
         if (soul != null)
         {
-            Debug.Log($"[PlayerStatsUI] {player.playerName} recolectó: {soul.cardName}");
+            // Debug.Log($"[PlayerStatsUI] {player.playerName} recolectó: {soul.cardName}");
         }
         else
         {
-            Debug.Log($"[PlayerStatsUI] {player.playerName} obtuvo un alma");
+            // Debug.Log($"[PlayerStatsUI] {player.playerName} obtuvo un alma");
         }
         
         if (animateOnChange && soulsIcon != null)
@@ -345,7 +360,7 @@ public class PlayerStatsUI : MonoBehaviour
         // - Daño de ataque -> cuando cambie attackDamage (se actualiza en Update)
         // - Loot/Tesoros -> OnCardDrawn, OnCardPlayed, OnCardDiscarded
         if (player == null) return;
-        Debug.Log($"[PlayerStatsUI] Daño recibido por {player.playerName}. Sin animación de panel (solo por cambios de stats).");
+        // Debug.Log($"[PlayerStatsUI] Daño recibido por {player.playerName}. Sin animación de panel (solo por cambios de stats).");
     }
 
     /// <summary>
@@ -514,6 +529,119 @@ public class PlayerStatsUI : MonoBehaviour
         {
             GameManager.Instance?.CollectSoul(currentPlayer, soulCard);
         }
+    }
+
+    // ============================================================
+    // Popup de monstruos que otorgaron almas (click en soulsIcon)
+    // ============================================================
+    // Construido enteramente por código (mismo enfoque que TargetingManager.EnsureOverlay):
+    // no hay un prefab de lista de cartas en el proyecto, así que se arma una capa simple aquí.
+    // Es un único popup compartido entre todos los paneles de jugador (se reconstruye el
+    // contenido cada vez que se abre, para el jugador que corresponda).
+
+    private static RectTransform s_soulPopupRoot;
+    private static Transform s_soulPopupCardContainer;
+    private static TextMeshProUGUI s_soulPopupTitle;
+
+    private void ShowSoulCardsPopup()
+    {
+        if (currentPlayer == null) return;
+        EnsureSoulPopup();
+        if (s_soulPopupRoot == null) return;
+
+        if (s_soulPopupTitle != null)
+        {
+            s_soulPopupTitle.text = $"Almas de {currentPlayer.playerName} ({currentPlayer.soulCards.Count})";
+        }
+
+        foreach (Transform child in s_soulPopupCardContainer)
+        {
+            Destroy(child.gameObject);
+        }
+        foreach (var monsterCard in currentPlayer.soulCards)
+        {
+            CreateSoulCardEntry(monsterCard);
+        }
+
+        s_soulPopupRoot.gameObject.SetActive(true);
+        s_soulPopupRoot.SetAsLastSibling();
+    }
+
+    private void CreateSoulCardEntry(CardData monsterCard)
+    {
+        if (monsterCard == null || s_soulPopupCardContainer == null) return;
+
+        var go = new GameObject("SoulCard", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(s_soulPopupCardContainer, false);
+        var rt = go.GetComponent<RectTransform>();
+        rt.sizeDelta = new Vector2(140f, 196f);
+
+        var img = go.GetComponent<Image>();
+        Sprite sprite = monsterCard.frontSprite;
+        if (sprite == null && !string.IsNullOrEmpty(monsterCard.frontSpritePath))
+        {
+            sprite = Resources.Load<Sprite>(monsterCard.frontSpritePath);
+        }
+        img.sprite = sprite;
+        img.preserveAspect = true;
+    }
+
+    private void EnsureSoulPopup()
+    {
+        if (s_soulPopupRoot != null) return;
+
+        Canvas parentCanvas = GetComponentInParent<Canvas>();
+        if (parentCanvas == null) parentCanvas = FindObjectOfType<Canvas>();
+        if (parentCanvas == null) return;
+
+        var bgGO = new GameObject("SoulCardsPopupOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        var bgRect = bgGO.GetComponent<RectTransform>();
+        bgRect.SetParent(parentCanvas.transform, false);
+        bgRect.anchorMin = Vector2.zero;
+        bgRect.anchorMax = Vector2.one;
+        bgRect.offsetMin = Vector2.zero;
+        bgRect.offsetMax = Vector2.zero;
+
+        var bg = bgGO.GetComponent<Image>();
+        bg.color = new Color(0f, 0f, 0f, 0.75f);
+        var bgButton = bgGO.GetComponent<Button>();
+        bgButton.transition = Selectable.Transition.None;
+        // Click en cualquier parte del fondo cierra el popup (los sprites de las cartas no
+        // tienen su propio Button, así que un click sobre ellas también cae acá).
+        bgButton.onClick.AddListener(() => bgRect.gameObject.SetActive(false));
+
+        var titleGO = new GameObject("Title", typeof(RectTransform));
+        titleGO.transform.SetParent(bgRect, false);
+        var titleRect = titleGO.GetComponent<RectTransform>();
+        titleRect.anchorMin = new Vector2(0.5f, 1f);
+        titleRect.anchorMax = new Vector2(0.5f, 1f);
+        titleRect.pivot = new Vector2(0.5f, 1f);
+        titleRect.anchoredPosition = new Vector2(0f, -60f);
+        titleRect.sizeDelta = new Vector2(900f, 80f);
+        s_soulPopupTitle = titleGO.AddComponent<TextMeshProUGUI>();
+        s_soulPopupTitle.alignment = TextAlignmentOptions.Center;
+        s_soulPopupTitle.fontSize = 42;
+        s_soulPopupTitle.color = Color.white;
+
+        var containerGO = new GameObject("CardContainer", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
+        containerGO.transform.SetParent(bgRect, false);
+        var containerRect = containerGO.GetComponent<RectTransform>();
+        containerRect.anchorMin = new Vector2(0.5f, 0.5f);
+        containerRect.anchorMax = new Vector2(0.5f, 0.5f);
+        containerRect.pivot = new Vector2(0.5f, 0.5f);
+        containerRect.anchoredPosition = Vector2.zero;
+        var layout = containerGO.GetComponent<HorizontalLayoutGroup>();
+        layout.spacing = 20f;
+        layout.childAlignment = TextAnchor.MiddleCenter;
+        layout.childForceExpandWidth = false;
+        layout.childForceExpandHeight = false;
+        var fitter = containerGO.GetComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        s_soulPopupCardContainer = containerRect;
+        s_soulPopupRoot = bgRect;
+        s_soulPopupRoot.gameObject.SetActive(false);
     }
 
     /// <summary>
