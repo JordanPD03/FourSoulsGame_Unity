@@ -546,6 +546,7 @@ public class PlayerStatsUI : MonoBehaviour
     private void ShowSoulCardsPopup()
     {
         if (currentPlayer == null) return;
+        if (DiscardBrowserUI.Instance != null) { DiscardBrowserUI.Instance.ToggleSouls(currentPlayer); return; } // menú vertical, como el de las pilas de descarte
         EnsureSoulPopup();
         if (s_soulPopupRoot == null) return;
 

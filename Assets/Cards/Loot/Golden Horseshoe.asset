@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: Golden Horseshoe
   cardType: 0
   description: Trinket - al inicio de tu turno mira la cima del mazo de Tesoros
-  frontSprite: {fileID: 5459245137410288879, guid: 93f869f02df4f714b81a7c45726a9602, type: 3}
+  frontSprite: {fileID: 21300000, guid: 93f869f02df4f714b81a7c45726a9602, type: 3}
   backSprite: {fileID: 21300000, guid: db6ac5ca53e217747acbbfe3f6b66ea3, type: 3}
   health: 0
   diceRequirement: 0

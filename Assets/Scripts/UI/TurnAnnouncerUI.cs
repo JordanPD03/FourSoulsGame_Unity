@@ -148,6 +148,7 @@ public class TurnAnnouncerUI : MonoBehaviour
         }
 
         turnText.text = message;
+        BringToFront();
         // Debug.Log($"[TurnAnnouncerUI] Texto configurado: '{turnText.text}'");
 
         KillSequence();
@@ -204,6 +205,7 @@ public class TurnAnnouncerUI : MonoBehaviour
 
         KillSequence();
         turnText.text = message;
+        BringToFront();
         // Preparar estado visible
         canvasGroup.DOKill();
         container.DOKill();
@@ -230,6 +232,16 @@ public class TurnAnnouncerUI : MonoBehaviour
             {
                 OnAnimationComplete?.Invoke();
             });
+    }
+
+    /// <summary>El aviso va por encima de cualquier otro panel (p.ej. "Resolviendo la cadena...") para que nunca quede tapado ni mezclado con otro texto.</summary>
+    private void BringToFront()
+    {
+        if (container == null) return;
+        var cv = container.GetComponent<Canvas>();
+        if (cv == null) cv = container.gameObject.AddComponent<Canvas>();
+        cv.overrideSorting = true;
+        cv.sortingOrder = 900;
     }
 
     private void KillSequence()

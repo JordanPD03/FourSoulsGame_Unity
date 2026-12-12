@@ -39,7 +39,7 @@ public partial class GameManager
     {
         if (!IsBattleRoyaleActive || attacker == null || target == null || attacker == target) return false;
         if (target.health <= 0) return false;
-        return CanPerformAction(attacker, "Attack");
+        return CanPerformAction(attacker, "Attack") && GetRemainingFreeAttacks(attacker) > 0; // los ataques extra de Big Spider solo valen contra el mazo
     }
 
     private PlayerData _pvpTarget;
@@ -61,7 +61,7 @@ public partial class GameManager
             return true;
         }
         if (!CanAttackPlayer(attacker, target)) return false;
-        remainingAttacksByPlayer[attacker.playerId] = Mathf.Max(0, GetRemainingAttacks(attacker) - 1);
+        ConsumeAttack(attacker, false);
         pvpInProgress = true;
         _pvpTarget = target;
         _pvpAwaitingRoll = false;
@@ -84,7 +84,7 @@ public partial class GameManager
             if (!_pvpRollRequested) break;
             _pvpRollRequested = false;
 
-            combatRollAttackBonus = 0;
+            ClearRollAttackBonus();
             _pvpRolling = true;
             int? roll = null;
             _nextRollIsAttack = true;
@@ -94,7 +94,7 @@ public partial class GameManager
 
             bool hit = roll.Value >= BattleRoyaleHitRequirement;
             int damage = attacker.attackDamage + combatRollAttackBonus;
-            combatRollAttackBonus = 0;
+            ClearRollAttackBonus();
             Debug.Log($"[GameManager][DIAG] Ataque a jugador: {attacker.playerName} -> {target.playerName}, tirada={roll.Value}, requiere={BattleRoyaleHitRequirement}+, impacta={hit}, daño={damage}");
 
             if (attacker.health <= 0 || target.health <= 0) break; // la cadena de respuestas mató a alguien antes de aplicar la tirada
@@ -265,12 +265,14 @@ public partial class GameManager
         if (!eligible) return false;
 
         _pendingDamageReplacements++;
+        int epoch = _replacementEpoch;
         bool applied = false;
         var ctx = new TriggerContext { amount = damage };
         ctx.applyGain = final =>
         {
             if (applied) return;
             applied = true;
+            if (epoch != _replacementEpoch) return; // se abortó (The Fool / Broken Ankh 6): el daño retenido ya no se aplica
             _pendingDamageReplacements = Mathf.Max(0, _pendingDamageReplacements - 1);
             if (final <= 0) return;
             _noDamageReplacement++;

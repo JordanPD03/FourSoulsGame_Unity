@@ -148,6 +148,16 @@ public class CardDataSO : ScriptableObject
     [Tooltip("No puede ser la primera habitación de la partida (sí puede salir después)")]
     public bool roomNotFirst = false;
 
+    [Header("Monster - Especiales (eventos, maldiciones, efectos al morir)")]
+    [Tooltip("Normal = combate; Event = se resuelve al revelarse y va al descarte; Curse = se da a un jugador al revelarse (sus passiveTriggers actúan mientras la tenga)")]
+    public MonsterKind monsterKind = MonsterKind.Normal;
+    [Tooltip("Eventos: efectos al revelarse (jugador activo como dueño)")]
+    public List<CardEffect> onRevealEffects = new List<CardEffect>();
+    [Tooltip("Efectos al morir el monstruo (quien lo derrotó como dueño)")]
+    public List<CardEffect> onDeathEffects = new List<CardEffect>();
+    [Tooltip("Objeto de Guppy (Devil Deal busca uno en el mazo de Tesoros)")]
+    public bool isGuppy = false;
+
     [Header("Monster - Opciones")]
     [Tooltip("Rango del enemigo (normal o jefe)")]
     public MonsterRank monsterRank = MonsterRank.Normal;
@@ -190,6 +200,10 @@ public class CardDataSO : ScriptableObject
     data.usableInResponse = usableInResponse;
 
     // Habitación
+    data.monsterKind = monsterKind;
+    data.onRevealEffects = onRevealEffects != null ? new List<CardEffect>(onRevealEffects) : new List<CardEffect>();
+    data.onDeathEffects = onDeathEffects != null ? new List<CardEffect>(onDeathEffects) : new List<CardEffect>();
+    data.isGuppy = isGuppy;
     data.roomPassive = roomPassive;
     data.roomOnEnterEffects = roomOnEnterEffects != null ? new List<CardEffect>(roomOnEnterEffects) : new List<CardEffect>();
     data.roomOnTurnStartEffects = roomOnTurnStartEffects != null ? new List<CardEffect>(roomOnTurnStartEffects) : new List<CardEffect>();

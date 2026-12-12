@@ -29,6 +29,8 @@ public class DiscardBrowserUI : MonoBehaviour
     private int _lastCount = -1;
     private CardData _lastTop;
     private CardData _selected;
+    private PlayerData _soulsPlayer;   // != null = modo "almas de un jugador" (cartas que le dieron cada alma)
+    private float _closedAt = -10f;
 
     public bool IsOpen => _open;
     public CardType OpenPile => _pile;
@@ -46,6 +48,13 @@ public class DiscardBrowserUI : MonoBehaviour
     private void Update()
     {
         if (!_open || GameManager.Instance == null) return;
+        if (_soulsPlayer != null)
+        {
+            if (_soulsPlayer.soulCards.Count != _lastCount) Rebuild();
+            if (Input.GetKeyDown(KeyCode.Escape)) Close();
+            if (Input.GetMouseButtonDown(0) && Time.frameCount != _openedFrame && !PointerOverPanel()) Close();
+            return;
+        }
         // Si la pila cambia mientras está abierta (se descarta o se rebaraja), se reconstruye la lista
         int count = GameManager.Instance.GetDiscardCount(_pile);
         var top = GameManager.Instance.GetTopDiscard(_pile);
@@ -72,9 +81,30 @@ public class DiscardBrowserUI : MonoBehaviour
         Open(pile);
     }
 
+    /// <summary>Lista vertical de las cartas que dieron cada alma a 'player' (monstruos, Lost Soul, The Bone...). Con 0 almas no abre nada.</summary>
+    public void ToggleSouls(PlayerData player)
+    {
+        if (player == null) return;
+        if (_open && _soulsPlayer == player) { Close(); return; }
+        // el clic fuera ya cerró el visor al pulsar; el botón dispara al soltar: no reabrir en ese mismo clic
+        if (_soulsPlayer == player && Time.unscaledTime - _closedAt < 0.4f) return;
+        if (player.soulCards == null || player.soulCards.Count == 0) { if (_open) Close(); return; }
+        if (GameManager.Instance == null || !EnsureUI()) return;
+        _soulsPlayer = player;
+        _selected = null;
+        _open = true;
+        _lastCount = -1;
+        _openedFrame = Time.frameCount;
+        _root.gameObject.SetActive(true);
+        _root.SetAsLastSibling();
+        Rebuild();
+        if (_scroll != null) _scroll.verticalNormalizedPosition = 1f;
+    }
+
     public void Open(CardType pile)
     {
         if (GameManager.Instance == null || !EnsureUI()) return;
+        _soulsPlayer = null;
         _pile = pile;
         _selected = null;
         _open = true;
@@ -87,6 +117,7 @@ public class DiscardBrowserUI : MonoBehaviour
 
     public void Close()
     {
+        _closedAt = Time.unscaledTime;
         _open = false;
         if (_root != null) _root.gameObject.SetActive(false);
         if (CardPreviewUI.Instance != null && _selected != null) CardPreviewUI.Instance.HidePreview();
@@ -108,6 +139,16 @@ public class DiscardBrowserUI : MonoBehaviour
     private void Rebuild()
     {
         var gm = GameManager.Instance;
+        if (_soulsPlayer != null)
+        {
+            var souls = _soulsPlayer.soulCards;
+            _lastCount = souls.Count;
+            _title.text = $"Almas de {_soulsPlayer.playerName}\n<size=70%>{souls.Count} {(souls.Count == 1 ? "alma" : "almas")}</size>";
+            for (int i = _content.childCount - 1; i >= 0; i--) Destroy(_content.GetChild(i).gameObject);
+            if (souls.Count == 0) { Close(); return; }
+            for (int i = souls.Count - 1; i >= 0; i--) AddThumb(souls[i]); // la más reciente arriba
+            return;
+        }
         var cards = gm.GetDiscardCards(_pile);
         _lastCount = cards.Count;
         _lastTop = cards.Count > 0 ? cards[cards.Count - 1] : null;
@@ -169,7 +210,7 @@ public class DiscardBrowserUI : MonoBehaviour
     {
         if (card == null || CardPreviewUI.Instance == null) return;
         _selected = card;
-        CardPreviewUI.Instance.ShowCardData(card, grayscale: true);
+        CardPreviewUI.Instance.ShowCardData(card, grayscale: _soulsPlayer == null);
     }
 
     // ---------------------------------------------------------------- UI runtime
@@ -207,6 +248,7 @@ public class DiscardBrowserUI : MonoBehaviour
         _title = titleGO.AddComponent<TextMeshProUGUI>();
         _title.alignment = TextAlignmentOptions.Center;
         _title.fontSize = 26f;
+        _title.enableAutoSizing = true; _title.fontSizeMin = 12f; _title.fontSizeMax = 26f; // títulos largos ("Almas de ...") se encogen para caber
         _title.color = Color.white;
         _title.raycastTarget = false;
         _title.richText = true;

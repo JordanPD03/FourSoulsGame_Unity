@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Lost Soul
+  m_EditorClassIdentifier: 
+  cardId: 85
+  cardName: Lost Soul
+  cardType: 0
+  description: "Cuando esto entre en juego, se convierte en un alma. (Deja de ser un objeto)"
+  frontSprite: {fileID: 21300000, guid: 9b2067d506dd4de4c8a452aabd403a23, type: 3}
+  backSprite: {fileID: 21300000, guid: db6ac5ca53e217747acbbfe3f6b66ea3, type: 3}
+  health: 0
+  diceRequirement: 0
+  attackDamage: 0
+  rewardCoins: 0
+  rewardLootCards: 0
+  rewardTreasure: 0
+  rewardSoulsMin: 0
+  rewardSoulsMax: 0
+  effects:
+  - {fileID: 11400000, guid: b2e0c0de0000000000000000000000b0, type: 2}
+  hasCombatTrigger: 0
+  combatTriggerRollValue: 0
+  combatTriggerAttackerDamage: 0
+  isUnique: 0
+  canPlayOnOtherTurn: 0
+  isSingleUse: 0
+  lootBecomesItem: 1
+  isPassive: 0
+  usableInResponse: 0

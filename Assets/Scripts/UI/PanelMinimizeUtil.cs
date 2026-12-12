@@ -48,8 +48,17 @@ public static class PanelMinimizeUtil
     /// <summary>¿El mouse está sobre un panel visible que tapa el tablero? Úsalo al inicio de los OnMouseDown/OnMouseEnter de objetos del mundo.</summary>
     public static bool IsPointerOverBlockingPanel()
     {
-        if (s_blockers.Count == 0) return false;
         Vector2 mouse = Input.mousePosition;
+        // Un elemento de UI clicable (carta del abanico, botón...) bajo el puntero tiene prioridad sobre los objetos del tablero que hay detrás
+        if (EventSystem.current != null)
+        {
+            var data = new PointerEventData(EventSystem.current) { position = mouse };
+            var hits = new List<RaycastResult>();
+            EventSystem.current.RaycastAll(data, hits);
+            foreach (var h in hits)
+                if (h.gameObject != null && ExecuteEvents.GetEventHandler<IPointerClickHandler>(h.gameObject) != null) return true;
+        }
+        if (s_blockers.Count == 0) return false;
         foreach (var b in s_blockers)
         {
             if (b.rect == null || !b.rect.gameObject.activeInHierarchy || (b.active != null && !b.active())) continue;

@@ -53,6 +53,7 @@ public class ChainUI : MonoBehaviour
         public ChainLinkKind kind;
         public ChainLinkState state;
         public CardData card;
+        public CardData sourceCard;   // tiradas: la carta que las originó
         public string ownerName;
         public int sides;
         public int rollValue;
@@ -147,7 +148,7 @@ public class ChainUI : MonoBehaviour
         EnsureUI();
         var e = new Entry
         {
-            id = l.id, kind = l.kind, state = ChainLinkState.Pending, card = l.card,
+            id = l.id, kind = l.kind, state = ChainLinkState.Pending, card = l.card, sourceCard = l.sourceCard,
             ownerName = l.owner != null ? l.owner.playerName : "", sides = l.sides, rollValue = l.rollValue,
         };
         int idx = Mathf.Clamp(position, 0, _entries.Count);
@@ -339,6 +340,12 @@ public class ChainUI : MonoBehaviour
     private void OnCardClicked(int id)
     {
         var e = Find(id);
+        // Clic en una tirada: muestra la carta que la originó (monstruo, objeto, loot, habitación...)
+        if (e != null && e.kind == ChainLinkKind.Roll && e.sourceCard != null && !_selecting && CardPreviewUI.Instance != null)
+        {
+            CardPreviewUI.Instance.ShowCardData(e.sourceCard);
+            return;
+        }
         if (!_selecting || e == null || e.state != ChainLinkState.Pending || IsRoomEntry(e) || !ChainLink.IsCancellable(e.kind, e.card)) return;
         ChooseLink(id);
     }
@@ -374,7 +381,7 @@ public class ChainUI : MonoBehaviour
             }
         }
         // Mientras alguien ordena la cima de un mazo (Sleight of Hand) la cadena se oculta: se ve el aviso y la preview
-        bool otherHidden = hideForTarget || diceBusy || _gm.DeckPeekInProgress || _gm.IsDeckRearrangeActive;
+        bool otherHidden = hideForTarget || diceBusy || CardDecisionPromptUI.IsOpen || _gm.DeckPeekInProgress || _gm.IsDeckRearrangeActive;
         if (_selecting) _minimized = false;
         bool hidden = otherHidden || _minimized;
         _rootGroup.alpha = Mathf.MoveTowards(_rootGroup.alpha, hidden ? 0f : 1f, Time.unscaledDeltaTime / 0.2f);

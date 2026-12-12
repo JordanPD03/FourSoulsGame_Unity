@@ -33,6 +33,8 @@ public class TargetingManager : MonoBehaviour
 
     private Action<TargetSelection> onTargetChosen;
     private HashSet<TargetType> allowedTypes = new HashSet<TargetType>();
+    /// <summary>Filtro opcional de objetivos del mundo (p. ej. solo ciertos jugadores): los que no lo cumplen no se resaltan ni se pueden elegir. Se limpia al terminar.</summary>
+    public Func<WorldTargetable, bool> WorldTargetFilter;
     private bool isActive = false;
 
     // Listas separadas para UI y World targets
@@ -216,7 +218,7 @@ public class TargetingManager : MonoBehaviour
         // Resaltar objetivos válidos (Mundo)
         foreach (var t in registeredWorldTargets)
         {
-            bool can = allowedTypes.Contains(t.targetType);
+            bool can = allowedTypes.Contains(t.targetType) && (WorldTargetFilter == null || WorldTargetFilter(t));
             t.Highlight(can);
             t.SetInteractable(can);
         }
@@ -232,6 +234,7 @@ public class TargetingManager : MonoBehaviour
         isActive = false;
         onTargetChosen = null;
         allowedTypes.Clear();
+        WorldTargetFilter = null;
 
         // Limpiar UI targets
         foreach (var t in registeredUITargets)
@@ -293,6 +296,7 @@ public class TargetingManager : MonoBehaviour
     {
         if (!isActive) return;
         if (!allowedTypes.Contains(t.targetType)) return;
+        if (WorldTargetFilter != null && !WorldTargetFilter(t)) return;
 
         var selection = t.BuildSelection();
         CompleteTargeting(selection);

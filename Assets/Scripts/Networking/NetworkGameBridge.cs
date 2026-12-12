@@ -64,6 +64,8 @@ public class NetworkGameBridge : NetworkBehaviour
 
     // Cliente: si ya mandé mi elección de personaje pero todavía faltan otros jugadores.
     private bool _awaitingOtherPlayersCharacterChoice = false;
+    private int _edenItemId = -1, _cachedEdenItemId = -1;
+    private int _edenPickAnswer = -2; // -2 = sin respuesta
 
     private void Awake()
     {
@@ -120,7 +122,7 @@ public class NetworkGameBridge : NetworkBehaviour
             {
                 RequestEndTurnServerRpc();
             }
-            else if (GameManager.Instance != null)
+            else if (GameManager.Instance != null && !GameManager.Instance.IsTurnEndBlockedByActivity())
             {
                 GameManager.Instance.EndCurrentTurn();
             }
@@ -338,6 +340,33 @@ public class NetworkGameBridge : NetworkBehaviour
         }
 
         gm.ApplyNetworkedCharacterSelections(finalChoices);
+
+        // Eden elige su objeto inicial AHORA, todavía en la fase de selección de personaje (nadie ve el tablero;
+        // los demás siguen con "esperando a que todos elijan su personaje").
+        var edenOptions = gm.EdenPrepareOptions();
+        if (edenOptions != null && edenOptions.Count > 0)
+        {
+            int edenIdx = gm.EdenPlayerIndex();
+            _edenPickAnswer = -2;
+            var ids = edenOptions.Select(c => c.cardId).ToArray();
+            if (edenIdx == LocalPlayerIndex)
+            {
+                _awaitingOtherPlayersCharacterChoice = false;
+                CardDecisionPromptUI.Instance?.ShowEdenReveal(edenOptions, i => _edenPickAnswer = i);
+            }
+            else
+            {
+                var cid = GetClientIdForPlayerIndex(edenIdx);
+                if (cid.HasValue) EdenRevealClientRpc(ids, new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { cid.Value } } });
+                else _edenPickAnswer = -1;
+            }
+            float edenDeadline = Time.realtimeSinceStartup + 30f;
+            while (_edenPickAnswer == -2 && Time.realtimeSinceStartup < edenDeadline) yield return null;
+            if (edenIdx == LocalPlayerIndex) { CardDecisionPromptUI.Instance?.Hide(); _awaitingOtherPlayersCharacterChoice = true; }
+            else EdenRevealCloseClientRpc();
+            _edenItemId = gm.EdenApplyChoice(edenOptions, _edenPickAnswer); // sin respuesta a tiempo: al azar
+        }
+
         // Refrescar el tablero del host con los personajes finales de TODOS los jugadores
         // (hasta ahora, la selección local de cada uno solo conocía la suya propia).
         FindObjectOfType<BoardUIManager>()?.TrySetup();
@@ -439,6 +468,37 @@ public class NetworkGameBridge : NetworkBehaviour
             csUI.ShowWaitingForOthersMessage();
             _awaitingOtherPlayersCharacterChoice = true;
         });
+    }
+
+    [ClientRpc]
+    private void EdenRevealClientRpc(int[] cardIds, ClientRpcParams rpcParams = default)
+    {
+        if (IsServer) return;
+        var opts = new List<CardData>();
+        foreach (var id in cardIds) { var c = ResolveCard(id); if (c != null) opts.Add(c); }
+        _awaitingOtherPlayersCharacterChoice = false; // que el mensaje de espera no tape la elección
+        CardDecisionPromptUI.Instance?.ShowEdenReveal(opts, i =>
+        {
+            CardDecisionPromptUI.Instance?.Hide();
+            _awaitingOtherPlayersCharacterChoice = true;
+            EdenPickServerRpc(i);
+        });
+    }
+
+    [ClientRpc]
+    private void EdenRevealCloseClientRpc()
+    {
+        if (IsServer) return;
+        // por si se agotó el tiempo sin elegir: cierra la pantalla de Eden y vuelve la espera
+        if (LocalPlayerIndex >= 0 && GameManager.Instance.EdenPlayerIndex() == LocalPlayerIndex) { CardDecisionPromptUI.Instance?.Hide(); _awaitingOtherPlayersCharacterChoice = true; }
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    private void EdenPickServerRpc(int index, ServerRpcParams rpcParams = default)
+    {
+        if (!clientIdToPlayerIndex.TryGetValue(rpcParams.Receive.SenderClientId, out var idx)) return;
+        if (idx != GameManager.Instance.EdenPlayerIndex()) return; // solo Eden puede responder
+        _edenPickAnswer = index;
     }
 
     [ServerRpc(RequireOwnership = false)]
@@ -578,6 +638,7 @@ public class NetworkGameBridge : NetworkBehaviour
         gm.OnPlayerCoinsChanged += Server_OnPlayerCoinsChanged;
         gm.OnPlayerAttackChanged += Server_OnPlayerAttackChanged;
         gm.OnMonsterAttackChanged += Server_OnMonsterAttackChanged;
+        gm.OnMonsterDiceChanged += Server_OnMonsterDiceChanged;
         gm.OnDamageShieldChanged += Server_OnDamageShieldChanged;
         gm.OnDeckCardsRevealed += Server_OnDeckCardsRevealed;
         gm.OnDeckPeekAnnounce += Server_OnDeckPeekAnnounce;
@@ -627,6 +688,10 @@ public class NetworkGameBridge : NetworkBehaviour
         TargetingManager.OnTargetingUserCanceled += Server_OnHostTargetingCanceled;
         gm.OnItemRecharged += Server_OnItemRecharged;
         gm.OnPassiveItemTriggered += Server_OnPassiveItemTriggered;
+        gm.OnHandCardRemoved += Server_OnHandCardRemoved;
+        gm.OnHandCardGained += Server_OnHandCardGained;
+        gm.OnPileMoved += Server_OnPileMoved;
+        gm.OnHandToHandFlight += Server_OnHandToHandFlight;
     }
 
     private void UnsubscribeAllMirrors()
@@ -643,6 +708,7 @@ public class NetworkGameBridge : NetworkBehaviour
         gm.OnPlayerCoinsChanged -= Server_OnPlayerCoinsChanged;
         gm.OnPlayerAttackChanged -= Server_OnPlayerAttackChanged;
         gm.OnMonsterAttackChanged -= Server_OnMonsterAttackChanged;
+        gm.OnMonsterDiceChanged -= Server_OnMonsterDiceChanged;
         gm.OnDamageShieldChanged -= Server_OnDamageShieldChanged;
         gm.OnDeckCardsRevealed -= Server_OnDeckCardsRevealed;
         gm.OnDeckPeekAnnounce -= Server_OnDeckPeekAnnounce;
@@ -692,6 +758,10 @@ public class NetworkGameBridge : NetworkBehaviour
         TargetingManager.OnTargetingUserCanceled -= Server_OnHostTargetingCanceled;
         gm.OnItemRecharged -= Server_OnItemRecharged;
         gm.OnPassiveItemTriggered -= Server_OnPassiveItemTriggered;
+        gm.OnHandCardRemoved -= Server_OnHandCardRemoved;
+        gm.OnHandCardGained -= Server_OnHandCardGained;
+        gm.OnPileMoved -= Server_OnPileMoved;
+        gm.OnHandToHandFlight -= Server_OnHandToHandFlight;
     }
 
     private void Server_OnReadyForNetworkSync()
@@ -705,19 +775,20 @@ public class NetworkGameBridge : NetworkBehaviour
         _cachedTreasureIds = treasureList.ToArray();
         _cachedMonsterIds = monsterList.ToArray();
         _cachedRoomIds = roomList.ToArray();
+        _cachedEdenItemId = _edenItemId;
         _setupBroadcasted = true;
 
-        InitialSetupClientRpc(_cachedCharacters, _cachedLootIds, _cachedTreasureIds, _cachedMonsterIds, _cachedRoomIds);
+        InitialSetupClientRpc(_cachedCharacters, _cachedLootIds, _cachedTreasureIds, _cachedMonsterIds, _cachedRoomIds, _cachedEdenItemId);
     }
 
     private void SendInitialSetupToClient(ulong clientId)
     {
         var rpcParams = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } } };
-        InitialSetupClientRpc(_cachedCharacters, _cachedLootIds, _cachedTreasureIds, _cachedMonsterIds, _cachedRoomIds, rpcParams);
+        InitialSetupClientRpc(_cachedCharacters, _cachedLootIds, _cachedTreasureIds, _cachedMonsterIds, _cachedRoomIds, _cachedEdenItemId, rpcParams);
     }
 
     [ClientRpc]
-    private void InitialSetupClientRpc(int[] characters, int[] lootIds, int[] treasureIds, int[] monsterIds, int[] roomIds, ClientRpcParams rpcParams = default)
+    private void InitialSetupClientRpc(int[] characters, int[] lootIds, int[] treasureIds, int[] monsterIds, int[] roomIds, int edenItemId, ClientRpcParams rpcParams = default)
     {
         if (IsServer) return; // el host ya corrió su propio setup real
 
@@ -742,6 +813,8 @@ public class NetworkGameBridge : NetworkBehaviour
 
         _cardRegistry = gm.BuildCardRegistry();
         gm.ApplySyncedDecks(new List<int>(lootIds), new List<int>(treasureIds), new List<int>(monsterIds), new List<int>(roomIds ?? new int[0]), _cardRegistry);
+
+        gm.SetEdenItem(edenItemId, _cardRegistry);
 
         // Corre el setup real (ítems eternos, slots de monstruos, tienda, manos, primer turno)
         // de forma determinista, ya que los mazos y personajes son idénticos a los del servidor.
@@ -789,6 +862,7 @@ public class NetworkGameBridge : NetworkBehaviour
     public void RequestEndTurnServerRpc(ServerRpcParams rpcParams = default)
     {
         if (!IsSendersTurn(rpcParams, out _)) return;
+        if (GameManager.Instance.IsTurnEndBlockedByActivity()) return; // cadena/animación en curso
         // GameManager.EndCurrentTurn() ya bloquea por isInCombat/awaitingDeckOverlayPlacement
         // (estado propio, visible ahí). _pendingTargetPlay (selección de objetivo para una
         // carta, p.ej. una bomba) vive solo acá, así que hay que chequearlo por separado —
@@ -1686,7 +1760,7 @@ public class NetworkGameBridge : NetworkBehaviour
         if (!p.HasValue) return;
         var ids = new int[cards.Count];
         for (int i = 0; i < ids.Length; i++) ids[i] = cards[i].cardId;
-        DeckCardsRevealedClientRpc((int)deck, ids, p.Value);
+        DeckCardsRevealedClientRpc((int)deck + (GameManager.Instance != null && GameManager.Instance.DeckPickOneActive ? 100 : 0), ids, p.Value);
     }
 
     // ---------------------------------------------------------------- Habitaciones
@@ -1735,14 +1809,86 @@ public class NetworkGameBridge : NetworkBehaviour
         gm.Network_MirrorTriggerSpent(gm.GetPlayer(playerIndex), cardId, spent);
     }
 
-    private void Server_OnCardDecisionChanged(PlayerData player, CardData card, bool open)
+    // Incubus: una carta sale de una mano sin ir al descarte (se intercambia o va sobre el mazo de Loot)
+    private void Server_OnHandCardRemoved(PlayerData player, CardData card, int handIndex)
     {
-        if (!IsServer || player == null) return;
-        CardDecisionClientRpc(open, PlayerIndex(player), card != null ? card.cardId : -1, GameManager.Instance.CardDecisionKind, GameManager.Instance.CardDecisionOptionIds);
+        int idx = PlayerIndex(player);
+        if (idx < 0 || card == null) return;
+        HandCountChangedClientRpc(idx, player.hand.Count);
+        var ownerClientId = GetClientIdForPlayerIndex(idx);
+        if (ownerClientId.HasValue)
+        {
+            var targetParams = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { ownerClientId.Value } } };
+            DeathPenaltyLootDiscardedClientRpc(idx, card.cardId, handIndex, targetParams); // al dueño le saca la carta real de su mano
+        }
+    }
+
+    // Incubus: una carta entra a una mano sin salir del mazo (no se anima como robo)
+    private void Server_OnHandCardGained(PlayerData player, CardData card)
+    {
+        int idx = PlayerIndex(player);
+        if (idx < 0 || card == null) return;
+        var ownerClientId = GetClientIdForPlayerIndex(idx);
+        if (ownerClientId.HasValue)
+            HandCardGainedClientRpc(idx, card.cardId, new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { ownerClientId.Value } } });
+        HandCountChangedClientRpc(idx, player.hand.Count);
     }
 
     [ClientRpc]
-    private void CardDecisionClientRpc(bool open, int playerIndex, int cardId, int kind, int[] optionIds)
+    private void HandCardGainedClientRpc(int playerIndex, int cardId, ClientRpcParams rpcParams = default)
+    {
+        if (IsServer) return;
+        var player = GameManager.Instance.GetPlayer(playerIndex);
+        var card = ResolveCard(cardId);
+        if (player == null || card == null) return;
+        player.hand.Add(card);
+        RefreshMyHandVisual(playerIndex);
+        GameManager.Instance.Network_MirrorHandCountChanged(playerIndex, player.hand.Count);
+    }
+
+    // Incubus: una carta (dorso) vuela de la mano de un jugador a la de otro
+    private void Server_OnHandToHandFlight(int fromIdx, int toIdx) => HandToHandFlightClientRpc(fromIdx, toIdx);
+
+    [ClientRpc]
+    private void HandToHandFlightClientRpc(int fromIdx, int toIdx)
+    {
+        if (IsServer) return; // el host ya la reprodujo localmente
+        GameManager.Instance.PlayHandToHandFlight(fromIdx, toIdx);
+    }
+
+    // The Curse: una carta cambió entre un mazo y su descarte
+    private void Server_OnPileMoved(int mode, int cardTypeInt, int cardId) => PileMovedClientRpc(mode, cardTypeInt, cardId);
+
+    [ClientRpc]
+    private void PileMovedClientRpc(int mode, int cardTypeInt, int cardId)
+    {
+        if (IsServer) return;
+        var c = ResolveCard(cardId);
+        if (c != null) GameManager.Instance.Network_MirrorPileMoved(mode, cardTypeInt, c);
+    }
+
+    private void Server_OnCardDecisionChanged(PlayerData player, CardData card, bool open)
+    {
+        if (!IsServer || player == null) return;
+        int kind = GameManager.Instance.CardDecisionKind;
+        // Manos de Incubus, carta que se descarta/pone encima, cima de un mazo mirada: solo las ve quien activa el efecto
+        bool privateKind = kind >= 8 && kind <= 14;
+        if (!open || !privateKind || NetworkManager.Singleton == null)
+        {
+            CardDecisionClientRpc(open, PlayerIndex(player), card != null ? card.cardId : -1, kind, GameManager.Instance.CardDecisionOptionIds);
+            return;
+        }
+        var owner = GetClientIdForPlayerIndex(PlayerIndex(player));
+        var others = new List<ulong>();
+        foreach (var cid in NetworkManager.Singleton.ConnectedClientsIds) if (!owner.HasValue || cid != owner.Value) others.Add(cid);
+        if (owner.HasValue)
+            CardDecisionClientRpc(true, PlayerIndex(player), card != null ? card.cardId : -1, kind, GameManager.Instance.CardDecisionOptionIds, new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { owner.Value } } });
+        if (others.Count > 0)
+            CardDecisionClientRpc(true, PlayerIndex(player), -1, kind, new int[0], new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = others.ToArray() } });
+    }
+
+    [ClientRpc]
+    private void CardDecisionClientRpc(bool open, int playerIndex, int cardId, int kind, int[] optionIds, ClientRpcParams rpcParams = default)
     {
         if (IsServer) return;
         var gm = GameManager.Instance;
@@ -1751,12 +1897,16 @@ public class NetworkGameBridge : NetworkBehaviour
         List<KeyValuePair<PlayerData, CardData>> itemOptions = null;
         if (optionIds != null && optionIds.Length > 0)
         {
-            if (kind == 1 || kind == 2)
+            if (kind == 1 || kind == 2 || kind == 16)
             {
                 itemOptions = new List<KeyValuePair<PlayerData, CardData>>();
                 foreach (var id in optionIds) { var kv = gm.DecodeItemOption(id); if (kv.Key != null && kv.Value != null) itemOptions.Add(kv); }
             }
-            else if (kind == 3)
+            else if (kind == 4)
+            {
+                // opciones de texto: no hay lista de cartas/jugadores, solo (conjunto, extra)
+            }
+            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15)
             {
                 playerOptions = new List<PlayerData>();
                 foreach (var id in optionIds) playerOptions.Add(gm.GetPlayer(id)); // en este caso los ids son índices de jugador
@@ -1764,10 +1914,10 @@ public class NetworkGameBridge : NetworkBehaviour
             else
             {
                 options = new List<CardData>();
-                foreach (var id in optionIds) { var oc = id >= 0 ? ResolveCard(id) : null; if (oc != null) options.Add(oc); }
+                foreach (var id in (kind == 14 ? optionIds.Skip(1) : optionIds)) { var oc = id >= 0 ? ResolveCard(id) : null; if (oc != null) options.Add(oc); }
             }
         }
-        gm.Network_MirrorCardDecision(gm.GetPlayer(playerIndex), cardId >= 0 ? ResolveCard(cardId) : null, open, kind, options, playerOptions, itemOptions);
+        gm.Network_MirrorCardDecision(gm.GetPlayer(playerIndex), cardId >= 0 ? ResolveCard(cardId) : null, open, kind, options, playerOptions, itemOptions, optionIds);
     }
 
     [ServerRpc(RequireOwnership = false)]
@@ -1858,7 +2008,7 @@ public class NetworkGameBridge : NetworkBehaviour
             var c = ResolveCard(id);
             if (c != null) cards.Add(c);
         }
-        if (DeckRearrangeUI.Instance != null) DeckRearrangeUI.Instance.ShowOrder((DeckType)deck, cards);
+        if (DeckRearrangeUI.Instance != null) DeckRearrangeUI.Instance.ShowOrder((DeckType)(deck % 100), cards, deck >= 100);
     }
 
     [ClientRpc]
@@ -1915,6 +2065,25 @@ public class NetworkGameBridge : NetworkBehaviour
         if (slotIndex < 0) return;
         MonsterAttackChangedClientRpc(slotIndex, monsterCard.attackDamage);
     }
+    private void Server_OnMonsterDiceChanged(CardData monsterCard)
+    {
+        if (monsterCard == null || MonsterSlotManager.Instance == null) return;
+        var slots = MonsterSlotManager.Instance.GetAllSlots();
+        int slotIndex = slots.FindIndex(s => s != null && s.HasMonster() && s.GetMonsterData() == monsterCard);
+        if (slotIndex < 0) return;
+        MonsterDiceChangedClientRpc(slotIndex, monsterCard.diceRequirement);
+    }
+
+    [ClientRpc]
+    private void MonsterDiceChangedClientRpc(int slotIndex, int newDice)
+    {
+        if (IsServer) return;
+        var slots = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
+        if (slots == null || slotIndex < 0 || slotIndex >= slots.Count) return;
+        var slot = slots[slotIndex];
+        if (slot != null && slot.HasMonster()) GameManager.Instance.Network_MirrorMonsterDiceChanged(slot.GetMonsterData(), newDice);
+    }
+
     private void Server_OnSoulCollected(PlayerData p, CardData c) => SoulCollectedClientRpc(PlayerIndex(p), c?.cardId ?? -1);
     private void Server_OnPlayerDamaged(PlayerData p) => PlayerDamagedClientRpc(PlayerIndex(p));
     private void Server_OnPlayerDied(PlayerData p) => PlayerDiedClientRpc(PlayerIndex(p));
@@ -2007,6 +2176,18 @@ public class NetworkGameBridge : NetworkBehaviour
         if (slots == null) return;
         var ids = slots.Select(s => (s != null && s.HasMonster()) ? s.GetMonsterData().cardId : -1).ToArray();
         MonsterSlotsSnapshotClientRpc(ids);
+        // El cliente reconstruye la carta desde su asset (vida/ataque/dado de fábrica): si el monstruo visible ya tenía daño o
+        // bufos (p.ej. vuelve a verse tras quitarse un evento que lo tapaba), se le mandan sus valores reales
+        for (int i = 0; i < slots.Count; i++)
+        {
+            var sl = slots[i];
+            if (sl == null || !sl.HasMonster()) continue;
+            var m = sl.GetMonsterData();
+            var so = m.sourceScriptableObject;
+            if (so == null || m.health != so.health) MonsterHealthSnapshotClientRpc(i, m.health);
+            if (so == null || m.attackDamage != so.attackDamage) MonsterAttackChangedClientRpc(i, m.attackDamage);
+            if (so == null || m.diceRequirement != so.diceRequirement) MonsterDiceChangedClientRpc(i, m.diceRequirement);
+        }
     }
 
     // ============================================================
@@ -2023,16 +2204,16 @@ public class NetworkGameBridge : NetworkBehaviour
         var ownerClientId = GetClientIdForPlayerIndex(idx);
         if (!ownerClientId.HasValue) return;
         var targetParams = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { ownerClientId.Value } } };
-        BeginRemoteLootDiscardSelectionClientRpc(targetParams);
+        BeginRemoteLootDiscardSelectionClientRpc(GameManager.Instance.LootDiscardNeeded, GameManager.Instance.LootPromptKind, targetParams);
     }
 
     [ClientRpc]
-    private void BeginRemoteLootDiscardSelectionClientRpc(ClientRpcParams rpcParams = default)
+    private void BeginRemoteLootDiscardSelectionClientRpc(int count, int promptKind, ClientRpcParams rpcParams = default)
     {
         if (IsServer) return;
         var myPlayer = GameManager.Instance.GetPlayer(LocalPlayerIndex);
         if (myPlayer == null) return;
-        GameManager.Instance.ApplyRemoteLootDiscardSelectionPending(myPlayer);
+        GameManager.Instance.ApplyRemoteLootDiscardSelectionPending(myPlayer, count, promptKind);
     }
 
     [ServerRpc(RequireOwnership = false)]
@@ -2289,7 +2470,7 @@ public class NetworkGameBridge : NetworkBehaviour
 
     private void Server_OnChainLinkAdded(ChainLink l, int position)
     {
-        ChainLinkAddedClientRpc(l.id, (int)l.kind, l.OwnerIndex, l.CardId, l.abilityIndex, l.sides, l.rollValue, l.label ?? "", position);
+        ChainLinkAddedClientRpc(l.id, (int)l.kind, l.OwnerIndex, l.CardId, l.abilityIndex, l.sides, l.rollValue, l.label ?? "", position, l.SourceCardId);
     }
     private void Server_OnChainWindowOpened(float s) => ChainWindowClientRpc(true, s);
     private void Server_OnChainWindowRestarted(float s) => ChainWindowClientRpc(true, s);
@@ -2317,7 +2498,7 @@ public class NetworkGameBridge : NetworkBehaviour
     private void Server_OnPlayerLootStateChanged(PlayerData p)
     {
         if (p == null) return;
-        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady);
+        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, p.tempRollBonus, p.tempAttackBonus, p.damagePrevention);
     }
 
     /// <summary>Estado de un objeto tras RESOLVER su eslabón (contadores, alma, tapeo) — sin repetir el aviso de "carta usada".</summary>
@@ -2329,7 +2510,7 @@ public class NetworkGameBridge : NetworkBehaviour
     }
 
     [ClientRpc]
-    private void ChainLinkAddedClientRpc(int id, int kind, int ownerIdx, int cardId, int abilityIdx, int sides, int rollValue, string label, int position)
+    private void ChainLinkAddedClientRpc(int id, int kind, int ownerIdx, int cardId, int abilityIdx, int sides, int rollValue, string label, int position, int sourceCardId)
     {
         if (IsServer) return;
         var gm = GameManager.Instance;
@@ -2337,7 +2518,8 @@ public class NetworkGameBridge : NetworkBehaviour
         {
             id = id, kind = (ChainLinkKind)kind, owner = gm.GetPlayer(ownerIdx),
             card = cardId >= 0 ? ResolveCard(cardId) : null,
-            abilityIndex = abilityIdx, sides = sides, rollValue = rollValue, label = label
+            abilityIndex = abilityIdx, sides = sides, rollValue = rollValue, label = label,
+            sourceCard = sourceCardId >= 0 ? ResolveCard(sourceCardId) : null
         };
         gm.Network_MirrorChainLinkAdded(link, position);
     }
@@ -2385,11 +2567,11 @@ public class NetworkGameBridge : NetworkBehaviour
     }
 
     [ClientRpc]
-    private void PlayerLootStateClientRpc(int playerIndex, int plays, bool abilityReady)
+    private void PlayerLootStateClientRpc(int playerIndex, int plays, bool abilityReady, int rollBonus, int attackBuff, int damagePrevent)
     {
         if (IsServer) return;
         var gm = GameManager.Instance;
-        gm.Network_MirrorLootState(gm.GetPlayer(playerIndex), plays, abilityReady);
+        gm.Network_MirrorLootState(gm.GetPlayer(playerIndex), plays, abilityReady, rollBonus, attackBuff, damagePrevent);
     }
 
     /// <summary>Un cliente renuncia a responder en la ventana actual.</summary>
@@ -2779,6 +2961,12 @@ public class NetworkGameBridge : NetworkBehaviour
         if (IsServer) return;
         var slots = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
         if (slots == null) return;
+        // El servidor expandió los espacios de monstruos (XL Floor!): se crean los que falten (sin robar del mazo local)
+        while (slots.Count < cardIds.Length)
+        {
+            if (!MonsterSlotManager.Instance.AddMonsterSlot(false)) break;
+            slots = MonsterSlotManager.Instance.GetAllSlots(); // GetAllSlots devuelve una copia
+        }
         for (int i = 0; i < slots.Count && i < cardIds.Length; i++)
         {
             var card = ResolveCard(cardIds[i]);

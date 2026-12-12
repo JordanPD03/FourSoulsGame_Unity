@@ -1,4 +1,5 @@
 using System;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -22,6 +23,9 @@ public class CardDecisionPromptUI : MonoBehaviour
             return _instance;
         }
     }
+
+    /// <summary>true mientras hay un panel de decisión (elegir cartas, botones...) abierto.</summary>
+    public static bool IsOpen => _instance != null && _instance._root != null && _instance._root.gameObject.activeSelf;
 
     private RectTransform _root;
     private TextMeshProUGUI _title;
@@ -54,6 +58,7 @@ public class CardDecisionPromptUI : MonoBehaviour
         _title.text = title;
         _yesLabel.text = yesText;
         _noLabel.text = noText;
+        if (_noLabel.transform.parent != null) _noLabel.transform.parent.gameObject.SetActive(!string.IsNullOrEmpty(noText)); // sin "No": consulta de solo lectura
         SetCard(card);
         if (_pickRow != null) _pickRow.SetActive(false);
         if (_yesButton != null) _yesButton.SetActive(true);
@@ -86,6 +91,7 @@ public class CardDecisionPromptUI : MonoBehaviour
     /// </summary>
     private void SetCompact(bool compact)
     {
+        if (_swapPanel != null) _swapPanel.SetActive(false);
         if (_root == null || _title == null || _titleLayout == null) return;
         _title.fontSize = compact ? 40f : 54f;
         _titleLayout.preferredHeight = compact ? 100f : 170f;
@@ -108,6 +114,170 @@ public class CardDecisionPromptUI : MonoBehaviour
         return sp;
     }
 
+    // ---------------------------------------------------------------- Intercambio (Incubus)
+
+    private GameObject _swapPanel;
+    private RectTransform _swapTop, _swapBottom;
+    private TextMeshProUGUI _swapTopLabel, _swapBottomLabel;
+    private static Sprite _arrowSprite;
+
+    private static Sprite ArrowSprite()
+    {
+        if (_arrowSprite != null) return _arrowSprite;
+        const int n = 64;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                bool on = y < 30 ? Mathf.Abs(x - 31.5f) < 10f : Mathf.Abs(x - 31.5f) < (1f - (y - 30) / 34f) * 31f; // flecha hacia arriba: vástago + punta
+                px[y * n + x] = on ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
+            }
+        tex.SetPixels32(px);
+        tex.Apply();
+        _arrowSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+        return _arrowSprite;
+    }
+
+    private void EnsureSwapPanel()
+    {
+        if (_swapPanel != null) return;
+        _swapPanel = new GameObject("SwapPanel", typeof(RectTransform), typeof(VerticalLayoutGroup));
+        _swapPanel.transform.SetParent(_root, false);
+        _swapPanel.transform.SetSiblingIndex(1); // justo bajo el título
+        var v = _swapPanel.GetComponent<VerticalLayoutGroup>();
+        v.spacing = 6f; v.childAlignment = TextAnchor.UpperCenter;
+        v.childControlWidth = true; v.childControlHeight = true; v.childForceExpandWidth = false; v.childForceExpandHeight = false;
+        TextMeshProUGUI MakeLabel(string n)
+        {
+            var go = new GameObject(n, typeof(RectTransform), typeof(LayoutElement));
+            go.transform.SetParent(_swapPanel.transform, false);
+            var t = go.AddComponent<TextMeshProUGUI>();
+            t.alignment = TextAlignmentOptions.Center; t.fontSize = 34f; t.color = Color.white; t.raycastTarget = false;
+            var outline = Resources.Load<Material>("Fonts/boi SDF Outline");
+            if (outline != null) t.fontSharedMaterial = outline;
+            go.GetComponent<LayoutElement>().preferredHeight = 44f;
+            return t;
+        }
+        RectTransform MakeRow(string n)
+        {
+            var go = new GameObject(n, typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            go.transform.SetParent(_swapPanel.transform, false);
+            var h = go.GetComponent<HorizontalLayoutGroup>();
+            h.spacing = 14f; h.childAlignment = TextAnchor.MiddleCenter;
+            h.childControlWidth = true; h.childControlHeight = true; h.childForceExpandWidth = false; h.childForceExpandHeight = false;
+            go.GetComponent<LayoutElement>().preferredHeight = 220f;
+            return go.GetComponent<RectTransform>();
+        }
+        _swapTopLabel = MakeLabel("TopLabel");
+        _swapTop = MakeRow("TopRow");
+        _swapBottomLabel = MakeLabel("BottomLabel");
+        _swapBottom = MakeRow("BottomRow");
+    }
+
+    /// <summary>
+    /// Dos paneles: arriba las cartas del otro jugador (flecha verde hacia abajo en la elegida), abajo las propias (flecha roja hacia arriba).
+    /// Se elige en cualquier orden; "Aceptar" se habilita cuando hay una de cada lado. onDone(iArriba, iAbajo); (-1,-1) = no intercambiar.
+    /// </summary>
+    public void ShowSwapPicker(System.Collections.Generic.List<CardData> theirs, System.Collections.Generic.List<CardData> mine, string title, string theirLabel, Action<int, int> onDone)
+    {
+        if (!EnsureUI() || theirs == null || mine == null) return;
+        _answered = false;
+        _waitDeadline = 0f;
+        _rootImage.raycastTarget = true;
+        SetCompact(false);
+        EnsureSwapPanel();
+        _title.text = title;
+        _titleLayout.preferredHeight = 110f;
+        _cardImage.gameObject.SetActive(false);
+        if (_pickRow != null) _pickRow.SetActive(false);
+        _swapTopLabel.text = theirLabel;
+        _swapBottomLabel.text = "Tu mano";
+        var yesBtn = _yesButton.GetComponent<Button>();
+        _yesLabel.text = "Aceptar";
+        _noLabel.text = "No intercambiar";
+        if (_noLabel.transform.parent != null) _noLabel.transform.parent.gameObject.SetActive(true);
+        _yesButton.SetActive(true);
+        _buttonsRow.SetActive(true);
+        foreach (var b in _root.GetComponentsInChildren<Button>(true)) b.interactable = true;
+        yesBtn.interactable = false;
+
+        int selTop = -1, selBottom = -1;
+        _onAnswer = yes => { if (yes && selTop >= 0 && selBottom >= 0) onDone?.Invoke(selTop, selBottom); else onDone?.Invoke(-1, -1); };
+
+        void Build(RectTransform row, System.Collections.Generic.List<CardData> cards, bool top)
+        {
+            foreach (Transform c in row) Destroy(c.gameObject);
+            var markers = new System.Collections.Generic.List<GameObject>();
+            for (int i = 0; i < cards.Count; i++)
+            {
+                int index = i;
+                var go = new GameObject("Card", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+                go.transform.SetParent(row, false);
+                var img = go.GetComponent<Image>();
+                img.sprite = SpriteOf(cards[i]);
+                img.preserveAspect = true;
+                go.GetComponent<Button>().targetGraphic = img;
+                var le = go.GetComponent<LayoutElement>();
+                le.preferredWidth = 150f; le.preferredHeight = 210f;
+                UIPulseBorder.Apply(go, 4f);
+
+                var mgo = new GameObject("Marker", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                mgo.transform.SetParent(go.transform, false);
+                var mrt = mgo.GetComponent<RectTransform>();
+                mrt.anchorMin = mrt.anchorMax = new Vector2(0.5f, 0.5f);
+                mrt.sizeDelta = new Vector2(96f, 96f);
+                var mimg = mgo.GetComponent<Image>();
+                mimg.sprite = ArrowSprite();
+                mimg.raycastTarget = false;
+                mimg.color = top ? new Color(0.2f, 0.95f, 0.3f, 1f) : new Color(0.95f, 0.2f, 0.2f, 1f);
+                mrt.localRotation = top ? Quaternion.Euler(0f, 0f, 180f) : Quaternion.identity; // verde hacia abajo, roja hacia arriba
+                mgo.SetActive(false);
+                markers.Add(mgo);
+
+                go.GetComponent<Button>().onClick.AddListener(() =>
+                {
+                    if (_answered) return;
+                    if (top) selTop = index; else selBottom = index;
+                    for (int k = 0; k < markers.Count; k++) markers[k].SetActive(k == index);
+                    yesBtn.interactable = selTop >= 0 && selBottom >= 0;
+                });
+            }
+        }
+        Build(_swapTop, theirs, true);
+        Build(_swapBottom, mine, false);
+        _swapPanel.SetActive(true);
+        _root.gameObject.SetActive(true);
+        _root.SetAsLastSibling();
+    }
+
+    /// <summary>Eden: las 3 cartas se muestran por la espalda y se voltean de golpe; luego se elige una (obligatorio).</summary>
+    public void ShowEdenReveal(System.Collections.Generic.List<CardData> cards, Action<int> onPick)
+    {
+        if (cards == null || cards.Count == 0) return;
+        string title = "Eden\n<size=60%>Elige tu objeto inicial: será eterno</size>";
+        var backs = new System.Collections.Generic.List<Sprite>();
+        bool all = true;
+        foreach (var c in cards)
+        {
+            Sprite b = c != null ? c.backSprite : null;
+            if (b == null && c != null && c.sourceScriptableObject != null) b = c.sourceScriptableObject.backSprite;
+            if (b == null) all = false;
+            backs.Add(b);
+        }
+        if (!all) { ShowPicker(cards, title, null, onPick); return; }
+        StartCoroutine(EdenRevealRoutine(cards, backs, title, onPick));
+    }
+
+    private System.Collections.IEnumerator EdenRevealRoutine(System.Collections.Generic.List<CardData> cards, System.Collections.Generic.List<Sprite> backs, string title, Action<int> onPick)
+    {
+        ShowPicker(backs, "Eden\n<size=60%>Se revelan tus opciones...</size>", null, _ => { });
+        foreach (var b in _root.GetComponentsInChildren<Button>(true)) b.interactable = false;
+        yield return new WaitForSecondsRealtime(1.3f);
+        ShowPicker(cards, title, null, onPick);
+        _pickRow.transform.DOPunchScale(Vector3.one * 0.08f, 0.35f, 8, 0.9f).SetUpdate(true); // las 3 se voltean de golpe
+    }
+
     /// <summary>El jugador elige UNA carta de la lista (borde verde pulsante, como el resto de selecciones) o cancela. onPick recibe el índice, o -1 si cancela.</summary>
     public void ShowPicker(System.Collections.Generic.List<CardData> cards, string title, string cancelText, Action<int> onPick)
     {
@@ -128,6 +298,7 @@ public class CardDecisionPromptUI : MonoBehaviour
         SetCompact(false);
         _title.text = title;
         _noLabel.text = cancelText ?? "";
+        if (_noLabel.transform.parent != null) _noLabel.transform.parent.gameObject.SetActive(true);
         _cardImage.gameObject.SetActive(false);
         if (_yesButton != null) _yesButton.SetActive(false);
         if (_buttonsRow != null) _buttonsRow.SetActive(cancelText != null);
@@ -147,6 +318,63 @@ public class CardDecisionPromptUI : MonoBehaviour
             var le = go.GetComponent<LayoutElement>();
             le.preferredWidth = 330f; le.preferredHeight = 460f;
             UIPulseBorder.Apply(go, 6f);
+        }
+        _pickRow.SetActive(true);
+        _root.gameObject.SetActive(true);
+        _root.SetAsLastSibling();
+    }
+
+    /// <summary>Opciones de texto (botones); las que tienen enabled=false salen en gris y no se pueden pulsar. Sin cancelar: si se agota el tiempo el servidor responde -1.</summary>
+    public void ShowChoice(string title, string[] labels, bool[] enabled, Action<int> onPick, Sprite[] icons = null)
+    {
+        if (!EnsureUI() || labels == null) return;
+        _answered = false;
+        _waitDeadline = 0f;
+        _rootImage.raycastTarget = true;
+        _onAnswer = null;
+        SetCompact(false);
+        _title.text = title;
+        _cardImage.gameObject.SetActive(false);
+        if (_yesButton != null) _yesButton.SetActive(false);
+        if (_buttonsRow != null) _buttonsRow.SetActive(false);
+        foreach (Transform child in _pickRow.transform) Destroy(child.gameObject);
+        for (int i = 0; i < labels.Length; i++)
+        {
+            int index = i;
+            bool on = enabled == null || i >= enabled.Length || enabled[i];
+            var label = AddButton(_pickRow.transform, labels[i], on ? new Color(0.2f, 0.45f, 0.75f, 1f) : new Color(0.38f, 0.38f, 0.4f, 1f), () => AnswerPick(index, onPick));
+            var btn = label.transform.parent.GetComponent<Button>();
+            btn.interactable = on;
+            label.fontSize = labels.Length > 4 ? 44f : 36f;
+            if (labels.Length <= 4 && (icons == null || i >= icons.Length || icons[i] == null))
+            {
+                // Textos largos (Devil Deal): se achican para caber en el botón en vez de recortarse
+                label.enableAutoSizing = true;
+                label.fontSizeMin = 18f;
+                label.fontSizeMax = 36f;
+            }
+            label.textWrappingMode = TextWrappingModes.Normal;
+            var le = label.transform.parent.GetComponent<LayoutElement>();
+            le.preferredWidth = labels.Length > 4 ? 150f : 460f;
+            le.preferredHeight = labels.Length > 4 ? 120f : 150f;
+            if (!on) label.color = new Color(1f, 1f, 1f, 0.45f);
+            if (icons != null && i < icons.Length && icons[i] != null)
+            {
+                // Cara de dado en lugar del número, con animación al pasar el mouse
+                var bg = btn.GetComponent<Image>();
+                bg.color = new Color(1f, 1f, 1f, 0f);
+                btn.transition = Selectable.Transition.None;
+                label.gameObject.SetActive(false);
+                le.preferredWidth = 140f; le.preferredHeight = 140f;
+                var iconGO = new GameObject("Face", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                iconGO.transform.SetParent(btn.transform, false);
+                var irt = iconGO.GetComponent<RectTransform>();
+                irt.anchorMin = Vector2.zero; irt.anchorMax = Vector2.one; irt.offsetMin = irt.offsetMax = Vector2.zero;
+                var iimg = iconGO.GetComponent<Image>();
+                iimg.sprite = icons[i]; iimg.preserveAspect = true; iimg.raycastTarget = false;
+                if (!on) iimg.color = new Color(1f, 1f, 1f, 0.4f);
+                btn.gameObject.AddComponent<DiceFaceHover>();
+            }
         }
         _pickRow.SetActive(true);
         _root.gameObject.SetActive(true);
@@ -202,6 +430,11 @@ public class CardDecisionPromptUI : MonoBehaviour
             typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
         _root = rootGO.GetComponent<RectTransform>();
         _root.SetParent(canvas.transform, false);
+        // Por encima del panel de la cadena y demás paneles: nunca queda tapado ni mezclado con otro texto
+        var ocv = rootGO.AddComponent<Canvas>();
+        ocv.overrideSorting = true;
+        ocv.sortingOrder = 950;
+        rootGO.AddComponent<GraphicRaycaster>();
         _root.anchorMin = _root.anchorMax = new Vector2(0.5f, 0.5f);
         _root.pivot = new Vector2(0.5f, 0.5f);
         _root.anchoredPosition = Vector2.zero;
@@ -299,9 +532,31 @@ public class CardDecisionPromptUI : MonoBehaviour
         t.text = text;
         t.alignment = TextAlignmentOptions.Center;
         t.fontSize = 44f;
+        t.enableAutoSizing = true; t.fontSizeMin = 22f; t.fontSizeMax = 44f; // el texto largo ("No intercambiar") se ajusta al botón
         t.color = Color.white;
         t.raycastTarget = false;
         t.textWrappingMode = TextWrappingModes.NoWrap;
         return t;
     }
+}
+
+/// <summary>Animación de hover para las caras de dado del selector: crece y se mece un poco.</summary>
+public class DiceFaceHover : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler, UnityEngine.EventSystems.IPointerExitHandler
+{
+    private Button _btn;
+    private void Awake() { _btn = GetComponent<Button>(); }
+    public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e)
+    {
+        if (_btn != null && !_btn.interactable) return;
+        transform.DOKill();
+        transform.DOScale(1.25f, 0.15f).SetUpdate(true).SetEase(DG.Tweening.Ease.OutBack);
+        transform.DOPunchRotation(new Vector3(0f, 0f, 12f), 0.35f, 8, 0.8f).SetUpdate(true);
+    }
+    public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)
+    {
+        transform.DOKill();
+        transform.DOScale(1f, 0.12f).SetUpdate(true);
+        transform.localRotation = Quaternion.identity;
+    }
+    private void OnDisable() { transform.DOKill(); transform.localScale = Vector3.one; transform.localRotation = Quaternion.identity; }
 }

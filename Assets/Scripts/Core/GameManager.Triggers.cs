@@ -24,6 +24,7 @@ public partial class GameManager
     public TriggerContext CurrentTrigger { get; private set; }
 
     private int _suppressCoinTriggers;
+    private int _replacementEpoch; // sube al abortar el turno: invalida los reemplazos (daño/muerte/monedas) que seguían esperando su tirada
     private int _noCoinReplacement; // >0 mientras se otorga la cantidad final de un reemplazo (evita reemplazar dos veces)
 
     // ---------------------------------------------------------------- Loot -> objeto
@@ -65,14 +66,18 @@ public partial class GameManager
     /// Servidor: ocurrió 'ev' para 'subject'. Cada efecto pasivo coincidente de sus objetos entra en la cadena (encima de lo que haya).
     /// Devuelve true si apiló algo.
     /// </summary>
-    internal bool FireTrigger(TriggerEvent ev, PlayerData subject, TriggerContext ctx = null, bool onlyReplacing = false)
+    internal bool FireTrigger(TriggerEvent ev, PlayerData subject, TriggerContext ctx = null, bool onlyReplacing = false, bool pushNewestFirst = false)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || subject == null || subject.passiveItems == null) return false;
         bool any = false;
         BeginChainBatch();
         try
         {
-            foreach (var item in new List<CardData>(subject.passiveItems))
+            var ordered = new List<CardData>(subject.passiveItems);
+            if (subject.activeItems != null)
+                foreach (var ai in subject.activeItems) if (ai != null && ai.passiveTriggers != null && ai.passiveTriggers.Count > 0 && !ordered.Contains(ai)) ordered.Add(ai); // objetos ACTIVOS con disparadores (The Curse, Forever Alone)
+            if (pushNewestFirst) ordered.Reverse(); // la cadena resuelve el último apilado primero: así resuelve primero el objeto más antiguo
+            foreach (var item in ordered)
             {
                 if (item == null || item.passiveTriggers == null) continue;
                 foreach (var trig in item.passiveTriggers)
@@ -137,7 +142,32 @@ public partial class GameManager
     {
         if (!(isInCombat && combatIsRolling) && !_pvpRolling) return false;
         combatRollAttackBonus += amount;
+        // Indicador (espada roja +X) mientras el bonus siga sin gastarse
+        var owner = _pvpRolling ? GetCurrentPlayer() : combatPlayer;
+        if (owner != null)
+        {
+            _rollAttackShownOwner = owner;
+            _rollAttackShown += amount;
+            owner.tempAttackBonus += amount;
+            OnPlayerLootStateChanged?.Invoke(owner);
+        }
         return true;
+    }
+
+    private PlayerData _rollAttackShownOwner;
+    private int _rollAttackShown;
+
+    /// <summary>Gasta el +ataque de la tirada (Curved Horn) y quita su indicador.</summary>
+    private void ClearRollAttackBonus()
+    {
+        combatRollAttackBonus = 0;
+        if (_rollAttackShownOwner != null && _rollAttackShown != 0)
+        {
+            _rollAttackShownOwner.tempAttackBonus -= _rollAttackShown;
+            OnPlayerLootStateChanged?.Invoke(_rollAttackShownOwner);
+        }
+        _rollAttackShownOwner = null;
+        _rollAttackShown = 0;
     }
 
     /// <summary>Ganancia de monedas que NO vuelve a disparar triggers (la usan los propios efectos de trinkets).</summary>
@@ -179,12 +209,14 @@ public partial class GameManager
         pendingCoinPlayer = null;
         pendingCoinAmount = 0;
 
+        int epoch = _replacementEpoch;
         bool applied = false;
         var ctx = new TriggerContext { amount = amount };
         ctx.applyGain = final =>
         {
             if (applied) return;
             applied = true;
+            if (epoch != _replacementEpoch) return; // abortado (The Fool): la ganancia retenida se pierde
             pendingCoinAnimStartScreenPos = startPos;
             if (final <= 0) return;
             _noCoinReplacement++;
@@ -229,8 +261,15 @@ public partial class GameManager
         }
         yield return new WaitForSeconds(0.35f); // la carta recién robada ya está en la mano
         if (GetCurrentPlayer() != player || currentPhase == GamePhase.End) yield break; // el turno ya cambió
-        FireTrigger(TriggerEvent.OnStartOfTurn, player);
-        ProcessRoomTurnStart();
+        // Orden de resolución: primero los objetos con efecto de inicio de turno (el más antiguo primero), luego la habitación.
+        // La cadena resuelve LIFO, así que se apila la habitación primero y los objetos después (del más nuevo al más antiguo).
+        BeginChainBatch();
+        try
+        {
+            ProcessRoomTurnStart();
+            FireTrigger(TriggerEvent.OnStartOfTurn, player, null, false, pushNewestFirst: true);
+        }
+        finally { EndChainBatch(); }
     }
 
     // ---------------------------------------------------------------- Consulta Sí/No sobre una carta (Golden Horseshoe)
@@ -241,11 +280,14 @@ public partial class GameManager
         public CardData card;
         public Action<bool> onAnswer;
         public float deadline;
-        public int kind; // 0 = Golden Horseshoe (Sí/No), 1 = elegir un objeto a recargar (The Left Hand), 2 = elegir un objeto a donar (Donation Machine), 3 = elegir un jugador
+        public int kind; // 0 = Sí/No sobre una carta (Horseshoe/Cain's Eye), 1 = objeto a recargar, 2 = objeto a donar, 3 = jugador (Brimstone), 4 = opciones de texto (Dagaz, Magician), 5 = jugador (Dagaz)
         public List<CardData> options; // solo en selecciones de cartas
         public List<PlayerData> playerOptions; // solo en selecciones de jugador (kind 3)
         public List<KeyValuePair<PlayerData, CardData>> itemOptions; // selecciones de objeto EN EL TABLERO (kinds 1 y 2): (dueño, objeto)
         public Action<int> onPick;     // solo en selecciones: índice elegido, o -1 si no elige ninguna
+        public int choiceCountCache;
+        public int swapTheirCount; // kind 14 (Incubus): las primeras N opciones son las del otro jugador, el resto las propias
+        public int choiceSetId, choiceExtra; // kind 4: conjunto de opciones de texto (ver BuildChoiceSet)
     }
     private CardDecision _cardDecision;
     private const float CardDecisionTimeoutSeconds = 30f;
@@ -266,6 +308,17 @@ public partial class GameManager
     }
 
     /// <summary>Servidor/offline: 'player' elige UNA de 'options' (o ninguna). Los demás esperan; la cadena también.</summary>
+    /// <summary>Incubus: un solo panel doble. La respuesta codifica (iArriba * 100 + iAbajo); -1 = no intercambiar.</summary>
+    internal void BeginSwapPick(PlayerData player, List<CardData> theirs, List<CardData> mine, Action<int> onPick)
+    {
+        if (player == null || theirs == null || mine == null || theirs.Count == 0 || mine.Count == 0) { onPick?.Invoke(-1); return; }
+        var all = new List<CardData>(theirs); all.AddRange(mine);
+        _cardDecision = new CardDecision { player = player, card = all[0], options = all, onPick = onPick, kind = 14, swapTheirCount = theirs.Count, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        PauseTurnTimer();
+        OnCardDecisionChanged?.Invoke(player, all[0], true);
+        ShowCardDecisionLocal(player, all[0], 14, all, null, null, new[] { theirs.Count });
+    }
+
     internal void BeginCardPick(PlayerData player, List<CardData> options, Action<int> onPick, int kind = 1)
     {
         if (player == null || options == null || options.Count == 0) { onPick?.Invoke(-1); return; }
@@ -308,14 +361,65 @@ public partial class GameManager
         ShowCardDecisionLocal(chooser, options[0].Value, kind, null, null, options);
     }
 
-    /// <summary>Servidor/offline: 'chooser' elige UNO de 'options' (jugadores vivos). Los demás esperan; la cadena también. onPick recibe el índice, o -1 si se agota el tiempo.</summary>
-    internal void BeginPlayerPick(PlayerData chooser, List<PlayerData> options, Action<int> onPick)
+    // ---- Opciones de texto (kind 4): el servidor solo manda (conjunto, extra); cada cliente arma los textos
+    internal const int ChoiceSetDagaz = 1, ChoiceSetNumber = 2, ChoiceSetDeck = 3, ChoiceSetDiscard = 4, ChoiceSetDevilDeal = 5;
+
+    internal static void BuildChoiceSet(int setId, int extra, out string title, out string[] labels, out bool[] enabled, out string waitText)
     {
-        if (chooser == null || options == null || options.Count == 0) { onPick?.Invoke(-1); return; }
-        _cardDecision = new CardDecision { player = chooser, card = null, playerOptions = options, onPick = onPick, kind = 3, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        if (setId == ChoiceSetNumber)
+        {
+            int n = Mathf.Clamp(extra, 2, 20);
+            title = "The Magician\n<size=60%>Elige el resultado de la tirada</size>";
+            labels = new string[n]; enabled = new bool[n];
+            for (int i = 0; i < n; i++) { labels[i] = (i + 1).ToString(); enabled[i] = true; }
+            waitText = "está eligiendo el resultado de la tirada...";
+            return;
+        }
+        if (setId == ChoiceSetDeck || setId == ChoiceSetDiscard)
+        {
+            bool disc = setId == ChoiceSetDiscard;
+            string[] names = { "Loot", "Tesoros", "Monstruos", "Habitaciones" };
+            labels = new string[names.Length]; enabled = new bool[names.Length];
+            for (int i = 0; i < names.Length; i++) { labels[i] = (disc ? "Descarte de " : "Mazo de ") + names[i]; enabled[i] = !disc || DiscardHasCards(i); } // un descarte vacío no se puede elegir
+            if (disc) { title = "The Curse\n<size=60%>Elige un descarte: su carta de la cima vuelve a la cima de su mazo</size>"; waitText = "está eligiendo un descarte..."; }
+            else if (extra == 1) { title = "Forever Alone\n<size=60%>Elige un mazo: mira la carta de su cima</size>"; waitText = "está eligiendo un mazo para mirar..."; }
+            else { title = "The Curse\n<size=60%>Elige un mazo: su carta de la cima va al descarte</size>"; waitText = "está eligiendo un mazo..."; }
+            return;
+        }
+        if (setId == ChoiceSetDevilDeal)
+        {
+            title = "Devil Deal\n<size=60%>Elige uno</size>";
+            labels = new[] { "Poner esto en el descarte", "Lootea 2. Recibe 1 de daño", "Recibe 2 de daño. Gana un objeto de Guppy del mazo de Tesoros" };
+            enabled = new[] { true, true, true };
+            waitText = "está decidiendo qué hacer con Devil Deal...";
+            return;
+        }
+        title = "Dagaz\n<size=60%>Elige uno</size>";
+        labels = new[] { "Destruir una maldición", "Prevenir 1 de daño a un jugador" };
+        enabled = new[] { extra == 1, true }; // destruir una maldición solo si hay alguna en juego (extra = 1)
+        waitText = "está eligiendo el modo de Dagaz...";
+    }
+
+    /// <summary>Servidor/offline: 'chooser' elige UNA opción de texto de un conjunto (ver BuildChoiceSet). Los demás esperan; la cadena también.</summary>
+    internal void BeginChoice(PlayerData chooser, int setId, int extra, Action<int> onPick)
+    {
+        if (chooser == null) { onPick?.Invoke(-1); return; }
+        BuildChoiceSet(setId, extra, out _, out var labels, out _, out _);
+        _cardDecision = new CardDecision { player = chooser, card = null, onPick = onPick, kind = 4, choiceSetId = setId, choiceExtra = extra, options = null, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision.choiceCountCache = labels.Length;
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(chooser, null, true);
-        ShowCardDecisionLocal(chooser, null, 3, null, options);
+        ShowCardDecisionLocal(chooser, null, 4, null, null, null, new[] { setId, extra });
+    }
+
+    /// <summary>Servidor/offline: 'chooser' elige UNO de 'options' (jugadores vivos). Los demás esperan; la cadena también. onPick recibe el índice, o -1 si se agota el tiempo.</summary>
+    internal void BeginPlayerPick(PlayerData chooser, List<PlayerData> options, Action<int> onPick, int kind = 3)
+    {
+        if (chooser == null || options == null || options.Count == 0) { onPick?.Invoke(-1); return; }
+        _cardDecision = new CardDecision { player = chooser, card = null, playerOptions = options, onPick = onPick, kind = kind, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        PauseTurnTimer();
+        OnCardDecisionChanged?.Invoke(chooser, null, true);
+        ShowCardDecisionLocal(chooser, null, kind, null, options);
     }
 
     /// <summary>Servidor/offline: respuesta de una selección (índice en 'options', o -1).</summary>
@@ -328,8 +432,13 @@ public partial class GameManager
         OnCardDecisionChanged?.Invoke(d.player, d.card, false);
         CardDecisionPromptUI.Instance?.Hide();
         ItemBoardPicker.CancelIfActive();
-        int count = d.itemOptions != null ? d.itemOptions.Count : d.options != null ? d.options.Count : (d.playerOptions != null ? d.playerOptions.Count : 0);
-        if (index < 0 || index >= count) index = -1;
+        PlayerBoardPicker.CancelIfActive();
+        DeckBoardPicker.CancelIfActive();
+        DiscardPileBoardPicker.CancelIfActive();
+        int count = d.kind == 4 ? d.choiceCountCache : d.itemOptions != null ? d.itemOptions.Count : d.options != null ? d.options.Count : (d.playerOptions != null ? d.playerOptions.Count : 0);
+        if (d.kind == 14) { int ti = index / 100, mi = index % 100; if (index < 0 || ti >= d.swapTheirCount || mi >= d.options.Count - d.swapTheirCount) index = -1; }
+        else if (index < 0 || index >= count) index = -1;
+        if (index >= 0 && d.kind == 4) { BuildChoiceSet(d.choiceSetId, d.choiceExtra, out _, out _, out var en, out _); if (!en[index]) index = -1; } // una opción en gris no se puede elegir
         try { d.onPick(index); }
         catch (Exception ex) { Debug.LogError($"[Trinket] Error al responder la selección: {ex}"); }
     }
@@ -346,6 +455,7 @@ public partial class GameManager
         get
         {
             if (_cardDecision == null) return Array.Empty<int>();
+            if (_cardDecision.kind == 4) return new[] { _cardDecision.choiceSetId, _cardDecision.choiceExtra };
             if (_cardDecision.itemOptions != null)
             {
                 var iids = new int[_cardDecision.itemOptions.Count];
@@ -359,43 +469,102 @@ public partial class GameManager
                 return pids; // selección de jugador: ids de jugador, no de carta
             }
             if (_cardDecision.options == null) return Array.Empty<int>();
-            var ids = new int[_cardDecision.options.Count];
-            for (int i = 0; i < ids.Length; i++) ids[i] = _cardDecision.options[i] != null ? _cardDecision.options[i].cardId : -1;
+            int pre = _cardDecision.kind == 14 ? 1 : 0; // kind 14: el primer valor es cuántas cartas son del otro jugador
+            var ids = new int[_cardDecision.options.Count + pre];
+            if (pre == 1) ids[0] = _cardDecision.swapTheirCount;
+            for (int i = 0; i < _cardDecision.options.Count; i++) ids[i + pre] = _cardDecision.options[i] != null ? _cardDecision.options[i].cardId : -1;
             return ids;
         }
     }
 
-    private void ShowCardDecisionLocal(PlayerData player, CardData card, int kind, List<CardData> options = null, List<PlayerData> playerOptions = null, List<KeyValuePair<PlayerData, CardData>> itemOptions = null)
+    private void ShowCardDecisionLocal(PlayerData player, CardData card, int kind, List<CardData> options = null, List<PlayerData> playerOptions = null, List<KeyValuePair<PlayerData, CardData>> itemOptions = null, int[] rawIds = null)
     {
         var ui = CardDecisionPromptUI.Instance;
         if (ui == null) return;
         if (IsLocalPlayer(player))
         {
-            if (kind == 3 && playerOptions != null)
+            if (kind == 4 && rawIds != null && rawIds.Length >= 2)
             {
-                var sprites = new List<Sprite>();
-                foreach (var po in playerOptions)
+                BuildChoiceSet(rawIds[0], rawIds[1], out var ctitle, out var clabels, out var cenabled, out _);
+                Sprite[] cicons = null;
+                if (rawIds[0] == ChoiceSetNumber) // elegir el valor de un dado: caras de dado en vez de números
                 {
-                    Sprite sp = null;
-                    if (po != null && UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(po.playerId, out var pb) && pb != null && pb.characterCardRenderer != null) sp = pb.characterCardRenderer.sprite;
-                    sprites.Add(sp);
+                    cicons = new Sprite[clabels.Length];
+                    for (int ci = 0; ci < cicons.Length; ci++) cicons[ci] = DiceFaceSprite(ci + 1);
                 }
-                ui.ShowPicker(sprites, "Brimstone\n<size=60%>Elige a otro jugador: recibe 1 de daño</size>", null, RequestAnswerCardPick);
+                if (rawIds[0] == ChoiceSetDiscard)
+                {
+                    // Elegir un descarte: directamente en el tablero, solo los que tienen carta
+                    if (!DiscardPileBoardPicker.Begin(cenabled, "The Curse: elige un descarte", RequestAnswerCardPick)) RequestAnswerCardPick(-1);
+                }
+                else if (rawIds[0] == ChoiceSetDeck)
+                {
+                    // Elegir un mazo: directamente en el tablero (como Sleight of Hand)
+                    string dprompt = rawIds[1] == 1 ? "Forever Alone: elige un mazo para mirar" : "The Curse: elige un mazo";
+                    if (!DeckBoardPicker.Begin(dprompt, RequestAnswerCardPick)) RequestAnswerCardPick(-1);
+                }
+                else ui.ShowChoice(ctitle, clabels, cenabled, RequestAnswerCardPick, cicons);
+            }
+            else if (kind == 14 && options != null && rawIds != null && rawIds.Length >= 1)
+            {
+                int tc = Mathf.Clamp(rawIds[0], 0, options.Count);
+                var theirs = options.GetRange(0, tc);
+                var mine = options.GetRange(tc, options.Count - tc);
+                ui.ShowSwapPicker(theirs, mine, "Incubus\n<size=60%>Elige una carta de cada mano</size>", "Mano del otro jugador", (ti, mi) => RequestAnswerCardPick(ti < 0 || mi < 0 ? -1 : ti * 100 + mi));
+            }
+            else if (kind == 13 && options != null)
+            {
+                ui.ShowEdenReveal(options, RequestAnswerCardPick);
+            }
+            else if ((kind == 8 || kind == 9 || kind == 10 || kind == 11) && options != null)
+            {
+                string t = kind == 8 ? "Incubus\n<size=60%>Mano del jugador: elige la carta que quieres a cambio (cancela para no intercambiar)</size>"
+                    : kind == 9 ? "Incubus\n<size=60%>Elige la carta de tu mano que das a cambio</size>"
+                    : kind == 10 ? "Incubus\n<size=60%>Elige la carta de tu mano que va sobre la cima del mazo de Loot</size>"
+                    : "Forever Alone\n<size=60%>Elige la carta de Loot que descartas</size>";
+                ui.ShowPicker(options, t, kind == 8 ? "No intercambiar" : null, RequestAnswerCardPick);
+            }
+            else if ((kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15) && playerOptions != null)
+            {
+                string pprompt = kind == 5 ? "Dagaz: elige un jugador (se previene el próximo daño que reciba este turno)"
+                    : kind == 6 ? "Incubus: elige un jugador para mirar su mano"
+                    : kind == 7 ? "Forever Alone: elige a otro jugador para robarle 1¢"
+                    : kind == 15 ? "Maldición: elige a qué jugador se la das"
+                    : "Brimstone: elige a otro jugador (recibe 1 de daño)";
+                if (!PlayerBoardPicker.Begin(playerOptions, pprompt, RequestAnswerCardPick)) RequestAnswerCardPick(-1);
+            }
+            else if (kind == 16 && itemOptions != null)
+            {
+                // Las maldiciones no tienen carta en el tablero: se elige entre sus cartas en un panel
+                var curseCards = new List<CardData>();
+                foreach (var kv in itemOptions) curseCards.Add(kv.Value);
+                ui.ShowPicker(curseCards, "Dagaz\n<size=60%>Elige una maldición para destruirla</size>", "Cancelar", RequestAnswerCardPick);
             }
             else if ((kind == 1 || kind == 2) && itemOptions != null)
             {
-                string prompt = kind == 1 ? "Elige un objeto para recargar (clic derecho: ninguno)" : "Elige el objeto que vas a dar (clic derecho: cancelar)";
+                string prompt = kind == 16 ? "Dagaz: elige una maldición para destruirla (clic derecho: cancelar)" : kind == 1 ? "Elige un objeto para recargar (clic derecho: ninguno)" : "Elige el objeto que vas a dar (clic derecho: cancelar)";
                 if (!ItemBoardPicker.Begin(itemOptions, prompt, RequestAnswerCardPick)) RequestAnswerCardPick(-1);
             }
-            else ui.Show(card, "Golden Horseshoe\n<size=60%>¿Poner esta carta en el fondo del mazo?</size>", "Al fondo", "Dejarla", RequestAnswerCardDecision);
+            else if (kind == 12) ui.Show(card, "Cima del mazo\n<size=60%>Esta es la carta de la cima</size>", "Ok", null, RequestAnswerCardDecision);
+            else ui.Show(card, "Cima del mazo\n<size=60%>¿Poner esta carta en el fondo del mazo?</size>", "Al fondo", "Dejarla", RequestAnswerCardDecision);
         }
         else
         {
             string who = player.playerName;
+            if (kind == 4 && rawIds != null && rawIds.Length >= 2) { BuildChoiceSet(rawIds[0], rawIds[1], out _, out _, out _, out var wt); ui.ShowWaiting($"{who} {wt}"); return; }
             ui.ShowWaiting(kind == 1 ? $"{who} está eligiendo qué objeto recargar..."
                 : kind == 2 ? $"{who} está eligiendo qué objeto donar..."
                 : kind == 3 ? $"{who} está eligiendo a quién hacer daño..."
-                : $"{who} está mirando la cima del mazo de Tesoros...");
+                : kind == 5 ? $"{who} está eligiendo a quién proteger..."
+                : kind == 6 ? $"{who} está eligiendo la mano de quién mirar..."
+                : kind == 7 ? $"{who} está eligiendo a quién robarle 1¢..."
+                : kind == 15 ? $"{who} está eligiendo a quién dar la maldición..."
+                : kind == 16 ? $"{who} está eligiendo qué maldición destruir..."
+                : (kind == 8 || kind == 9 || kind == 14) ? $"{who} está intercambiando cartas de la mano (Incubus)..."
+                : kind == 10 ? $"{who} está eligiendo una carta para poner sobre el mazo de Loot..."
+                : kind == 11 ? $"{who} está eligiendo una carta de Loot para descartar..."
+                : kind == 13 ? $"{who} está eligiendo su objeto inicial (Eden)..."
+                : $"{who} está mirando la cima de un mazo...");
         }
     }
 
@@ -420,13 +589,13 @@ public partial class GameManager
     }
 
     /// <summary>Clientes: refleja la consulta abierta/cerrada por el servidor.</summary>
-    internal void Network_MirrorCardDecision(PlayerData player, CardData card, bool open, int kind = 0, List<CardData> options = null, List<PlayerData> playerOptions = null, List<KeyValuePair<PlayerData, CardData>> itemOptions = null)
+    internal void Network_MirrorCardDecision(PlayerData player, CardData card, bool open, int kind = 0, List<CardData> options = null, List<PlayerData> playerOptions = null, List<KeyValuePair<PlayerData, CardData>> itemOptions = null, int[] rawIds = null)
     {
         var ui = CardDecisionPromptUI.Instance;
         if (ui == null) return;
-        if (!open) { ui.Hide(); ItemBoardPicker.CancelIfActive(); return; }
-        if (player == null || (card == null && kind != 3)) return;
-        ShowCardDecisionLocal(player, card, kind, options, playerOptions, itemOptions);
+        if (!open) { ui.Hide(); ItemBoardPicker.CancelIfActive(); PlayerBoardPicker.CancelIfActive(); DeckBoardPicker.CancelIfActive(); DiscardPileBoardPicker.CancelIfActive(); return; }
+        if (player == null || (card == null && kind != 3 && kind != 4 && !(kind >= 5 && kind <= 16))) return;
+        ShowCardDecisionLocal(player, card, kind, options, playerOptions, itemOptions, rawIds);
     }
 
     private void UpdateCardDecisionTimeout()

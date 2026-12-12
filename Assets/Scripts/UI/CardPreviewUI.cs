@@ -301,6 +301,7 @@ public partial class CardPreviewUI : MonoBehaviour
         {
             var player = gm.GetCurrentPlayer();
             bool show = NetworkPrototypeHelper.CanPlayHandCard(data);
+            if (!show && data != null && data.cardType == CardType.Loot && player != null) Debug.Log($"[Loot][DIAG] '{data.cardName}' no se puede jugar: {gm.ExplainLootPermission(NetworkPrototypeHelper.LocalActingPlayer() ?? player)}");
             useButton.gameObject.SetActive(show);
             useButton.interactable = show;
             discardSelectionMode = false;
@@ -945,7 +946,7 @@ public partial class CardPreviewUI
                 if (NetworkPrototypeHelper.IsRemoteClient)
                 {
                     NetworkGameBridge.Instance?.SubmitLootDiscardSelectionServerRpc(data2.cardId);
-                    gm2.ClearLocalLootDiscardSelectionUIOnly();
+                    gm2.RemoteLootPickSubmitted(data2);
                 }
                 else
                 {

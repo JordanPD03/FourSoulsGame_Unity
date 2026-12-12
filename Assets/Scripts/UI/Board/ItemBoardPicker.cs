@@ -62,7 +62,7 @@ public static class ItemBoardPicker
     {
         TargetingManager.OnTargetingUserCanceled -= HandleUserCanceled;
         _callback = null;
-        foreach (var wt in _added) if (wt != null) UnityEngine.Object.Destroy(wt);
+        foreach (var wt in _added) if (wt != null) { wt.Highlight(false); UnityEngine.Object.Destroy(wt); }
         _added.Clear();
     }
 }

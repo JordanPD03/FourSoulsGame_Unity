@@ -174,14 +174,26 @@ public partial class GameManager
         {
             case ItemActivationCostType.None: break;
             case ItemActivationCostType.PayCoins: if (p.coins < a.costAmount) return false; break;
-            case ItemActivationCostType.PayHealth: if (p.health <= a.costAmount) return false; break; // no morir pagando
+            case ItemActivationCostType.PayHealth: if (p.health <= a.costAmount && !p.damageShield) return false; break; // no morir pagando (el escudo de Yum Heart previene ese daño)
             default: return false;
         }
         if (a.effects != null)
         {
-            foreach (var e in a.effects) if (e != null && !e.CanPlayNow(this)) return false;
+            foreach (var e in a.effects) if (e != null && !e.CanPlayNow(this, p)) return false;
         }
         return true;
+    }
+
+    /// <summary>Pagar vida como costo: si el jugador tiene el escudo de Yum Heart, este previene esa instancia de daño (se consume y no pierde vida).</summary>
+    private void PayHealthCost(PlayerData p, int amount)
+    {
+        if (p != null && p.damageShield)
+        {
+            p.damageShield = false;
+            OnDamageShieldChanged?.Invoke(p, null, false);
+            return;
+        }
+        ChangePlayerHealth(p, -amount, preventable: false);
     }
 
     public string ExplainRoomAbility(PlayerData p, int abilityIndex)
@@ -193,7 +205,7 @@ public partial class GameManager
         if (ChainBlocksPlays) return "una cadena se está resolviendo (sin ventana abierta)";
         var a = currentRoom.abilities[abilityIndex];
         if (a.costType == ItemActivationCostType.PayCoins && p.coins < a.costAmount) return $"monedas insuficientes ({p.coins}/{a.costAmount})";
-        if (a.costType == ItemActivationCostType.PayHealth && p.health <= a.costAmount) return $"vida insuficiente ({p.health}/{a.costAmount})";
+        if (a.costType == ItemActivationCostType.PayHealth && p.health <= a.costAmount && !p.damageShield) return $"vida insuficiente ({p.health}/{a.costAmount})";
         return "algún efecto no se puede jugar ahora";
     }
 
@@ -212,7 +224,7 @@ public partial class GameManager
         switch (ability.costType)
         {
             case ItemActivationCostType.PayCoins: ChangePlayerCoins(p, -ability.costAmount); break;
-            case ItemActivationCostType.PayHealth: ChangePlayerHealth(p, -ability.costAmount, preventable: false); break;
+            case ItemActivationCostType.PayHealth: PayHealthCost(p, ability.costAmount); break;
         }
         var link = new ChainLink
         {
@@ -442,15 +454,19 @@ public partial class GameManager
     {
         if (thief == null || victim == null || thief == victim) return false;
         if (victim.hand == null || victim.hand.Count == 0) { Debug.Log($"[Boomerang] {victim.playerName} no tiene cartas de Loot."); return false; }
-        int idx = UnityEngine.Random.Range(0, victim.hand.Count);
-        var c = victim.hand[idx];
-        victim.hand.RemoveAt(idx);
-        OnDeathPenaltyLootDiscarded?.Invoke(victim, c, idx); // espejo: la carta sale de la mano de la víctima en los demás clientes
-        thief.hand.Add(c);
-        OnCardDrawn?.Invoke(thief, c);                       // espejo: entra en la mano del ladrón
-        if (ShowsHandOf(victim)) RebuildHandUIForPlayer(victim);
-        if (ShowsHandOf(thief)) RebuildHandUIForPlayer(thief);
+        var c = victim.hand[UnityEngine.Random.Range(0, victim.hand.Count)];
+        StartCoroutine(Busy(StealRandomLootRoutine(thief, victim, c)));
         return true;
+    }
+
+    /// <summary>La carta vuela de la mano de la víctima a la del ladrón (misma animación que Incubus), y la cadena espera a que llegue.</summary>
+    private IEnumerator StealRandomLootRoutine(PlayerData thief, PlayerData victim, CardData c)
+    {
+        RemoveFromHand(victim, c);
+        OnHandToHandFlight?.Invoke(victim.playerId, thief.playerId);
+        PlayHandToHandFlight(victim.playerId, thief.playerId);
+        yield return new WaitForSeconds(HandFlightWait);
+        AddToHand(thief, c);
     }
 
     /// <summary>
@@ -494,7 +510,12 @@ public partial class GameManager
         var candidates = new List<MonsterSlot>();
         foreach (var s in mgr.GetAllSlots()) if (s != null && s.HasMonster()) candidates.Add(s);
         if (candidates.Count == 0) return;
-        var slot = candidates[UnityEngine.Random.Range(0, candidates.Count)];
+        ReplaceMonsterInSlot(mgr, candidates[UnityEngine.Random.Range(0, candidates.Count)]);
+    }
+
+    /// <summary>El monstruo del slot va al descarte y el slot se repone con la cima del mazo de monstruos.</summary>
+    private void ReplaceMonsterInSlot(MonsterSlotManager mgr, MonsterSlot slot)
+    {
         var old = slot.GetMonsterData();
         bool wasOverlay = false;
         try { wasOverlay = slot.HasOverlay(); } catch { wasOverlay = false; }
@@ -531,12 +552,12 @@ public partial class GameManager
         if (!p.activeItems.Remove(item)) p.passiveItems.Remove(item);
         if (board != null) board.ForceRefreshItems();
 
-        SuppressDiscardVisuals(item.cardType);
-        GetDiscardPile(item.cardType).Add(item);
+        SuppressDiscardVisuals(ItemDiscardType(item));
+        GetDiscardPile(ItemDiscardType(item)).Add(item);
         OnCardDiscarded?.Invoke(p, item);
         OnDeathPenaltyItemDiscarded?.Invoke(p, item, itemWorldPos); // espejo de red: lo saca de la lista en los demás procesos
         AnimateItemToDiscard(item, p, itemWorldPos);
 
-        GrantTreasureToPlayer(p);
+        GrantTreasureToPlayer(p); // (esta ya hace esperar a la cadena el vuelo de la carta nueva)
     }
 }

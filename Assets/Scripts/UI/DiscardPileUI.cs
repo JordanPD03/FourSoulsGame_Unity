@@ -48,6 +48,48 @@ public class DiscardPileUI : MonoBehaviour
     [Range(1.0f, 1.2f)] public float hoverScale = 1.05f;
     [Tooltip("Duración del tween de hover")] public float hoverTweenDuration = 0.08f;
 
+    // ---- Modo "elegir esta pila" (The Curse): borde verde pulsante propio, sin teñir el fondo ni tapar la carta ----
+    public static System.Action<CardType> PickHandler;   // != null = hay una selección de pila en curso
+    public static System.Action PickCancel;
+    private bool _pickable;
+    private static int _pickFrame = -1;
+    private GameObject _pickBorder;
+    private static Sprite _frameSprite;
+
+    private static Sprite FrameSprite()
+    {
+        if (_frameSprite != null) return _frameSprite;
+        const int n = 64, th = 3;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+                px[y * n + x] = (x < th || y < th || x >= n - th || y >= n - th) ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
+        tex.SetPixels32(px); tex.Apply();
+        _frameSprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), n);
+        return _frameSprite;
+    }
+
+    public void SetPickable(bool on)
+    {
+        _pickable = on;
+        if (_pickBorder != null) { DOTween.Kill(_pickBorder); Destroy(_pickBorder); _pickBorder = null; }
+        if (!on || backgroundRenderer == null) return;
+        _pickBorder = new GameObject("PickBorder", typeof(SpriteRenderer));
+        _pickBorder.transform.SetParent(transform, false);
+        // El borde sigue a la carta visible (las de Habitación son horizontales y el fondo es vertical)
+        var bs = (worldRenderer != null && worldRenderer.enabled && worldRenderer.sprite != null && worldRenderer.gameObject.activeInHierarchy) ? worldRenderer.bounds : backgroundRenderer.bounds;
+        _pickBorder.transform.position = new Vector3(bs.center.x, bs.center.y, transform.position.z);
+        var l = transform.lossyScale;
+        _pickBorder.transform.localScale = new Vector3(bs.size.x * 1.08f / Mathf.Max(0.0001f, Mathf.Abs(l.x)), bs.size.y * 1.08f / Mathf.Max(0.0001f, Mathf.Abs(l.y)), 1f);
+        var sr = _pickBorder.GetComponent<SpriteRenderer>();
+        sr.sprite = FrameSprite();
+        sr.sortingLayerID = backgroundRenderer.sortingLayerID;
+        sr.sortingOrder = backgroundRenderer.sortingOrder + 50;
+        sr.color = new Color(0.45f, 1f, 0.5f, 1f);
+        sr.DOColor(new Color(0.45f, 1f, 0.5f, 0.35f), 0.6f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine).SetLink(_pickBorder);
+    }
+
     private bool subscribed = false;
     private Vector3 baseTopCardScale = Vector3.one;
 
@@ -70,6 +112,8 @@ public class DiscardPileUI : MonoBehaviour
     private void OnEnable()
     {
         TrySubscribe();
+        // OnDisable la desregistra: sin volver a registrarla aquí, una pila desactivada y reactivada quedaba fuera del registro (no se podía elegir ni refrescar)
+        if (UIRegistry.Instance != null && isDiscardPile) UIRegistry.Instance.RegisterDiscardPile(pileType, this);
         RefreshTop();
     }
 
@@ -188,6 +232,19 @@ public class DiscardPileUI : MonoBehaviour
 
     private void Update()
     {
+        if (PickHandler != null && _pickable && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))) PickCancel?.Invoke();
+        // Clic por posición (no depende del collider: otro objeto encima podía tragarse el clic y la pila no se dejaba elegir)
+        if (PickHandler != null && _pickable && Input.GetMouseButtonDown(0) && backgroundRenderer != null && Camera.main != null && _pickFrame != Time.frameCount)
+        {
+            var wp = Camera.main.ScreenToWorldPoint(Input.mousePosition);
+            wp.z = backgroundRenderer.bounds.center.z;
+            if (backgroundRenderer.bounds.Contains(wp)) { _pickFrame = Time.frameCount; PickHandler(pileType); return; }
+        }
+        UpdateBody();
+    }
+
+    private void UpdateBody()
+    {
         // Si el GameManager aparece tarde, intentar suscribirnos
         if (!subscribed && GameManager.Instance != null)
         {
@@ -200,7 +257,7 @@ public class DiscardPileUI : MonoBehaviour
     private void HandleCardDiscarded(PlayerData player, CardData card)
     {
         if (card == null) return;
-        if (card.cardType != pileType) return;
+        if (GameManager.ItemDiscardType(card) != pileType) return; // un Trinket de Loot descartado como objeto va al descarte de Tesoros, no al de Loot
         // Si el GameManager está suprimiendo el refresco visual (hay una animación en curso), no actualizar aún
         if (GameManager.Instance != null && GameManager.Instance.ShouldSuppressDiscardVisuals(pileType))
         {
@@ -331,6 +388,8 @@ public class DiscardPileUI : MonoBehaviour
 
     private void OnMouseDown()
     {
+        if (_pickFrame == Time.frameCount) return; // este mismo clic ya eligió una pila
+        if (PickHandler != null) { if (_pickable && _pickFrame != Time.frameCount) { _pickFrame = Time.frameCount; PickHandler(pileType); } return; } // selección de pila en curso: el clic elige
         if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
         // Si el puntero está sobre UI, ignorar el click del mundo (p.ej., al pulsar un botón de la preview)
         if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())

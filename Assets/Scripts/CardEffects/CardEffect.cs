@@ -41,6 +41,8 @@ public abstract class CardEffect : ScriptableObject
     /// puede jugar). Se consulta al jugarla y al decidir si abre una ventana de respuesta.
     /// </summary>
     public virtual bool CanPlayNow(GameManager gameManager) { return true; }
+    /// <summary>Versión que conoce al jugador que lo activa (efectos que dependen de él, p.ej. Boomerang). Por defecto usa la otra.</summary>
+    public virtual bool CanPlayNow(GameManager gameManager, PlayerData owner) { return CanPlayNow(gameManager); }
 
     public virtual bool CanExecute(PlayerData player, CardData card, GameManager gameManager)
     {

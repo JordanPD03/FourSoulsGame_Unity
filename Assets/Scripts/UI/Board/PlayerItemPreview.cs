@@ -57,15 +57,24 @@ public class PlayerItemPreview : MonoBehaviour
         if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
         // Hover solo escala, no abre preview
         isHovering = true;
+        // Objetivo resaltado (borde verde pulsante): el hover no debe matar su animación
+        if (IsPulsingTarget()) return;
 
         // Escalar la carta
         transform.DOKill();
         transform.DOScale(originalScale * hoverScaleFactor, hoverTweenDuration).SetEase(Ease.OutBack);
     }
 
+    private bool IsPulsingTarget()
+    {
+        var wt = GetComponent<WorldTargetable>();
+        return wt != null && wt.IsHighlighted;
+    }
+
     private void OnMouseExit()
     {
         isHovering = false;
+        if (IsPulsingTarget()) return;
 
         // Restaurar escala
         transform.DOKill();

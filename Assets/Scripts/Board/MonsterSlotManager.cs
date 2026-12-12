@@ -111,6 +111,15 @@ public class MonsterSlotManager : MonoBehaviour
     /// <summary>
     /// Crea un GameObject de carta de monstruo configurado para el CardData dado (sin asignarlo a ningún slot).
     /// </summary>
+    /// <summary>Eventos y maldiciones no tienen vida/dado/ataque: se oculta la fila de estadísticas de la carta.</summary>
+    private static void ApplyStatsVisibility(GameObject cardObj, CardData card)
+    {
+        if (cardObj == null || card == null) return;
+        bool show = card.monsterKind == MonsterKind.Normal;
+        foreach (var t in cardObj.GetComponentsInChildren<Transform>(true))
+            if (t != null && t.name == "StatsContainer") t.gameObject.SetActive(show);
+    }
+
     public GameObject CreateMonsterCardObject(CardData monsterCard)
     {
         if (monsterCardPrefab == null)
@@ -119,6 +128,7 @@ public class MonsterSlotManager : MonoBehaviour
             return null;
         }
         GameObject cardObj = Instantiate(monsterCardPrefab);
+        ApplyStatsVisibility(cardObj, monsterCard);
         CardUI cardUI = cardObj.GetComponent<CardUI>();
         if (cardUI != null)
         {
@@ -167,6 +177,8 @@ public class MonsterSlotManager : MonoBehaviour
         // Debug.Log($"[MonsterSlotManager] Llenando {initialSlotCount} slots iniciales de monstruos");
         
         int slotsToFill = Mathf.Min(initialSlotCount, monsterSlots.Count);
+        if (GameManager.Instance != null) GameManager.Instance.RevealingInitialSlots = true;
+        try {
         
         for (int i = 0; i < slotsToFill; i++)
         {
@@ -175,6 +187,7 @@ public class MonsterSlotManager : MonoBehaviour
                 DrawMonsterToSlot(monsterSlots[i]);
             }
         }
+        } finally { if (GameManager.Instance != null) { GameManager.Instance.RevealingInitialSlots = false; GameManager.Instance.ReturnHeldSpecialMonsters(); } }
     }
 
     /// <summary>
@@ -195,7 +208,10 @@ public class MonsterSlotManager : MonoBehaviour
         }
 
         // Robar carta de monstruo del mazo
-        CardData monsterCard = GameManager.Instance.DrawCard(DeckType.Monster, null);
+        // Fuera del llenado inicial un evento/maldición se coloca en el espacio, hace su efecto y se va; el espacio se vuelve a reponer
+        var gmi = GameManager.Instance;
+        bool rawReveal = !gmi.RevealingInitialSlots && !NetworkPrototypeHelper.IsRemoteClient && gmi.GetCurrentPlayer() != null;
+        CardData monsterCard = rawReveal ? gmi.DrawRawMonster() : gmi.RevealMonsterCard();
         
         if (monsterCard == null)
         {
@@ -209,6 +225,7 @@ public class MonsterSlotManager : MonoBehaviour
         if (monsterCardPrefab != null)
         {
             GameObject cardObj = Instantiate(monsterCardPrefab, slot.transform);
+        ApplyStatsVisibility(cardObj, monsterCard);
             
             // Configurar la carta visual
             CardUI cardUI = cardObj.GetComponent<CardUI>();
@@ -225,6 +242,11 @@ public class MonsterSlotManager : MonoBehaviour
 
             // Configurar el slot
             slot.SetMonster(monsterCard, cardObj);
+            if (rawReveal) gmi.NotifyMonsterSlotContentChanged(slot); // los demás jugadores ven el monstruo nuevo del espacio
+            if (rawReveal && monsterCard.monsterKind != MonsterKind.Normal)
+            {
+                gmi.ResolvePlacedSpecial(slot, monsterCard, gmi.GetCurrentPlayer(), false, false);
+            }
         }
         else
         {
@@ -253,6 +275,7 @@ public class MonsterSlotManager : MonoBehaviour
         }
 
         GameObject cardObj = Instantiate(monsterCardPrefab, slot.transform);
+        ApplyStatsVisibility(cardObj, monsterCard);
         CardUI cardUI = cardObj.GetComponent<CardUI>();
         if (cardUI != null)
         {
@@ -275,6 +298,7 @@ public class MonsterSlotManager : MonoBehaviour
 
         CardData defeatedMonster = slot.GetMonsterData();
         bool wasOverlay = false;
+        bool deferRefill = false;
         // Determinar si el derrotado es un overlay comparando con el campo interno (si expuesto)
         // Como no tenemos acceso directo, inferimos: si el slot tiene monstruo base y además overlay, CurrentMonster será overlay.
         // Añadimos método HasOverlay para comprobarlo.
@@ -312,17 +336,8 @@ public class MonsterSlotManager : MonoBehaviour
                 // Debug.Log($"[MonsterSlotManager] Otorgadas {coins} monedas a {rewardPlayer.playerName}");
             }
 
-            // Loot fijo
-            for (int i = 0; i < lootCards; i++)
-            {
-                var drawn = GameManager.Instance.DrawCard(DeckType.Loot, rewardPlayer);
-                // Debug.Log($"[MonsterSlotManager] Carta Loot #{i + 1} robada para {rewardPlayer.playerName}");
-                // Si es el jugador actual, añadir visualmente a la mano
-                if (GameManager.Instance.GetCurrentPlayer() == rewardPlayer && drawn != null)
-                {
-                    GameManager.Instance.AddCardToCurrentHandUIWithAnimation(drawn);
-                }
-            }
+            // Loot fijo: se reparte de una en una (cada carta vuela del mazo a la mano), no todas en una sola animación
+            if (lootCards > 0) GameManager.Instance.GiveLootCards(rewardPlayer, lootCards);
 
             // Tesoros
             for (int i = 0; i < treasures; i++)
@@ -359,12 +374,13 @@ public class MonsterSlotManager : MonoBehaviour
         {
             // Si era un overlay, eliminar solo el top y mantener el monstruo base en el slot
             slot.RemoveTopMonsterOnly();
+            if (!slot.HasMonster()) deferRefill = true; // estaba encima de un espacio vacío: al quedar libre se repone
         }
         else
         {
             // Si era el monstruo base, limpiar y reponer como siempre
             slot.ClearMonster();
-            DrawMonsterToSlot(slot);
+            deferRefill = true; // el espacio se repone cuando terminen todas las recompensas y efectos del monstruo muerto
         }
 
         // Cualquiera de las dos ramas de arriba cambia lo que este slot muestra. Antes solo se
@@ -374,8 +390,23 @@ public class MonsterSlotManager : MonoBehaviour
         // slot quedaba mostrando contenido distinto en cada pantalla indefinidamente.
         GameManager.Instance?.NotifyMonsterSlotContentChanged(slot);
 
+        // Efectos "cuando esto muera" (Boom Fly, Big Spider...): entran en la cadena
+        GameManager.Instance?.FireMonsterDeathEffects(defeatedMonster, rewardPlayer);
+
         // Habitaciones: a quien recibe la recompensa se le pregunta si quiere pasar de habitación
         GameManager.Instance?.OnMonsterKilled(rewardPlayer);
+
+        if (deferRefill)
+        {
+            if (GameManager.Instance != null && !NetworkPrototypeHelper.IsRemoteClient)
+                GameManager.Instance.RunWhenChainIdle(() =>
+                {
+                    if (slot == null || slot.HasMonster()) return;
+                    DrawMonsterToSlot(slot);
+                    GameManager.Instance.NotifyMonsterSlotContentChanged(slot);
+                });
+            else DrawMonsterToSlot(slot);
+        }
     }
 
     /// <summary>
@@ -513,8 +544,19 @@ public class MonsterSlotManager : MonoBehaviour
     /// <summary>
     /// Añade un nuevo slot de monstruo (usado por cartas/efectos)
     /// </summary>
-    public bool AddMonsterSlot()
+    // Espacios ACTIVOS: el tablero ya trae los espacios hasta el máximo, pero solo los primeros están en uso; expandir activa el siguiente
+    private int _activeSlotCount = -1;
+
+    public bool AddMonsterSlot(bool fillWithMonster = true)
     {
+        if (_activeSlotCount < 0) _activeSlotCount = Mathf.Min(initialSlotCount, monsterSlots.Count);
+        if (monsterSlots.Count > _activeSlotCount && _activeSlotCount < maxSlotCount)
+        {
+            var existing = monsterSlots[_activeSlotCount];
+            _activeSlotCount++;
+            if (existing != null && !existing.HasMonster() && fillWithMonster) DrawMonsterToSlot(existing);
+            return true;
+        }
         if (monsterSlots.Count >= maxSlotCount)
         {
             Debug.LogWarning($"[MonsterSlotManager] No se pueden añadir más slots. Máximo: {maxSlotCount}");
@@ -540,10 +582,11 @@ public class MonsterSlotManager : MonoBehaviour
         if (newSlot != null)
         {
             monsterSlots.Add(newSlot);
+            _activeSlotCount = monsterSlots.Count;
             // Debug.Log($"[MonsterSlotManager] Nuevo slot añadido. Total: {monsterSlots.Count}/{maxSlotCount}");
             
-            // Llenar el nuevo slot con un monstruo
-            DrawMonsterToSlot(newSlot);
+            // Llenar el nuevo slot con un monstruo (los clientes lo reciben del servidor)
+            if (fillWithMonster) DrawMonsterToSlot(newSlot);
             
             return true;
         }

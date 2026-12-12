@@ -23,6 +23,8 @@ public class WorldTargetable : MonoBehaviour
     private BoxCollider2D boxCollider;
     private bool isInteractable = true;
     private bool isHighlighted = false;
+    public bool IsHighlighted => isHighlighted;
+    private Color colorBeforeHighlight = Color.white;
     private bool isRegistered = false;
 
     private Color originalColor;
@@ -92,6 +94,13 @@ public class WorldTargetable : MonoBehaviour
 
     private void OnDestroy()
     {
+        // Si se destruye resaltado (selección de objeto cerrada por tiempo/respuesta), no dejar el tinte ni el pulso en la carta
+        if (isHighlighted)
+        {
+            if (targetingPulseTween != null && targetingPulseTween.IsActive()) targetingPulseTween.Kill();
+            if (spriteRenderer != null) spriteRenderer.color = colorBeforeHighlight;
+            if (this != null && transform != null) { transform.DOKill(); transform.localScale = baseScale; }
+        }
         if (glowRenderer != null) Destroy(glowRenderer.gameObject);
     }
 
@@ -342,6 +351,8 @@ public class WorldTargetable : MonoBehaviour
     /// </summary>
     public void Highlight(bool highlight)
     {
+        if (highlight && !isHighlighted && spriteRenderer != null) colorBeforeHighlight = spriteRenderer.color;
+        bool wasHighlighted = isHighlighted;
         isHighlighted = highlight;
         UpdateGlowBorder(highlight);
 
@@ -369,7 +380,7 @@ public class WorldTargetable : MonoBehaviour
         }
         else
         {
-            spriteRenderer.color = originalColor;
+            spriteRenderer.color = wasHighlighted ? colorBeforeHighlight : originalColor;
             // Volver SIEMPRE a baseScale original
             transform.DOScale(baseScale, 0.2f).SetEase(Ease.OutQuad);
         }
@@ -413,7 +424,7 @@ public class WorldTargetable : MonoBehaviour
                 break;
 
             case TargetType.DiscardPile:
-                // No necesita datos adicionales
+                selection.targetIndex = pickIndex; // solo DiscardPileBoardPicker lo usa (índice de la pila); el resto lo ignora
                 break;
 
             case TargetType.Item:

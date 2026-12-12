@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: The Left Hand
   cardType: 0
   description: Trinket - cada vez que otro jugador muera, puedes recargar un objeto
-  frontSprite: {fileID: -7373345273023938649, guid: cc3c22d9d5f5d344789941272fb0794a, type: 3}
+  frontSprite: {fileID: 21300000, guid: cc3c22d9d5f5d344789941272fb0794a, type: 3}
   backSprite: {fileID: 21300000, guid: db6ac5ca53e217747acbbfe3f6b66ea3, type: 3}
   health: 0
   diceRequirement: 0

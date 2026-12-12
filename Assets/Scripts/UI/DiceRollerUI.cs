@@ -188,6 +188,13 @@ public class DiceRollerUI : MonoBehaviour
         onComplete?.Invoke(result);
     }
 
+    /// <summary>Sprite de la cara 'value' (1..N) o null si no hay sprites configurados.</summary>
+    public Sprite GetFaceSprite(int value)
+    {
+        if (diceFaceSprites == null || value < 1 || value > diceFaceSprites.Count) return null;
+        return diceFaceSprites[value - 1];
+    }
+
     private void ApplyFace(int value, bool useNumeric)
     {
         if (!useNumeric && diceImage != null && diceFaceSprites != null && diceFaceSprites.Count >= value)

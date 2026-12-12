@@ -72,6 +72,16 @@ public class CardData
     public System.Collections.Generic.List<PassiveTrigger> passiveTriggers = new System.Collections.Generic.List<PassiveTrigger>();
     public bool triggerSpent = false;
 
+    // === MONSTRUOS ESPECIALES (cardType == Monster) ===
+    // Normal = combate; Event = se resuelve al revelarse y va al descarte; Curse = el jugador activo se la da a otro jugador al revelarse
+    public MonsterKind monsterKind = MonsterKind.Normal;
+    // Eventos: efectos que se ejecutan (con el jugador activo como dueño) al revelarse
+    public System.Collections.Generic.List<CardEffect> onRevealEffects = new System.Collections.Generic.List<CardEffect>();
+    // Monstruos: efectos que se ejecutan (con quien lo derrotó como dueño) al morir
+    public System.Collections.Generic.List<CardEffect> onDeathEffects = new System.Collections.Generic.List<CardEffect>();
+    // Objeto de Guppy (Devil Deal busca uno en el mazo de Tesoros)
+    public bool isGuppy = false;
+
     // Si true, este objeto activo recarga al FINAL del turno de su propietario (en vez del
     // default: inicio del siguiente turno del propietario). Ej: Blood Lust.
     public bool rechargeAtEndOfOwnerTurn = false;
@@ -120,6 +130,8 @@ public class CardData
 /// <summary>
 /// Tipos de cartas en Four Souls
 /// </summary>
+public enum MonsterKind { Normal = 0, Event = 1, Curse = 2 }
+
 public enum CardType
 {
     Loot,           // Cartas de botín (úsalas en tu turno)

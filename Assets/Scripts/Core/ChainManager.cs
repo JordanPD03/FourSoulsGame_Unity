@@ -53,6 +53,9 @@ public class ChainLink
 
     public int OwnerIndex => owner != null ? owner.playerId : -1;
     public int CardId => card != null ? card.cardId : -1;
+    /// <summary>Solo tiradas: la carta que originó la tirada (monstruo en combate, objeto, loot, habitación...), para mostrarla al hacer clic.</summary>
+    public CardData sourceCard;
+    public int SourceCardId => sourceCard != null ? sourceCard.cardId : -1;
 }
 
 /// <summary>
@@ -167,6 +170,17 @@ public class ChainManager
         return true;
     }
 
+    /// <summary>Cancela TODO lo que aún no se resolvió (Broken Ankh), sin importar el tipo. No toca el eslabón 'except' (el que se está resolviendo).</summary>
+    public void CancelAllPending(ChainLink except)
+    {
+        foreach (var l in _links.ToArray())
+        {
+            if (l == except || l.state != ChainLinkState.Pending) continue;
+            l.state = ChainLinkState.Cancelled;
+            OnLinkCancelled?.Invoke(l);
+        }
+    }
+
     /// <summary>Eslabón de tirada más cercano POR DEBAJO de 'from' (el que modifican D6, The Bone...).</summary>
     public ChainLink FindRollLinkBelow(ChainLink from)
     {
@@ -259,12 +273,12 @@ public class ChainManager
                 try { ok = link.resolve == null || link.resolve(); }
                 catch (Exception ex) { Debug.LogError($"[Chain] Error resolviendo '{link.label}': {ex}"); }
                 result = ok ? ChainLinkState.Resolved : ChainLinkState.Fizzled;
+                // Un efecto puede pedir que la cadena espere (interacción del jugador): el eslabón sigue "resolviéndose" a la vista de todos hasta que termine
+                while (ResolutionHold != null && ResolutionHold()) yield return null;
             }
             link.state = result;
             OnLinkResolved?.Invoke(link, result);
             _links.Remove(link); // por referencia: la resolución pudo apilar eslabones nuevos encima
-            // Un efecto puede pedir que la cadena espere (interacción del jugador) antes de seguir
-            while (ResolutionHold != null && ResolutionHold()) yield return null;
 
             if (_links.Count > 0)
             {

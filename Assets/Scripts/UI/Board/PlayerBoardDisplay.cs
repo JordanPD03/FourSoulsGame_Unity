@@ -202,6 +202,8 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (Time.unscaledTime < _nextAttackHighlightCheck) return;
         _nextAttackHighlightCheck = Time.unscaledTime + 0.25f;
         UpdateAttackableHighlight();
+        UpdateStatusBadges(); // también reposiciona si cambió el texto del nombre o del ataque
+        UpdateCurseHover();
     }
 
     private void UpdateAttackableHighlight()
@@ -264,6 +266,401 @@ public class PlayerBoardDisplay : MonoBehaviour
         }
 
         UpdateStats();
+    }
+
+    // ---- Fila de indicadores junto al nombre: dorso de Loot (jugada gratuita disponible), dado verde +X (bufo a tiradas), espada roja +X (ataque temporal), corazones azules (protección) ----
+    private SpriteRenderer _lootBackBadge;
+    private SpriteRenderer _rollBuffDie, _atkBuffSword;
+    private TextMeshPro _rollBuffText, _atkBuffText;
+    private SpriteRenderer _shieldHeartA, _shieldHeartB, _preventHeart;
+    private TextMeshPro _preventText;
+    [Tooltip("Altura en mundo de los indicadores junto al nombre")]
+    public float statusBadgeHeight = 0.45f;
+    [Tooltip("Separación entre indicadores (mundo)")]
+    public float statusBadgeGap = 0.08f;
+
+    private static SpriteRenderer NewBadgeSprite(Transform parent, string name, Sprite sprite, Renderer like, int orderOffset)
+    {
+        var go = new GameObject(name);
+        go.transform.SetParent(parent, true);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = sprite;
+        if (like != null) { sr.sortingLayerID = like.sortingLayerID; sr.sortingOrder = like.sortingOrder + orderOffset; }
+        return sr;
+    }
+
+    private static TextMeshPro NewBadgeText(SpriteRenderer host, TMP_Text styleFrom, Renderer like, int orderOffset)
+    {
+        var tgo = new GameObject("Text");
+        tgo.transform.SetParent(host.transform, false);
+        var t = tgo.AddComponent<TextMeshPro>();
+        t.alignment = TextAlignmentOptions.Center;
+        t.color = Color.white;
+        t.fontStyle = FontStyles.Bold;
+        t.enableAutoSizing = false;
+        t.fontSize = 5f;
+        t.rectTransform.sizeDelta = new Vector2(3f, 3f);
+        if (styleFrom != null && styleFrom.font != null) t.font = styleFrom.font;
+        var mat = t.fontMaterial;
+        mat.EnableKeyword(ShaderUtilities.Keyword_Outline);
+        mat.SetColor(ShaderUtilities.ID_OutlineColor, Color.black);
+        mat.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.4f);
+        t.UpdateMeshPadding();
+        var r = t.GetComponent<Renderer>();
+        if (like != null) { r.sortingLayerID = like.sortingLayerID; r.sortingOrder = like.sortingOrder + orderOffset; }
+        return t;
+    }
+
+    private static void FitHeight(SpriteRenderer sr, float worldHeight)
+    {
+        if (sr == null || sr.sprite == null) return;
+        float h = sr.sprite.bounds.size.y;
+        float s = h > 0f ? worldHeight / h : 1f;
+        float parentScale = sr.transform.parent != null ? Mathf.Max(0.0001f, sr.transform.parent.lossyScale.y) : 1f;
+        sr.transform.localScale = Vector3.one * (s / parentScale);
+    }
+
+    /// <summary>Coloca 'sr' en la fila (cursor = borde ya ocupado, dir = +1 hacia la derecha / -1 hacia la izquierda) y avanza el cursor.</summary>
+    private void PlaceInRow(SpriteRenderer sr, ref float cursor, float dir, float y, float z, float height)
+    {
+        sr.gameObject.SetActive(true);
+        FitHeight(sr, height);
+        float w = sr.sprite.bounds.size.x * sr.transform.lossyScale.x;
+        sr.transform.position = new Vector3(cursor + dir * (statusBadgeGap + w * 0.5f), y, z);
+        cursor += dir * (statusBadgeGap + w);
+    }
+
+    /// <summary>Muestra/oculta los indicadores. Todos van en la misma fila, al lado del nombre y hacia el interior de la pantalla.</summary>
+    /// <summary>+ataque para la próxima tirada de ataque que ofrecen los objetos aún sin gastar (Curved Horn).</summary>
+    private static int AvailableRollAttackBonus(PlayerData p)
+    {
+        int total = 0;
+        foreach (var list in new[] { p.passiveItems, p.activeItems })
+        {
+            if (list == null) continue;
+            foreach (var item in list)
+            {
+                if (item == null || item.triggerSpent || item.passiveTriggers == null) continue;
+                foreach (var t in item.passiveTriggers)
+                {
+                    if (t == null || t.trigger != TriggerEvent.OnAttackRoll || t.effects == null) continue;
+                    foreach (var e in t.effects) if (e is AddAttackForRollEffect a) total += a.amount;
+                }
+            }
+        }
+        return total;
+    }
+
+    private void UpdateStatusBadges()
+    {
+        var gm = GameManager.Instance;
+        if (boundPlayer == null || gm == null || playerNameText3D == null) return;
+        var nameR = playerNameText3D.GetComponent<Renderer>();
+        if (nameR == null) return;
+
+        var current = gm.GetCurrentPlayer();
+        bool isTurn = current != null && current.playerId == boundPlayer.playerId;
+        bool showLoot = isTurn && boundPlayer.hasChosenCharacter && boundPlayer.health > 0 && boundPlayer.lootPlaysRemaining > 0 && gm.GetCurrentPhase() != GamePhase.End;
+        int rollBonus = boundPlayer.tempRollBonus;
+        int atkBonus = boundPlayer.tempAttackBonus;
+        if (isTurn) atkBonus += AvailableRollAttackBonus(boundPlayer); // Curved Horn disponible: se muestra su +1 hasta que se gaste
+        bool shield = boundPlayer.damageShield;
+        int prevent = boundPlayer.damagePrevention;
+        var curses = CurseCards(boundPlayer);
+        _curseCards = curses;
+
+        if (_curseSkull != null) _curseSkull.gameObject.SetActive(false);
+        if (_lootBackBadge != null) _lootBackBadge.gameObject.SetActive(false);
+        if (_rollBuffDie != null) _rollBuffDie.gameObject.SetActive(false);
+        if (_atkBuffSword != null) _atkBuffSword.gameObject.SetActive(false);
+        if (_shieldHeartA != null) { _shieldHeartA.gameObject.SetActive(false); _shieldHeartB.gameObject.SetActive(false); }
+        if (_preventHeart != null) _preventHeart.gameObject.SetActive(false);
+        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && curses.Count == 0) { HideCursePanel(); return; }
+
+        var b = nameR.bounds;
+        bool left = currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft;
+        float dir = left ? 1f : -1f;
+        float cursor = left ? b.max.x : b.min.x;
+        float y = b.center.y, z = playerNameText3D.transform.position.z;
+        float h = statusBadgeHeight;
+
+        if (showLoot)
+        {
+            if (_lootBackBadge == null) _lootBackBadge = NewBadgeSprite(transform, "LootPlayBadge", Resources.Load<Sprite>("Cards/Back/Loot_Back"), nameR, 1);
+            if (_lootBackBadge.sprite != null) PlaceInRow(_lootBackBadge, ref cursor, dir, y, z, h * 1.5f);
+        }
+        if (rollBonus != 0)
+        {
+            if (_rollBuffDie == null)
+            {
+                _rollBuffDie = NewBadgeSprite(transform, "RollBuffDie", Resources.Load<Sprite>("Elementos/icon_dice"), nameR, 2);
+                _rollBuffDie.color = new Color(0.35f, 1f, 0.4f, 1f); // dado de la cadena, en verde
+                _rollBuffText = NewBadgeText(_rollBuffDie, attackText3D, nameR, 3);
+            }
+            if (_rollBuffDie.sprite != null)
+            {
+                _rollBuffText.text = rollBonus > 0 ? $"+{rollBonus}" : rollBonus.ToString();
+                PlaceInRow(_rollBuffDie, ref cursor, dir, y, z, h);
+            }
+        }
+        if (atkBonus != 0)
+        {
+            if (_atkBuffSword == null)
+            {
+                _atkBuffSword = NewBadgeSprite(transform, "AttackBuffSword", Resources.Load<Sprite>("Elementos/icon_weapon"), nameR, 2);
+                _atkBuffSword.color = new Color(1f, 0.15f, 0.15f, 1f); // espada roja
+                _atkBuffText = NewBadgeText(_atkBuffSword, attackText3D, nameR, 3);
+            }
+            if (_atkBuffSword.sprite != null)
+            {
+                _atkBuffText.text = atkBonus > 0 ? $"+{atkBonus}" : atkBonus.ToString();
+                PlaceInRow(_atkBuffSword, ref cursor, dir, y, z, h);
+            }
+        }
+        if (prevent > 0)
+        {
+            // "Previene el próximo N de daño": corazón azul con +N
+            if (_preventHeart == null)
+            {
+                _preventHeart = NewBadgeSprite(transform, "PreventHeart", Resources.Load<Sprite>("Elementos/Icon_Large_HeartFull_WhiteOutline_Blue"), nameR, 2);
+                _preventText = NewBadgeText(_preventHeart, attackText3D, nameR, 3);
+            }
+            if (_preventHeart.sprite != null)
+            {
+                _preventText.text = $"+{prevent}";
+                PlaceInRow(_preventHeart, ref cursor, dir, y, z, h);
+            }
+        }
+        if (shield)
+        {
+            // "Previene la próxima instancia de daño": dos corazones azules, uno encima del otro en diagonal
+            if (_shieldHeartA == null)
+            {
+                var heart = Resources.Load<Sprite>("Elementos/Icon_Large_HeartFull_WhiteOutline_Blue");
+                _shieldHeartA = NewBadgeSprite(transform, "ShieldHeartA", heart, nameR, 2);
+                _shieldHeartB = NewBadgeSprite(transform, "ShieldHeartB", heart, nameR, 3);
+            }
+            if (_shieldHeartA.sprite != null)
+            {
+                float hh = h * 0.8f;
+                _shieldHeartA.gameObject.SetActive(true); _shieldHeartB.gameObject.SetActive(true);
+                FitHeight(_shieldHeartA, hh); FitHeight(_shieldHeartB, hh);
+                float w = _shieldHeartA.sprite.bounds.size.x * _shieldHeartA.transform.lossyScale.x;
+                float cx = cursor + dir * (statusBadgeGap + w * 0.8f);
+                _shieldHeartA.transform.position = new Vector3(cx - dir * w * 0.25f, y + hh * 0.2f, z);
+                _shieldHeartB.transform.position = new Vector3(cx + dir * w * 0.25f, y - hh * 0.2f, z);
+                cursor += dir * (statusBadgeGap + w * 1.5f);
+            }
+        }
+        if (curses.Count > 0)
+        {
+            // Calavera morada: el jugador tiene maldiciones. Al pasar el mouse se listan encima del icono.
+            if (_curseSkull == null)
+            {
+                var sk = PurpleSkullSprite();
+                if (sk != null) _curseSkull = NewBadgeSprite(transform, "CurseSkull", sk, nameR, 2);
+            }
+            if (_curseSkull != null) PlaceInRow(_curseSkull, ref cursor, dir, y, z, h);
+        }
+        else HideCursePanel();
+    }
+
+    // ---- Maldiciones del jugador: calavera morada con panel al pasar el mouse ----
+    private SpriteRenderer _curseSkull;
+    private List<CardData> _curseCards = new List<CardData>();
+    private GameObject _cursePanel;
+    private int _cursePanelSignature;
+    private static Sprite s_purpleSkull;
+
+    private static List<CardData> CurseCards(PlayerData p)
+    {
+        var list = new List<CardData>();
+        if (p == null) return list;
+        if (p.passiveItems != null) foreach (var c in p.passiveItems) if (GameManager.IsCurse(c)) list.Add(c);
+        if (p.activeItems != null) foreach (var c in p.activeItems) if (GameManager.IsCurse(c)) list.Add(c);
+        return list;
+    }
+
+    /// <summary>La calavera negra se recolorea en morado (conserva su silueta / transparencia).</summary>
+    private static Sprite PurpleSkullSprite()
+    {
+        if (s_purpleSkull != null) return s_purpleSkull;
+        var src = Resources.Load<Sprite>("Elementos/icon_skull");
+        if (src == null || src.texture == null) return null;
+        var tex = src.texture;
+        Color32[] px;
+        try { px = tex.GetPixels32(); } catch { return src; }
+        var outPx = new Color32[px.Length];
+        for (int i = 0; i < px.Length; i++)
+        {
+            var c = px[i];
+            float lum = (c.r + c.g + c.b) / (3f * 255f);
+            float a = (c.a / 255f) * (1f - lum); // negro = calavera, blanco/transparente = fondo
+            outPx[i] = new Color32(165, 70, 215, (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255));
+        }
+        // Borde negro: se agranda el lienzo y se pinta de negro alrededor de la silueta
+        int w = tex.width, h = tex.height, r = Mathf.Max(2, w / 28), W = w + 2 * r, H = h + 2 * r;
+        var fill = new float[W * H];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) fill[(y + r) * W + x + r] = outPx[y * w + x].a / 255f;
+        var res = new Color32[W * H];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                float a0 = fill[y * W + x];
+                if (a0 > 0.5f) { res[y * W + x] = new Color32(165, 70, 215, 255); continue; }
+                bool near = false;
+                for (int dy = -r; dy <= r && !near; dy += 2)
+                    for (int dx = -r; dx <= r; dx += 2)
+                    {
+                        if (dx * dx + dy * dy > r * r) continue;
+                        int yy = y + dy, xx = x + dx;
+                        if (yy < 0 || yy >= H || xx < 0 || xx >= W) continue;
+                        if (fill[yy * W + xx] > 0.5f) { near = true; break; }
+                    }
+                res[y * W + x] = near ? new Color32(0, 0, 0, 255) : new Color32(0, 0, 0, 0);
+            }
+        var t2 = new Texture2D(W, H, TextureFormat.RGBA32, false);
+        t2.SetPixels32(res); t2.Apply();
+        s_purpleSkull = Sprite.Create(t2, new Rect(0, 0, W, H), new Vector2(0.5f, 0.5f), src.pixelsPerUnit);
+        return s_purpleSkull;
+    }
+
+    private void HideCursePanel() { if (_cursePanel != null) _cursePanel.SetActive(false); }
+
+    private void UpdateCurseHover()
+    {
+        if (_curseSkull == null || !_curseSkull.gameObject.activeSelf || _curseCards == null || _curseCards.Count == 0 || Camera.main == null) { HideCursePanel(); return; }
+        var wp = Camera.main.ScreenToWorldPoint(Input.mousePosition);
+        var b = _curseSkull.bounds;
+        wp.z = b.center.z;
+        if (!b.Contains(wp)) { HideCursePanel(); return; }
+
+        int sig = _curseCards.Count;
+        foreach (var c in _curseCards) sig = sig * 31 + c.cardId;
+        var cam = Camera.main;
+        float camTop = cam.transform.position.y + cam.orthographicSize;
+        bool below = b.max.y + 2.2f > camTop; // cerca del borde superior de la pantalla: el globo va debajo del icono
+        if (_cursePanel == null || sig != _cursePanelSignature || below != _cursePanelBelow)
+        {
+            if (_cursePanel != null) Destroy(_cursePanel);
+            _cursePanelSignature = sig; _cursePanelBelow = below;
+            BuildCursePanel(below);
+        }
+        _cursePanel.SetActive(true);
+        // El globo queda centrado sobre (o bajo) la calavera; la punta apunta a ella
+        float halfW = cam.orthographicSize * cam.aspect;
+        float cx = b.center.x;
+        float shift = 0f;
+        float left = cx - _curseBoxWidth * 0.5f, right = cx + _curseBoxWidth * 0.5f;
+        float lim = cam.transform.position.x + halfW - 0.15f, lowLim = cam.transform.position.x - halfW + 0.15f;
+        if (right > lim) shift = lim - right; else if (left < lowLim) shift = lowLim - left;
+        _cursePanel.transform.position = new Vector3(cx + shift, below ? b.min.y - 0.12f : b.max.y + 0.12f, b.center.z);
+        // la punta se mantiene sobre el icono aunque el globo se desplace
+        if (_cursePointer != null) _cursePointer.localPosition = new Vector3(-shift, 0f, 0f);
+    }
+
+    private bool _cursePanelBelow;
+    private float _curseBoxWidth = 5f;
+    private Transform _cursePointer;
+    private static Sprite s_whiteSprite, s_triangleSprite;
+
+    private static Sprite WhiteSprite()
+    {
+        if (s_whiteSprite != null) return s_whiteSprite;
+        var t = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+        var px = new Color32[16]; for (int i = 0; i < 16; i++) px[i] = new Color32(255, 255, 255, 255);
+        t.SetPixels32(px); t.Apply();
+        s_whiteSprite = Sprite.Create(t, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 4f);
+        return s_whiteSprite;
+    }
+
+    private static Sprite TriangleSprite()
+    {
+        if (s_triangleSprite != null) return s_triangleSprite;
+        const int n = 32;
+        var t = new Texture2D(n, n, TextureFormat.RGBA32, false);
+        var px = new Color32[n * n];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                // apunta hacia ABAJO: ancho máximo arriba, punta abajo
+                float half = (n * 0.5f) * (y / (float)(n - 1));
+                px[y * n + x] = Mathf.Abs(x - n * 0.5f + 0.5f) <= half ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
+            }
+        t.SetPixels32(px); t.Apply();
+        s_triangleSprite = Sprite.Create(t, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), n);
+        return s_triangleSprite;
+    }
+
+    /// <summary>Globo cuadrado oscuro con punta hacia la calavera y el texto del efecto de cada maldición.</summary>
+    private void BuildCursePanel(bool below)
+    {
+        _cursePanel = new GameObject("CursePanel");
+        _cursePanel.transform.SetParent(transform, true);
+        var like = _curseSkull;
+        int layer = like.sortingLayerID, order = like.sortingOrder + 200;
+
+        var sb = new System.Text.StringBuilder();
+        foreach (var c in _curseCards)
+        {
+            string txt = !string.IsNullOrEmpty(c.description) ? c.description : (c.passiveTriggers != null && c.passiveTriggers.Count > 0 && !string.IsNullOrEmpty(c.passiveTriggers[0].description) ? c.passiveTriggers[0].description : "");
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append("<color=#C58AF0><b>").Append(c.cardName).Append("</b></color>");
+            if (!string.IsNullOrEmpty(txt)) sb.Append("\n").Append(txt);
+        }
+
+        var tgo = new GameObject("Text");
+        tgo.transform.SetParent(_cursePanel.transform, false);
+        var t = tgo.AddComponent<TextMeshPro>();
+        t.alignment = TextAlignmentOptions.TopLeft;
+        t.color = Color.white;
+        t.enableAutoSizing = false;
+        t.fontSize = 2.6f;
+        t.textWrappingMode = TextWrappingModes.Normal;
+        if (attackText3D != null && attackText3D.font != null) t.font = attackText3D.font;
+        float textW = 4.6f;
+        t.rectTransform.pivot = new Vector2(0f, 1f); // la posición local es la esquina superior izquierda del texto
+        t.rectTransform.sizeDelta = new Vector2(textW, 10f);
+        t.text = sb.ToString();
+        t.ForceMeshUpdate();
+        float textH = Mathf.Max(0.6f, t.preferredHeight);
+        _curseBoxWidth = textW + 0.5f;
+        float boxH = textH + 0.4f;
+        float tip = 0.28f;
+
+        var box = new GameObject("Box");
+        box.transform.SetParent(_cursePanel.transform, false);
+        var bsr = box.AddComponent<SpriteRenderer>();
+        bsr.sprite = WhiteSprite(); bsr.color = new Color(0.06f, 0.04f, 0.1f, 0.96f);
+        bsr.sortingLayerID = layer; bsr.sortingOrder = order;
+        box.transform.localScale = new Vector3(_curseBoxWidth, boxH, 1f);
+        // borde morado fino
+        var edge = new GameObject("Edge");
+        edge.transform.SetParent(_cursePanel.transform, false);
+        var esr = edge.AddComponent<SpriteRenderer>();
+        esr.sprite = WhiteSprite(); esr.color = new Color(0.65f, 0.28f, 0.85f, 1f);
+        esr.sortingLayerID = layer; esr.sortingOrder = order - 1;
+        edge.transform.localScale = new Vector3(_curseBoxWidth + 0.08f, boxH + 0.08f, 1f);
+
+        var ptr = new GameObject("Pointer");
+        ptr.transform.SetParent(_cursePanel.transform, false);
+        _cursePointer = ptr.transform;
+        var psr = ptr.AddComponent<SpriteRenderer>();
+        psr.sprite = TriangleSprite(); psr.color = new Color(0.06f, 0.04f, 0.1f, 0.96f);
+        psr.sortingLayerID = layer; psr.sortingOrder = order;
+        ptr.transform.localScale = new Vector3(tip * 1.4f, tip, 1f);
+
+        // Posiciones relativas al ancla (punto junto a la calavera): arriba => el cuerpo sube; abajo => baja
+        float dir = below ? -1f : 1f;
+        ptr.transform.localPosition = new Vector3(0f, dir * tip * 0.5f, 0f);
+        ptr.transform.localRotation = Quaternion.Euler(0f, 0f, below ? 180f : 0f);
+        float boxCenterY = dir * (tip + boxH * 0.5f);
+        box.transform.localPosition = new Vector3(0f, boxCenterY, 0f);
+        edge.transform.localPosition = new Vector3(0f, boxCenterY, 0f);
+        tgo.transform.localPosition = new Vector3(-textW * 0.5f, boxCenterY + textH * 0.5f, 0f);
+        t.GetComponent<Renderer>().sortingLayerID = layer;
+        t.GetComponent<Renderer>().sortingOrder = order + 1;
+        _cursePanel.SetActive(false);
     }
 
     private static readonly Color DeadCharacterTint = new Color(0.45f, 0.45f, 0.45f, 1f);
@@ -486,6 +883,7 @@ public class PlayerBoardDisplay : MonoBehaviour
     // La habilidad del personaje (loot extra / responder fuera de turno) gastada = carta de personaje girada 90°.
     private void HandleLootStateChanged(PlayerData player)
     {
+        if (IsMyPlayer(player)) UpdateStatusBadges();
         if (!IsMyPlayer(player) || characterCardRenderer == null) return;
         var t = characterCardRenderer.transform;
         DOTween.Kill(CharRotId); // solo el giro anterior; la sacudida de daño sigue su curso
@@ -706,10 +1104,23 @@ public class PlayerBoardDisplay : MonoBehaviour
         var firstEternal = (boundCharSO != null && boundCharSO.eternalItems != null && boundCharSO.eternalItems.Count > 0)
             ? boundCharSO.eternalItems[0]
             : null;
-        if (firstEternal != null && firstEternal.frontSprite != null)
+        // Eden: su eterno es el objeto que eligió, que no está en el personaje sino en sus objetos del jugador
+        CardData edenRuntime = null;
+        if (firstEternal == null && boundPlayer != null)
+            edenRuntime = boundPlayer.activeItems.Find(c => c != null && c.isEternal) ?? boundPlayer.passiveItems.Find(c => c != null && c.isEternal);
+        Sprite eternalSprite = firstEternal != null ? firstEternal.frontSprite : null;
+        string eternalName = firstEternal != null ? firstEternal.cardName : null;
+        if (edenRuntime != null)
+        {
+            eternalSprite = edenRuntime.frontSprite;
+            if (eternalSprite == null && !string.IsNullOrEmpty(edenRuntime.frontSpritePath)) eternalSprite = Resources.Load<Sprite>(edenRuntime.frontSpritePath);
+            if (eternalSprite == null && edenRuntime.sourceScriptableObject != null) eternalSprite = edenRuntime.sourceScriptableObject.frontSprite;
+            eternalName = edenRuntime.cardName;
+        }
+        if (eternalSprite != null)
         {
             eternalItemRenderer.enabled = true;
-            eternalItemRenderer.sprite = firstEternal.frontSprite;
+            eternalItemRenderer.sprite = eternalSprite;
             eternalItemRenderer.color = Color.white;
 
             // Buscar la instancia REAL en juego (con isReady/estado mutable) que
@@ -720,8 +1131,8 @@ public class PlayerBoardDisplay : MonoBehaviour
             CardData runtimeEternal = null;
             if (boundPlayer != null)
             {
-                runtimeEternal = boundPlayer.activeItems.Find(c => c != null && c.isEternal && c.cardName == firstEternal.cardName)
-                    ?? boundPlayer.passiveItems.Find(c => c != null && c.isEternal && c.cardName == firstEternal.cardName);
+                runtimeEternal = boundPlayer.activeItems.Find(c => c != null && c.isEternal && c.cardName == eternalName)
+                    ?? boundPlayer.passiveItems.Find(c => c != null && c.isEternal && c.cardName == eternalName);
             }
 
             var go = eternalItemRenderer.gameObject;
@@ -739,7 +1150,7 @@ public class PlayerBoardDisplay : MonoBehaviour
             }
             else
             {
-                preview.Initialize(firstEternal.frontSprite);
+                preview.Initialize(eternalSprite);
                 var oldDrv = go.GetComponent<TapRotationDriver>(); if (oldDrv != null) { oldDrv.enabled = false; Destroy(oldDrv); }
                 go.transform.localRotation = Quaternion.identity;
                 EnsureCounterBadge(go, null);
@@ -773,8 +1184,8 @@ private void UpdatePlayerName()
 
 private static readonly Color TurnNameColor = new Color(1f, 0.85f, 0.1f, 1f);
 
-private void HandleTurnChangedForNameColor(int playerIndex) { UpdateNameTurnColor(); }
-private void HandlePhaseChangedForNameColor(GamePhase phase) { UpdateNameTurnColor(); }
+private void HandleTurnChangedForNameColor(int playerIndex) { UpdateNameTurnColor(); UpdateDeadStateVisual(); UpdateStatusBadges(); }
+private void HandlePhaseChangedForNameColor(GamePhase phase) { UpdateNameTurnColor(); UpdateDeadStateVisual(); UpdateStatusBadges(); }
 
 /// <summary>Nombre en amarillo si es el turno de este jugador, blanco si no.</summary>
 private void UpdateNameTurnColor()
@@ -816,6 +1227,7 @@ private void UpdateStats()
         return;
     }
 
+    EnsureSoulsClickable();
     int currentSouls = boundPlayer.souls;
     int soulsToWin = GameManager.Instance.GetSoulsToWin();
     if (soulsText3D != null)
@@ -832,6 +1244,25 @@ private void UpdateStats()
 }
 
 
+
+    private bool _soulsClickReady;
+
+    /// <summary>El icono de almas (mundo) abre el menú vertical con las cartas que dieron cada alma.</summary>
+    private void EnsureSoulsClickable()
+    {
+        if (_soulsClickReady || soulsIconRenderer == null || soulsIconRenderer.sprite == null) return;
+        _soulsClickReady = true;
+        var go = soulsIconRenderer.gameObject;
+        var col = go.GetComponent<BoxCollider2D>();
+        if (col == null) col = go.AddComponent<BoxCollider2D>();
+        col.size = soulsIconRenderer.sprite.bounds.size * 1.2f;
+        col.offset = soulsIconRenderer.sprite.bounds.center;
+        var click = go.GetComponent<SoulsIconClick>();
+        if (click == null) click = go.AddComponent<SoulsIconClick>();
+        click.display = this;
+    }
+
+    internal PlayerData BoundPlayerForSouls => boundPlayer;
 
     private Vector2 GetPrefabCardLocalSize()
     {
@@ -1162,6 +1593,17 @@ private void UpdateStats()
         if (go != null) Destroy(go);
     spawnedHandCards.Clear();
 
+    // El nombre del jugador siempre por ENCIMA del abanico de cartas (antes el abanico lo tapaba)
+    if (playerNameText3D != null && characterCardRenderer != null)
+    {
+        var nameRenderer = playerNameText3D.GetComponent<Renderer>();
+        if (nameRenderer != null)
+        {
+            nameRenderer.sortingLayerID = characterCardRenderer.sortingLayerID;
+            nameRenderer.sortingOrder = characterCardRenderer.sortingOrder + 60;
+        }
+    }
+
     if (handFanContainer == null || handCardPrefab == null || boundPlayer == null) return;
 
     int handCount = boundPlayer.hand != null ? boundPlayer.hand.Count : 0;
@@ -1372,5 +1814,20 @@ public class CounterBadgeKeepUpright : MonoBehaviour
     private void LateUpdate()
     {
         transform.rotation = Quaternion.identity;
+    }
+}
+
+/// <summary>Clic en el icono de almas de un jugador (tablero): abre/cierra el visor vertical de las cartas que le dieron almas.</summary>
+public class SoulsIconClick : MonoBehaviour
+{
+    public PlayerBoardDisplay display;
+
+    private void OnMouseUpAsButton()
+    {
+        if (display == null || DiscardBrowserUI.Instance == null) return;
+        if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting) return;
+        if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
+        var p = display.BoundPlayerForSouls;
+        if (p != null) DiscardBrowserUI.Instance.ToggleSouls(p);
     }
 }

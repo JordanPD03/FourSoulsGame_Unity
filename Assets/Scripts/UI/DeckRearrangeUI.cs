@@ -26,6 +26,7 @@ public class DeckRearrangeUI : MonoBehaviour
     private readonly List<TextMeshProUGUI> _badges = new List<TextMeshProUGUI>();
     private Button _confirmButton;
     private bool _submitted;
+    private bool _pickOne;   // El Emperador / El Ermitaño: elegir UNA carta (cima); el resto va al fondo
 
     // Minimizar: clic en un espacio vacío fuera del panel lo oculta; el botón (arriba a la izquierda, con la carta en miniatura) lo reabre
     private bool _minimized;
@@ -48,8 +49,9 @@ public class DeckRearrangeUI : MonoBehaviour
     // ---------------------------------------------------------------- API
 
     /// <summary>Paso 2: ordenar las cartas de la cima (cima -> fondo en el orden original).</summary>
-    public void ShowOrder(DeckType deck, List<CardData> cards)
+    public void ShowOrder(DeckType deck, List<CardData> cards, bool pickOne = false)
     {
+        _pickOne = pickOne;
         if (!EnsureUI() || cards == null) return;
         ClearDynamic();
         _submitted = false;
@@ -58,13 +60,13 @@ public class DeckRearrangeUI : MonoBehaviour
         _badges.Clear();
 
         string deckName = deck == DeckType.Loot ? "Loot" : deck == DeckType.Treasure ? "Tesoros" : deck == DeckType.Room ? "Habitaciones" : "Monstruos";
-        _title.text = $"Sleight of Hand: mazo de {deckName}";
-        _hint.text = "Haz clic en las cartas en el orden que quieres: la 1 queda arriba del mazo";
+        _title.text = pickOne ? $"Mazo de {deckName}: elige la carta de la cima" : $"Sleight of Hand: mazo de {deckName}";
+        _hint.text = pickOne ? "Elige 1 carta: queda arriba del mazo y las demás van al fondo" : "Haz clic en las cartas en el orden que quieres: la 1 queda arriba del mazo";
 
         for (int i = 0; i < cards.Count; i++) AddCardSlot(i, cards[i]);
 
         AddButton("Reiniciar", new Color(0.55f, 0.55f, 0.6f, 1f), () => { _picked.Clear(); RefreshOrder(); });
-        AddButton("Mantener orden", new Color(0.8f, 0.55f, 0.15f, 1f), () =>
+        if (!pickOne) AddButton("Mantener orden", new Color(0.8f, 0.55f, 0.15f, 1f), () =>
         {
             _picked.Clear();
             for (int i = 0; i < _cards.Count; i++) _picked.Add(i);
@@ -190,7 +192,15 @@ public class DeckRearrangeUI : MonoBehaviour
 
     private void Submit()
     {
-        if (_submitted || _cards == null || _picked.Count != _cards.Count) return;
+        if (_pickOne)
+        {
+            if (_submitted || _cards == null || _picked.Count != 1) return;
+            // orden = [elegida, resto en su orden original]: el servidor manda las demás al fondo
+            var ord = new List<int> { _picked[0] };
+            for (int i = 0; i < _cards.Count; i++) if (i != _picked[0]) ord.Add(i);
+            _picked.Clear(); _picked.AddRange(ord);
+        }
+        else if (_submitted || _cards == null || _picked.Count != _cards.Count) return;
         _submitted = true;
         foreach (var b in _buttonsRow.GetComponentsInChildren<Button>()) b.interactable = false;
         _hint.text = "Listo";
@@ -200,6 +210,7 @@ public class DeckRearrangeUI : MonoBehaviour
     private void OnSlotClicked(int index)
     {
         if (_submitted) return;
+        if (_pickOne) { _picked.Clear(); _picked.Add(index); RefreshOrder(); return; }
         int at = _picked.IndexOf(index);
         if (at >= 0) _picked.RemoveAt(at); else _picked.Add(index);
         RefreshOrder();
@@ -214,7 +225,7 @@ public class DeckRearrangeUI : MonoBehaviour
             _badges[i].transform.parent.gameObject.SetActive(pos >= 0);
             if (i < _slotBorders.Count && _slotBorders[i] != null) { if (pos >= 0) UIPulseBorder.Remove(_slotBorders[i]); else UIPulseBorder.Apply(_slotBorders[i].gameObject); }
         }
-        if (_confirmButton != null) _confirmButton.interactable = _cards != null && _picked.Count == _cards.Count;
+        if (_confirmButton != null) _confirmButton.interactable = _cards != null && (_pickOne ? _picked.Count == 1 : _picked.Count == _cards.Count);
     }
 
     // ---------------------------------------------------------------- Construcción

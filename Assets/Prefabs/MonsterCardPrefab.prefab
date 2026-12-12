@@ -662,6 +662,10 @@ MonoBehaviour:
     isReady: 0
     passiveTriggers: []
     triggerSpent: 0
+    monsterKind: 0
+    onRevealEffects: []
+    onDeathEffects: []
+    isGuppy: 0
     rechargeAtEndOfOwnerTurn: 0
     counters: 0
     usableInResponse: 0

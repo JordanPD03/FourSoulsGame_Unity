@@ -748,6 +748,25 @@ public class MonsterSlot : MonoBehaviour
         attackText = null;
     }
 
+    // ---- Color de las estadísticas: rojo mientras un efecto las tenga por encima de su valor inicial ----
+    private readonly System.Collections.Generic.Dictionary<TMP_Text, Color> _statBaseColor = new System.Collections.Generic.Dictionary<TMP_Text, Color>();
+    private static readonly Color BuffedStatColor = new Color(0.9f, 0.1f, 0.1f, 1f);
+
+    /// <summary>Valor inicial de la carta (0 = vida, 1 = dado, 2 = ataque). Si no hay asset de origen, devuelve int.MaxValue (no se tiñe).</summary>
+    private static int BaseStat(CardData c, int which)
+    {
+        var so = c != null ? c.sourceScriptableObject : null;
+        if (so == null) return int.MaxValue;
+        return which == 0 ? so.health : which == 1 ? Mathf.Max(1, so.diceRequirement) : so.attackDamage;
+    }
+
+    private void TintStat(TMP_Text t, int current, int baseValue)
+    {
+        if (t == null) return;
+        if (!_statBaseColor.TryGetValue(t, out var original)) { original = t.color; _statBaseColor[t] = original; }
+        t.color = current > baseValue ? BuffedStatColor : original;
+    }
+
     /// <summary>
     /// Actualiza el display de vida
     /// </summary>
@@ -756,6 +775,7 @@ public class MonsterSlot : MonoBehaviour
         if (healthText != null && CurrentMonster != null)
         {
             healthText.text = CurrentMonster.health.ToString();
+            TintStat(healthText, CurrentMonster.health, BaseStat(CurrentMonster, 0));
             // Debug.Log($"[MonsterSlot] UpdateHealthDisplay: {currentMonster.cardName} - HP: {currentMonster.health}");
         }
         else
@@ -776,6 +796,7 @@ public class MonsterSlot : MonoBehaviour
                     if (objName.Contains("hp") || objName.Contains("health") || objName.Contains("vida"))
                     {
                         txt.text = topOverlay.data.health.ToString();
+                        TintStat(txt, topOverlay.data.health, BaseStat(topOverlay.data, 0));
                     }
                 }
             }
@@ -791,6 +812,7 @@ public class MonsterSlot : MonoBehaviour
         {
             int req = Mathf.Max(1, CurrentMonster.diceRequirement);
             diceText.text = $"{req}+";
+            TintStat(diceText, req, BaseStat(CurrentMonster, 1));
             // Debug.Log($"[MonsterSlot] UpdateDiceDisplay: {currentMonster.cardName} - Dice: {req}+");
         }
         else
@@ -812,6 +834,7 @@ public class MonsterSlot : MonoBehaviour
                     {
                         int req = Mathf.Max(1, topOverlay.data.diceRequirement);
                         txt.text = $"{req}+";
+                        TintStat(txt, req, BaseStat(topOverlay.data, 1));
                     }
                 }
             }
@@ -826,6 +849,7 @@ public class MonsterSlot : MonoBehaviour
         if (attackText != null && CurrentMonster != null)
         {
             attackText.text = CurrentMonster.attackDamage.ToString();
+            TintStat(attackText, CurrentMonster.attackDamage, BaseStat(CurrentMonster, 2));
             // Debug.Log($"[MonsterSlot] UpdateAttackDisplay: {currentMonster.cardName} - ATK: {currentMonster.attackDamage}");
         }
         else
@@ -846,6 +870,7 @@ public class MonsterSlot : MonoBehaviour
                     if (objName.Contains("attack") || objName.Contains("ataque") || objName.Contains("atk"))
                     {
                         txt.text = topOverlay.data.attackDamage.ToString();
+                        TintStat(txt, topOverlay.data.attackDamage, BaseStat(topOverlay.data, 2));
                     }
                 }
             }

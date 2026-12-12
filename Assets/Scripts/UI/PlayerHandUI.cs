@@ -159,10 +159,20 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
             }
         }
 
+        // En un cliente remoto la carta del evento es otra instancia (ResolveCard): si es un descarte, buscar por cardId
+        if (toRemove == null && GameManager.Instance != null && GameManager.Instance.DiscardingFromHand)
+        {
+            foreach (var rect in cards)
+            {
+                uiComp = rect != null ? rect.GetComponent<CardUI>() : null;
+                var cd = uiComp != null ? uiComp.GetCardData() : null;
+                if (cd != null && cd.cardId == cardData.cardId) { toRemove = rect; cardData = cd; break; }
+            }
+        }
         if (toRemove == null) return;
 
         // Si es una carta de Loot usada, animar hacia la pila de descarte usando el sprite de la carta
-        if (cardData.cardType == CardType.Loot && cardData.isSingleUse && GameManager.Instance != null) // los Trinkets no van al descarte
+        if (cardData.cardType == CardType.Loot && GameManager.Instance != null && (cardData.isSingleUse || GameManager.Instance.DiscardingFromHand)) // un Trinket jugado no va al descarte, pero uno descartado de la mano sí
         {
             try
             {
@@ -286,6 +296,23 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
     {
         // Por ejemplo, puedes levantar la carta o mostrar su detalle
         // Debug.Log($"Carta {card.name} fue resaltada.");
+    }
+
+    private bool _discardMarksShown;
+    // Descarte en bloque: las cartas ya elegidas se ven apagadas hasta que se descartan todas
+    private void LateUpdate()
+    {
+        var gm = GameManager.Instance;
+        bool marks = gm != null && gm.IsAwaitingLootDiscardSelection() && gm.HasLootDiscardPicks;
+        if (!marks && !_discardMarksShown) return;
+        _discardMarksShown = marks;
+        foreach (var rect in cards)
+        {
+            if (rect == null) continue;
+            var ui = rect.GetComponent<CardUI>();
+            if (ui == null || ui.cardImage == null) continue;
+            ui.cardImage.color = marks && gm.IsLootDiscardPicked(ui.GetCardData()) ? new Color(0.45f, 0.45f, 0.45f, 1f) : Color.white;
+        }
     }
 
     public void CardClicked(CardUI card)

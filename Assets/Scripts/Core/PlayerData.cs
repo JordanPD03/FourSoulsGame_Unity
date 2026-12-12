@@ -37,6 +37,14 @@ public class PlayerData
 
     /// <summary>Escudo de Yum Heart: previene la próxima instancia de daño que reciba este turno.</summary>
     public bool damageShield = false;
+    /// <summary>"+N a las tiradas de dado hasta el final del turno" (The Empress). Se reinicia al terminar el turno.</summary>
+    public int tempRollBonus = 0;
+    /// <summary>"+N de ataque hasta el final del turno" (bufo temporal: Empress, Blood Lust...). Solo para mostrarlo; el ataque real ya está sumado en attackDamage.</summary>
+    public int tempAttackBonus = 0;
+    /// <summary>"Previene el próximo N de daño este turno" (Dagaz): puntos de daño que aún absorbe. 0 = sin protección de este tipo.</summary>
+    public int damagePrevention = 0;
+    /// <summary>Solo servidor: de qué cartas viene cada bufo de tirada (cada una sale como eslabón en la cadena tras tirar).</summary>
+    public List<KeyValuePair<CardData, int>> tempRollBuffs = new List<KeyValuePair<CardData, int>>();
     public CharacterType character;
     // false hasta que este jugador confirma (o se le resuelve) su elección real de personaje.
     // Mientras esté en false, PlayerBoardDisplay oculta la carta de personaje y el ítem eterno
@@ -125,5 +133,6 @@ public enum CharacterType
     TheLost,
     Lilith,
     Keeper,
-    Apollyon
+    Apollyon,
+    TheForgotten
 }

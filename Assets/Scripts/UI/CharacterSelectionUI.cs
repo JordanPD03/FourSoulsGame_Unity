@@ -105,6 +105,8 @@ public partial class CharacterSelectionUI : MonoBehaviour
     
     private static CharacterSelectionUI instance;
     public static CharacterSelectionUI Instance => instance;
+    /// <summary>True mientras el panel de selección de personaje está en pantalla (no se puede pasar de turno).</summary>
+    public bool IsPanelOpen => selectionPanel != null && selectionPanel.activeInHierarchy;
     private bool isAnimatingSelection = false;
     private bool suppressPerPlayerFade = false;
     

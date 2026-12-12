@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: Curved Horn
   cardType: 0
   description: Trinket - +1 de ataque para tu primera tirada de ataque cada turno
-  frontSprite: {fileID: -1982430028474940135, guid: a8d59dc2d0f764547916e1f33435781d, type: 3}
+  frontSprite: {fileID: 21300000, guid: a8d59dc2d0f764547916e1f33435781d, type: 3}
   backSprite: {fileID: 21300000, guid: db6ac5ca53e217747acbbfe3f6b66ea3, type: 3}
   health: 0
   diceRequirement: 0

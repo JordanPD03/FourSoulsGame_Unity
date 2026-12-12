@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d2ad90b220e7c5247bc0ae4f7f89bcd6, type: 3}
   m_Name: TheForgotten
   m_EditorClassIdentifier: 
-  characterType: 4
+  characterType: 14
   characterName: The Forgotten
   characterCardFront: {fileID: 21300000, guid: d9481c0471f6090439372eee69bc7974, type: 3}
   characterCardBack: {fileID: 21300000, guid: 7d4809df8852d0a49bc6321af1e9124b, type: 3}
