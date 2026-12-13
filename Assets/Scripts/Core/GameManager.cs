@@ -637,6 +637,9 @@ public partial class GameManager : MonoBehaviour
             CreateTestCards();
         }
 
+        // Almas globales: el servidor (u offline) sortea 3; el cliente usa las que le mandó el servidor
+        PrepareBonusSouls();
+
         // Punto de sincronización de red: mazos listos (mezclados o ya aplicados) y
         // personajes ya asignados, pero todavía sin consumir por el resto del setup.
         OnReadyForNetworkSync?.Invoke();
@@ -662,6 +665,19 @@ public partial class GameManager : MonoBehaviour
         // Inicializar tienda de tesoros
         InitializeShop(initialShopSlots);
 
+        // Almas globales: primero se presentan en el centro; recién al terminar se reparte y empieza la partida
+        if (_bonusSouls.Count > 0 && Camera.main != null)
+        {
+            StartCoroutine(BonusSoulsIntroThenFinish(FinishGameSetup));
+            return;
+        }
+        FinishGameSetup();
+        StartBonusSoulWatch();
+    }
+
+    /// <summary>Resto del setup: cartas y monedas iniciales, primera habitación y primer turno (tras la presentación de almas globales).</summary>
+    private void FinishGameSetup()
+    {
         // Dar cartas y monedas iniciales a cada jugador
         SetupStartingResources();
 
@@ -719,6 +735,12 @@ public partial class GameManager : MonoBehaviour
             GrantEdenItem(p);
         }
     }
+
+    internal CharacterDataSO GetCharacterSO(CharacterType type) => FindCharacterSO(type);
+
+    /// <summary>La partida terminó (alguien ganó): nada más se puede hacer y el juego se congela.</summary>
+    public bool IsGameOver { get; private set; }
+    internal void SetGameOver() { IsGameOver = true; }
 
     private CharacterDataSO FindCharacterSO(CharacterType type)
     {
@@ -1766,7 +1788,7 @@ public partial class GameManager : MonoBehaviour
         glow.DOFade(0.85f, 1.3f).SetEase(Ease.InQuad);
         glowGO.transform.DOScale(new Vector3(cardSize.x * 1.22f, cardSize.y * 1.15f, 1f), 1.3f).SetEase(Ease.InQuad);
         white.DOFade(0.95f, 1.3f).SetEase(Ease.InQuad);
-        yield return root.transform.DOShakeRotation(1.3f, new Vector3(0f, 0f, 8f), 24, 90f, false).WaitForCompletion();
+        yield return AcceleratingTremble(root.transform, 1.3f, cardSize.x * 0.035f, 8f).WaitForCompletion(); // temblor que empieza lento y se acelera
         root.transform.localRotation = Quaternion.identity;
 
         // 3) Se da vuelta: se cierra de lado, cambia al frente (estallido de chispas) y se abre ya revelada
@@ -1781,6 +1803,7 @@ public partial class GameManager : MonoBehaviour
         white.DOFade(0f, 0.45f);
         glow.DOFade(0f, 0.9f);
         root.transform.DOPunchScale(Vector3.one * 0.08f, 0.3f, 6, 0.6f);
+        root.transform.DOShakePosition(0.35f, new Vector3(cardSize.x * 0.03f, cardSize.y * 0.02f, 0f), 28, 90f, false, true); // pequeño temblor al revelarse
         yield return new WaitForSeconds(1.4f); // se lee qué tesoro salió
 
         // 4) Vuela al tablero del comprador, achicándose al tamaño de los objetos del tablero (el fondo se aclara)
@@ -1801,6 +1824,27 @@ public partial class GameManager : MonoBehaviour
         Destroy(dimGO);
         board.SuppressItemRefresh(false);
         board.ForceRefreshItems();
+    }
+
+    /// <summary>
+    /// Temblor que empieza lento y se va acelerando (y un poco más fuerte) hasta el final; al terminar la carta queda en su
+    /// posición y rotación originales. posAmp = desplazamiento máximo (mundo), rotAmp = grados máximos.
+    /// </summary>
+    internal static Tween AcceleratingTremble(Transform t, float duration, float posAmp, float rotAmp)
+    {
+        Vector3 basePos = t.position;
+        Quaternion baseRot = t.localRotation;
+        const float f0 = 2.5f, f1 = 16f; // vibraciones por segundo al inicio / al final
+        return DOVirtual.Float(0f, 1f, duration, k =>
+        {
+            if (t == null) return;
+            float time = k * duration;
+            float phase = 2f * Mathf.PI * (f0 * time + (f1 - f0) * time * time / (2f * duration)); // frecuencia creciente
+            float amp = Mathf.Lerp(0.45f, 1f, k);
+            t.position = basePos + new Vector3(Mathf.Sin(phase) * posAmp * amp, Mathf.Sin(phase * 1.31f + 1.2f) * posAmp * 0.6f * amp, 0f);
+            t.localRotation = baseRot * Quaternion.Euler(0f, 0f, Mathf.Sin(phase * 0.87f + 0.5f) * rotAmp * amp);
+        }).SetEase(Ease.Linear).OnComplete(() => { if (t != null) { t.position = basePos; t.localRotation = baseRot; } })
+          .OnKill(() => { if (t != null) { t.position = basePos; t.localRotation = baseRot; } });
     }
 
     private static Sprite s_plainWhite;
@@ -2210,6 +2254,13 @@ public partial class GameManager : MonoBehaviour
     /// Reconstruye la mano visual para el jugador dado (para simulación local de multijugador).
     /// Elimina las cartas actuales del PlayerHandUI y crea nuevas basadas en player.hand.
     /// </summary>
+    /// <summary>Cliente remoto: carta descartada por el servidor de MI mano → vuela del abanico al descarte (si no se encuentra, se reconstruye la mano).</summary>
+    internal void Network_RemoveOwnHandCardWithFlight(PlayerData player, CardData card)
+    {
+        if (player == null) return;
+        if (playerHandUI == null || card == null || !playerHandUI.RemoveCardFlyingToDiscard(player, card)) RebuildHandUIForPlayer(player);
+    }
+
     public void RebuildHandUIForPlayer(PlayerData player)
     {
         if (playerHandUI == null || cardPrefab == null || player == null) return;
@@ -2407,6 +2458,7 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public void EndCurrentTurn()
     {
+        if (SetupIntroRunning || IsGameOver) return; // la partida aún no empezó (presentación de almas globales) o ya terminó
         if (pvpInProgress && GetCurrentPlayer() != null && GetCurrentPlayer().health > 0) return; // ataque a un jugador en curso
         // No permitir terminar turno en medio de un combate
         if (isInCombat)
@@ -3506,6 +3558,7 @@ public partial class GameManager : MonoBehaviour
 
     public bool CanPerformAction(PlayerData player, string actionType)
     {
+        if (SetupIntroRunning || IsGameOver) return false; // presentación de almas globales en curso / partida terminada
         // No es el turno del jugador
         if (players[currentPlayerIndex] != player)
             return false;
@@ -3631,6 +3684,7 @@ public partial class GameManager : MonoBehaviour
                     // calcular el faltante acá.
                     MonsterSlotManager.Instance.HealMonster(slot, int.MaxValue);
                 }
+                if (slot != null) slot.HealCoveredMonstersToFull(); // los de debajo de una pila también se curan
             }
         }
         // HealPlayer ya dispara OnPlayerHealthChanged (mirrored normalmente). HealMonster no
@@ -3916,6 +3970,7 @@ public partial class GameManager : MonoBehaviour
         AddConfig(treasureDeckConfig);
         AddConfig(monsterDeckConfig);
         AddConfig(GetRoomDeckConfig());
+        AddBonusSoulsToRegistry(registry); // almas globales (no están en ningún mazo)
 
         // Objetos ETERNOS de los personajes: no están en ningún mazo, así que sin esto
         // ResolveCard(cardId) devolvía null para ellos en los clientes remotos (no se podía

@@ -45,6 +45,21 @@ public partial class CardPreviewUI : MonoBehaviour
     private MonsterSlot currentSelectedMonster;
     private bool isShowing = false;
     public bool IsPreviewShowing => isShowing;
+    /// <summary>Última carta abierta con ShowCardData (para saber si un aviso sigue mostrando la misma carta).</summary>
+    public CardData LastShownData { get; private set; }
+
+    /// <summary>
+    /// Animaciones grandes en pantalla (presentación de almas globales, alma ganada, revelado de tesoro) o pantalla de victoria:
+    /// las cartas de la mesa no muestran preview ni se pueden pulsar.
+    /// </summary>
+    public static bool BoardInputLocked
+    {
+        get
+        {
+            var gm = GameManager.Instance;
+            return GameManager.TreasureRevealActive || (gm != null && (gm.SetupIntroRunning || gm.IsGameOver));
+        }
+    }
 
     /// <summary>Sube la vista previa (y sus botones/paneles) por encima de cualquier otro panel de su mismo canvas (p.ej. la cadena).</summary>
     /// <summary>
@@ -78,6 +93,7 @@ public partial class CardPreviewUI : MonoBehaviour
 
     public static bool IsPreviewSuppressed()
     {
+        if (BoardInputLocked) return true;
         return Time.realtimeSinceStartup < s_previewSuppressUntil;
     }
 
@@ -496,6 +512,7 @@ public partial class CardPreviewUI : MonoBehaviour
         // Las habitaciones son horizontales: usan su propia vista previa (con su proporción real)
         if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null) { RoomUI.Instance.ShowPreview(data); return; }
         if (data == null || previewImage == null) return;
+        LastShownData = data;
 
         // Si hay una carta de la mano seleccionada, deseleccionarla primero
         if (currentSelectedCard != null)

@@ -65,6 +65,7 @@ public class NetworkGameBridge : NetworkBehaviour
     // Cliente: si ya mandé mi elección de personaje pero todavía faltan otros jugadores.
     private bool _awaitingOtherPlayersCharacterChoice = false;
     private int _edenItemId = -1, _cachedEdenItemId = -1;
+    private int[] _cachedBonusSoulIds = new int[0];
     private int _edenPickAnswer = -2; // -2 = sin respuesta
 
     private void Awake()
@@ -373,6 +374,8 @@ public class NetworkGameBridge : NetworkBehaviour
         CharacterSelectionUI.Instance?.HideSelectionPanel();
         _awaitingOtherPlayersCharacterChoice = false;
         gm.ContinueGameSetup();
+        // Presentación de almas globales: el reparto y el primer turno ocurren al terminar; recién ahí se sigue
+        while (gm.SetupIntroRunning) yield return null;
 
         // ContinueGameSetup() arma la mano inicial con RebuildCurrentPlayerHandUI(), que
         // NUNCA vincula (BindToPlayer) el componente de mano a nadie — en hotseat esto no
@@ -654,6 +657,7 @@ public class NetworkGameBridge : NetworkBehaviour
         gm.OnMonsterDiscardFlight += Server_OnMonsterDiscardFlight;
         gm.OnPvpMarkerChanged += Server_OnPvpMarkerChanged;
         gm.OnSoulCollected += Server_OnSoulCollected;
+        gm.OnBonusSoulWon += Server_OnBonusSoulWon;
         gm.OnPlayerDamaged += Server_OnPlayerDamaged;
         gm.OnPlayerDied += Server_OnPlayerDied;
         gm.OnPlayerWon += Server_OnPlayerWon;
@@ -725,6 +729,7 @@ public class NetworkGameBridge : NetworkBehaviour
         gm.OnMonsterDiscardFlight -= Server_OnMonsterDiscardFlight;
         gm.OnPvpMarkerChanged -= Server_OnPvpMarkerChanged;
         gm.OnSoulCollected -= Server_OnSoulCollected;
+        gm.OnBonusSoulWon -= Server_OnBonusSoulWon;
         gm.OnPlayerDamaged -= Server_OnPlayerDamaged;
         gm.OnPlayerDied -= Server_OnPlayerDied;
         gm.OnPlayerWon -= Server_OnPlayerWon;
@@ -778,19 +783,20 @@ public class NetworkGameBridge : NetworkBehaviour
         _cachedMonsterIds = monsterList.ToArray();
         _cachedRoomIds = roomList.ToArray();
         _cachedEdenItemId = _edenItemId;
+        _cachedBonusSoulIds = gm.GetBonusSoulIds();
         _setupBroadcasted = true;
 
-        InitialSetupClientRpc(_cachedCharacters, _cachedLootIds, _cachedTreasureIds, _cachedMonsterIds, _cachedRoomIds, _cachedEdenItemId);
+        InitialSetupClientRpc(_cachedCharacters, _cachedLootIds, _cachedTreasureIds, _cachedMonsterIds, _cachedRoomIds, _cachedEdenItemId, _cachedBonusSoulIds);
     }
 
     private void SendInitialSetupToClient(ulong clientId)
     {
         var rpcParams = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } } };
-        InitialSetupClientRpc(_cachedCharacters, _cachedLootIds, _cachedTreasureIds, _cachedMonsterIds, _cachedRoomIds, _cachedEdenItemId, rpcParams);
+        InitialSetupClientRpc(_cachedCharacters, _cachedLootIds, _cachedTreasureIds, _cachedMonsterIds, _cachedRoomIds, _cachedEdenItemId, _cachedBonusSoulIds ?? new int[0], rpcParams);
     }
 
     [ClientRpc]
-    private void InitialSetupClientRpc(int[] characters, int[] lootIds, int[] treasureIds, int[] monsterIds, int[] roomIds, int edenItemId, ClientRpcParams rpcParams = default)
+    private void InitialSetupClientRpc(int[] characters, int[] lootIds, int[] treasureIds, int[] monsterIds, int[] roomIds, int edenItemId, int[] bonusSoulIds, ClientRpcParams rpcParams = default)
     {
         if (IsServer) return; // el host ya corrió su propio setup real
 
@@ -817,6 +823,7 @@ public class NetworkGameBridge : NetworkBehaviour
         gm.ApplySyncedDecks(new List<int>(lootIds), new List<int>(treasureIds), new List<int>(monsterIds), new List<int>(roomIds ?? new int[0]), _cardRegistry);
 
         gm.SetEdenItem(edenItemId, _cardRegistry);
+        gm.SetPendingBonusSoulIds(bonusSoulIds ?? new int[0]);
 
         // Corre el setup real (ítems eternos, slots de monstruos, tienda, manos, primer turno)
         // de forma determinista, ya que los mazos y personajes son idénticos a los del servidor.
@@ -824,12 +831,29 @@ public class NetworkGameBridge : NetworkBehaviour
 
         // RebuildCurrentPlayerHandUI() (llamado dentro de ContinueGameSetup) vincula la mano
         // visual al jugador ACTUAL de turno (jugador 0), no necesariamente al mío. Corregirlo
-        // apuntando mi mano al jugador que realmente controlo.
-        if (LocalPlayerIndex >= 0)
+        // apuntando mi mano al jugador que realmente controlo (tras la presentación de almas globales, cuando ya se repartió).
+        StartCoroutine(RebindLocalHandAfterIntro());
+    }
+
+    private System.Collections.IEnumerator RebindLocalHandAfterIntro()
+    {
+        var gm = GameManager.Instance;
+        while (gm != null && gm.SetupIntroRunning) yield return null;
+        if (gm != null && LocalPlayerIndex >= 0)
         {
             var me = gm.GetPlayer(LocalPlayerIndex);
             if (me != null) gm.RebuildHandUIForPlayer(me);
         }
+    }
+
+    // ---- Almas globales ----
+    private void Server_OnBonusSoulWon(int index, PlayerData p) => BonusSoulWonClientRpc(index, PlayerIndex(p));
+
+    [ClientRpc]
+    private void BonusSoulWonClientRpc(int index, int playerIndex)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.Network_MirrorBonusSoulWon(index, GameManager.Instance.GetPlayer(playerIndex));
     }
 
     private CardData ResolveCard(int cardId)
@@ -1617,8 +1641,11 @@ public class NetworkGameBridge : NetworkBehaviour
         int idx = (handIndex >= 0 && handIndex < player.hand.Count && player.hand[handIndex] != null && player.hand[handIndex].cardId == cardId)
             ? handIndex
             : player.hand.FindIndex(c => c != null && c.cardId == cardId);
+        CardData removed = idx >= 0 ? player.hand[idx] : null;
         if (idx >= 0) player.hand.RemoveAt(idx);
-        RefreshMyHandVisual(playerIndex);
+        // La carta sale del abanico volando al descarte (antes la mano se reconstruía de golpe, sin animación)
+        if (playerIndex == LocalPlayerIndex) GameManager.Instance.Network_RemoveOwnHandCardWithFlight(player, removed);
+        else RefreshMyHandVisual(playerIndex);
         // Este camino no dispara OnCardPlayed/OnCardDiscarded en el cliente: avisar al abanico de mini-cartas del tablero (la propia mano también)
         GameManager.Instance.Network_MirrorHandCountChanged(playerIndex, player.hand.Count);
     }
@@ -2176,8 +2203,7 @@ public class NetworkGameBridge : NetworkBehaviour
     {
         var slots = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
         if (slots == null) return;
-        var ids = slots.Select(s => (s != null && s.HasMonster()) ? s.GetMonsterData().cardId : -1).ToArray();
-        MonsterSlotsSnapshotClientRpc(ids);
+        SendMonsterSlotStacks(slots);
         // El cliente reconstruye la carta desde su asset (vida/ataque/dado de fábrica): si el monstruo visible ya tenía daño o
         // bufos (p.ej. vuelve a verse tras quitarse un evento que lo tapaba), se le mandan sus valores reales
         for (int i = 0; i < slots.Count; i++)
@@ -2320,8 +2346,7 @@ public class NetworkGameBridge : NetworkBehaviour
         // mientras el combate ya estaba en curso contra el nuevo.
         if (slots != null)
         {
-            var ids = slots.Select(s => (s != null && s.HasMonster()) ? s.GetMonsterData().cardId : -1).ToArray();
-            MonsterSlotsSnapshotClientRpc(ids);
+            SendMonsterSlotStacks(slots);
         }
 
         CombatStartedClientRpc(PlayerIndex(p), slotIndex);
@@ -2360,8 +2385,7 @@ public class NetworkGameBridge : NetworkBehaviour
         // slots tal como quedaron; el cliente solo reconstruye los que realmente cambiaron.
         if (slots != null)
         {
-            var ids = slots.Select(s => (s != null && s.HasMonster()) ? s.GetMonsterData().cardId : -1).ToArray();
-            MonsterSlotsSnapshotClientRpc(ids);
+            SendMonsterSlotStacks(slots);
         }
     }
 
@@ -2971,6 +2995,90 @@ public class NetworkGameBridge : NetworkBehaviour
         GameManager.Instance.PlayMonsterDiscardFlight(card, slot.transform.position);
     }
 
+    /// <summary>
+    /// Servidor: manda la PILA completa de cada espacio (base + monstruos colocados encima desde el mazo), no solo la carta de arriba.
+    /// counts[i] = cartas del espacio i; ids = por espacio, primero la base (-1 si no hay) y luego las de encima en orden.
+    /// </summary>
+    private void SendMonsterSlotStacks(List<MonsterSlot> slots)
+    {
+        if (!IsServer || slots == null) return;
+        var counts = new List<int>();
+        var ids = new List<int>();
+        foreach (var sl in slots)
+        {
+            if (sl == null) { counts.Add(1); ids.Add(-1); continue; }
+            var baseCard = sl.GetBaseMonster();
+            var over = sl.GetOverlayMonsters();
+            counts.Add(1 + over.Count);
+            ids.Add(baseCard != null ? baseCard.cardId : -1);
+            foreach (var o in over) ids.Add(o != null ? o.cardId : -1);
+        }
+        MonsterSlotStacksClientRpc(counts.ToArray(), ids.ToArray());
+    }
+
+    [ClientRpc]
+    private void MonsterSlotStacksClientRpc(int[] counts, int[] ids)
+    {
+        if (IsServer) return;
+        var mgr = MonsterSlotManager.Instance;
+        var slots = mgr != null ? mgr.GetAllSlots() : null;
+        if (slots == null) return;
+        while (slots.Count < counts.Length)
+        {
+            if (!mgr.AddMonsterSlot(false)) break;
+            slots = mgr.GetAllSlots(); // GetAllSlots devuelve una copia
+        }
+        int p = 0;
+        for (int i = 0; i < counts.Length; i++)
+        {
+            int n = counts[i];
+            int baseId = p < ids.Length ? ids[p] : -1;
+            var over = new List<int>();
+            for (int k = 1; k < n && p + k < ids.Length; k++) over.Add(ids[p + k]);
+            p += n;
+            if (i >= slots.Count || slots[i] == null) continue;
+            ApplySlotStack(mgr, slots[i], baseId, over);
+        }
+    }
+
+    /// <summary>Cliente: deja el espacio con esa pila. Si solo se agregó/quitó arriba, se agrega/quita esa carta (sin reconstruir lo de abajo).</summary>
+    private void ApplySlotStack(MonsterSlotManager mgr, MonsterSlot slot, int baseId, List<int> over)
+    {
+        var curBase = slot.GetBaseMonster();
+        int curBaseId = curBase != null ? curBase.cardId : -1;
+        var curOver = slot.GetOverlayMonsters();
+        if (curBaseId == baseId)
+        {
+            int common = 0;
+            while (common < curOver.Count && common < over.Count && curOver[common] != null && curOver[common].cardId == over[common]) common++;
+            if (common == curOver.Count)
+            {
+                // Se colocaron cartas encima: se agregan las nuevas
+                for (int k = common; k < over.Count; k++) AddOverlayLocal(mgr, slot, over[k]);
+                return;
+            }
+            if (common == over.Count)
+            {
+                // Se quitaron las de arriba (murieron / se descartó el evento): se quitan, queda visible la de abajo
+                for (int k = curOver.Count; k > common; k--) slot.RemoveTopMonsterOnly();
+                return;
+            }
+        }
+        // Cambió la base u otra cosa: se reconstruye el espacio entero
+        slot.ClearMonster();
+        var b = ResolveCard(baseId);
+        if (b != null) mgr.SetMonsterDirect(slot, b);
+        foreach (var id in over) AddOverlayLocal(mgr, slot, id);
+    }
+
+    private void AddOverlayLocal(MonsterSlotManager mgr, MonsterSlot slot, int cardId)
+    {
+        var c = ResolveCard(cardId);
+        if (c == null) return;
+        var obj = mgr.CreateMonsterCardObject(c);
+        if (obj != null) slot.SetMonsterOverlay(c, obj);
+    }
+
     [ClientRpc]
     private void MonsterSlotsSnapshotClientRpc(int[] cardIds)
     {
@@ -3050,6 +3158,7 @@ public class NetworkGameBridge : NetworkBehaviour
         for (int i = 0; i < slots.Count && i < healths.Length; i++)
         {
             var slot = slots[i];
+            if (slot != null) slot.HealCoveredMonstersToFull(); // fin de turno: los tapados también recuperan su vida
             if (slot != null && slot.HasMonster() && healths[i] >= 0)
             {
                 slot.GetMonsterData().health = healths[i];

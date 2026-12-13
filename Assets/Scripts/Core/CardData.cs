@@ -81,6 +81,9 @@ public class CardData
     public System.Collections.Generic.List<CardEffect> onDeathEffects = new System.Collections.Generic.List<CardEffect>();
     // Objeto de Guppy (Devil Deal busca uno en el mazo de Tesoros)
     public bool isGuppy = false;
+    // Alma global: meta para ganarla (ver BonusSoulCondition)
+    public BonusSoulCondition bonusSoulCondition = BonusSoulCondition.None;
+    public int bonusSoulThreshold = 0;
     /// <summary>The Dead Cat: si fueras a recibir daño con contadores sobre él, remueve esa cantidad y previene ese daño.</summary>
     public bool preventsDamageWithCounters = false;
 
@@ -133,6 +136,15 @@ public class CardData
 /// Tipos de cartas en Four Souls
 /// </summary>
 public enum MonsterKind { Normal = 0, Event = 1, Curse = 2 }
+
+/// <summary>Meta de un alma global (Bonus Soul): el primer jugador que la cumpla gana esa alma.</summary>
+public enum BonusSoulCondition
+{
+    None,
+    Coins,          // tener N¢ o más (Soul of Greed)
+    LootInHand,     // tener N o más cartas de Loot en la mano (Soul of Gluttony)
+    GuppyItems      // controlar N o más objetos de Guppy (Soul of Guppy)
+}
 
 public enum CardType
 {

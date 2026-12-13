@@ -472,7 +472,15 @@ public class PlayerBoardDisplay : MonoBehaviour
             if (_curseSkull == null)
             {
                 var sk = PurpleSkullSprite();
-                if (sk != null) _curseSkull = NewBadgeSprite(transform, "CurseSkull", sk, nameR, 2);
+                if (sk != null)
+                {
+                    _curseSkull = NewBadgeSprite(transform, "CurseSkull", sk, nameR, 2);
+                    // Clic en la calavera: lista de las maldiciones (con su vista previa al elegir una)
+                    var col = _curseSkull.gameObject.AddComponent<BoxCollider2D>();
+                    col.size = sk.bounds.size * 1.2f;
+                    col.offset = sk.bounds.center;
+                    _curseSkull.gameObject.AddComponent<CurseIconClick>().display = this;
+                }
             }
             if (_curseSkull != null)
             {
@@ -1855,6 +1863,20 @@ public class CounterBadgeKeepUpright : MonoBehaviour
 }
 
 /// <summary>Clic en el icono de almas de un jugador (tablero): abre/cierra el visor vertical de las cartas que le dieron almas.</summary>
+public class CurseIconClick : MonoBehaviour
+{
+    public PlayerBoardDisplay display;
+
+    private void OnMouseUpAsButton()
+    {
+        if (display == null || DiscardBrowserUI.Instance == null) return;
+        if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting) return;
+        if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
+        var p = display.BoundPlayerForSouls;
+        if (p != null) DiscardBrowserUI.Instance.ToggleCurses(p);
+    }
+}
+
 public class SoulsIconClick : MonoBehaviour
 {
     public PlayerBoardDisplay display;

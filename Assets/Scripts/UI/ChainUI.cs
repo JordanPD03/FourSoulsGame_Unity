@@ -96,6 +96,8 @@ public class ChainUI : MonoBehaviour
     // Minimizar: clic en un espacio vacío fuera del panel la oculta; el botón de cadena (arriba a la izquierda) la reabre
     private bool _minimized;
     private RectTransform _toggleRoot;
+    /// <summary>¿Se ve el botón de la cadena? (el de almas globales se corre debajo de él).</summary>
+    public bool ToggleVisible => _toggleRoot != null && _toggleRoot.gameObject.activeInHierarchy;
     private TextMeshProUGUI _toggleCount;
     private static Sprite s_chainIcon;
 
@@ -191,6 +193,8 @@ public class ChainUI : MonoBehaviour
 
     private void HandleLinkResolving(ChainLink l)
     {
+        // Jugada sin cadena visible (nadie podía responder): igual se muestra la carta un momento para que todos sepan qué se usó
+        if (!_shown && l != null && l.card != null && l.kind != ChainLinkKind.Roll) AnnounceSilentLink(l.card);
         _resolvingPhase = true;
         var e = Find(l.id);
         if (e == null) return;
@@ -213,6 +217,26 @@ public class ChainUI : MonoBehaviour
             }
         }
         _sig = 0;
+    }
+
+    private Coroutine _silentAnnounce;
+    private void AnnounceSilentLink(CardData card)
+    {
+        var prev = CardPreviewUI.Instance;
+        if (prev == null || CardPreviewUI.BoardInputLocked) return;
+        if (prev.IsPreviewShowing && prev.LastShownData != null && prev.LastShownData.cardId == card.cardId) return; // ya se está viendo (aviso de carta usada)
+        if (prev.IsPreviewShowing) return; // alguien está mirando otra carta: no se la cambiamos
+        prev.ShowCardData(card);
+        if (_silentAnnounce != null) StopCoroutine(_silentAnnounce);
+        _silentAnnounce = StartCoroutine(HideSilentAnnounce(card));
+    }
+
+    private System.Collections.IEnumerator HideSilentAnnounce(CardData card)
+    {
+        yield return new WaitForSecondsRealtime(2f);
+        var prev = CardPreviewUI.Instance;
+        if (prev != null && prev.IsPreviewShowing && prev.LastShownData == card) prev.HidePreview();
+        _silentAnnounce = null;
     }
 
     private void HandleLinkCancelled(ChainLink l)

@@ -29,6 +29,16 @@ public class DiscardBrowserUI : MonoBehaviour
     private int _lastCount = -1;
     private CardData _lastTop;
     private CardData _selected;
+    private bool _cursesMode;          // con _soulsPlayer: lista las MALDICIONES de ese jugador en vez de sus almas
+    private List<CardData> PlayerList() => _cursesMode ? CurseList(_soulsPlayer) : _soulsPlayer.soulCards;
+    private static List<CardData> CurseList(PlayerData p)
+    {
+        var list = new List<CardData>();
+        if (p == null) return list;
+        if (p.passiveItems != null) foreach (var c in p.passiveItems) if (GameManager.IsCurse(c)) list.Add(c);
+        if (p.activeItems != null) foreach (var c in p.activeItems) if (GameManager.IsCurse(c)) list.Add(c);
+        return list;
+    }
     private PlayerData _soulsPlayer;   // != null = modo "almas de un jugador" (cartas que le dieron cada alma)
     private float _closedAt = -10f;
 
@@ -50,7 +60,7 @@ public class DiscardBrowserUI : MonoBehaviour
         if (!_open || GameManager.Instance == null) return;
         if (_soulsPlayer != null)
         {
-            if (_soulsPlayer.soulCards.Count != _lastCount) Rebuild();
+            if (PlayerList().Count != _lastCount) Rebuild();
             if (Input.GetKeyDown(KeyCode.Escape)) Close();
             if (Input.GetMouseButtonDown(0) && Time.frameCount != _openedFrame && !PointerOverPanel()) Close();
             return;
@@ -82,14 +92,21 @@ public class DiscardBrowserUI : MonoBehaviour
     }
 
     /// <summary>Lista vertical de las cartas que dieron cada alma a 'player' (monstruos, Lost Soul, The Bone...). Con 0 almas no abre nada.</summary>
-    public void ToggleSouls(PlayerData player)
+    public void ToggleSouls(PlayerData player) => TogglePlayerList(player, false);
+
+    /// <summary>Lista vertical de las maldiciones de 'player' (clic en la calavera morada de su tablero).</summary>
+    public void ToggleCurses(PlayerData player) => TogglePlayerList(player, true);
+
+    private void TogglePlayerList(PlayerData player, bool curses)
     {
         if (player == null) return;
-        if (_open && _soulsPlayer == player) { Close(); return; }
+        if (_open && _soulsPlayer == player && _cursesMode == curses) { Close(); return; }
         // el clic fuera ya cerró el visor al pulsar; el botón dispara al soltar: no reabrir en ese mismo clic
-        if (_soulsPlayer == player && Time.unscaledTime - _closedAt < 0.4f) return;
-        if (player.soulCards == null || player.soulCards.Count == 0) { if (_open) Close(); return; }
+        if (_soulsPlayer == player && _cursesMode == curses && Time.unscaledTime - _closedAt < 0.4f) return;
+        var list = curses ? CurseList(player) : player.soulCards;
+        if (list == null || list.Count == 0) { if (_open) Close(); return; }
         if (GameManager.Instance == null || !EnsureUI()) return;
+        _cursesMode = curses;
         _soulsPlayer = player;
         _selected = null;
         _open = true;
@@ -141,9 +158,11 @@ public class DiscardBrowserUI : MonoBehaviour
         var gm = GameManager.Instance;
         if (_soulsPlayer != null)
         {
-            var souls = _soulsPlayer.soulCards;
+            var souls = PlayerList();
             _lastCount = souls.Count;
-            _title.text = $"Almas de {_soulsPlayer.playerName}\n<size=70%>{souls.Count} {(souls.Count == 1 ? "alma" : "almas")}</size>";
+            _title.text = _cursesMode
+                ? $"Maldiciones de {_soulsPlayer.playerName}\n<size=70%>{souls.Count} {(souls.Count == 1 ? "maldición" : "maldiciones")}</size>"
+                : $"Almas de {_soulsPlayer.playerName}\n<size=70%>{souls.Count} {(souls.Count == 1 ? "alma" : "almas")}</size>";
             for (int i = _content.childCount - 1; i >= 0; i--) Destroy(_content.GetChild(i).gameObject);
             if (souls.Count == 0) { Close(); return; }
             for (int i = souls.Count - 1; i >= 0; i--) AddThumb(souls[i]); // la más reciente arriba

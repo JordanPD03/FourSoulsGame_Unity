@@ -438,6 +438,31 @@ public class MonsterSlot : MonoBehaviour
         if (col != null) col.enabled = enabled;
     }
 
+    /// <summary>El monstruo base del espacio (debajo de todo); null si no hay (p.ej. solo hay cartas colocadas desde el mazo).</summary>
+    public CardData GetBaseMonster() => currentMonster;
+
+    /// <summary>Monstruos colocados encima (de abajo hacia arriba).</summary>
+    public List<CardData> GetOverlayMonsters()
+    {
+        var list = new List<CardData>();
+        foreach (var o in overlayStack) list.Add(o.data);
+        return list;
+    }
+
+    /// <summary>Fin de turno: los monstruos TAPADOS (debajo de la carta de arriba) también recuperan toda su vida.</summary>
+    public void HealCoveredMonstersToFull()
+    {
+        var top = CurrentMonster;
+        if (currentMonster != null && currentMonster != top) HealToFull(currentMonster);
+        foreach (var o in overlayStack) if (o.data != null && o.data != top) HealToFull(o.data);
+    }
+
+    private static void HealToFull(CardData m)
+    {
+        if (m == null || m.sourceScriptableObject == null) return;
+        if (m.health < m.sourceScriptableObject.health) m.health = m.sourceScriptableObject.health;
+    }
+
     public bool HasOverlay()
     {
         return overlayStack.Count > 0;

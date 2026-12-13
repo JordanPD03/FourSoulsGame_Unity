@@ -135,6 +135,14 @@ public class CardDataSOEditor : Editor
         {
             DrawMonsterSection();
         }
+        else if (type == CardType.Bonus)
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Alma global (Bonus Soul)", EditorStyles.boldLabel);
+            Field(serializedObject.FindProperty("bonusSoulCondition"), new GUIContent("Meta"));
+            Field(serializedObject.FindProperty("bonusSoulThreshold"), new GUIContent("Cantidad"));
+            EditorGUILayout.HelpBox("Para entrar al sorteo, el asset debe estar en Resources/BonusSouls. Se eligen 3 al azar por partida.", MessageType.Info);
+        }
 
         // Common properties
         EditorGUILayout.Space();

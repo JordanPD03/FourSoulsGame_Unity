@@ -48,6 +48,7 @@ public static class PanelMinimizeUtil
     /// <summary>¿El mouse está sobre un panel visible que tapa el tablero? Úsalo al inicio de los OnMouseDown/OnMouseEnter de objetos del mundo.</summary>
     public static bool IsPointerOverBlockingPanel()
     {
+        if (CardPreviewUI.BoardInputLocked) return true; // animación de almas/tesoro o victoria: la mesa no responde
         Vector2 mouse = Input.mousePosition;
         // Un elemento de UI clicable (carta del abanico, botón...) bajo el puntero tiene prioridad sobre los objetos del tablero que hay detrás
         if (EventSystem.current != null)

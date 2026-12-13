@@ -666,6 +666,8 @@ MonoBehaviour:
     onRevealEffects: []
     onDeathEffects: []
     isGuppy: 0
+    bonusSoulCondition: 0
+    bonusSoulThreshold: 0
     preventsDamageWithCounters: 0
     rechargeAtEndOfOwnerTurn: 0
     counters: 0

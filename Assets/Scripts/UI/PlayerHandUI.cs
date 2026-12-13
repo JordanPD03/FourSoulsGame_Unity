@@ -143,7 +143,17 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         TryRemoveCardFromHandUI(cardData);
     }
 
-    private void TryRemoveCardFromHandUI(CardData cardData)
+    /// <summary>Cliente remoto: el servidor descartó esta carta de MI mano (Dice Room, penalización...): sale del abanico volando al descarte.
+    /// Devuelve false si no estaba en el abanico (quien llama reconstruye la mano).</summary>
+    public bool RemoveCardFlyingToDiscard(PlayerData player, CardData cardData)
+    {
+        if (!IsBoundPlayer(player) || cardData == null) return false;
+        int before = cards.Count;
+        TryRemoveCardFromHandUI(cardData, true);
+        return cards.Count < before;
+    }
+
+    private void TryRemoveCardFromHandUI(CardData cardData, bool forceDiscardFlight = false)
     {
         if (cardData == null) return;
 
@@ -160,7 +170,7 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         }
 
         // En un cliente remoto la carta del evento es otra instancia (ResolveCard): si es un descarte, buscar por cardId
-        if (toRemove == null && GameManager.Instance != null && GameManager.Instance.DiscardingFromHand)
+        if (toRemove == null && GameManager.Instance != null && (GameManager.Instance.DiscardingFromHand || forceDiscardFlight))
         {
             foreach (var rect in cards)
             {
@@ -173,7 +183,7 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
 
         bool flying = false;
         // Si es una carta de Loot usada, animar hacia la pila de descarte usando el sprite de la carta
-        if (cardData.cardType == CardType.Loot && GameManager.Instance != null && (cardData.isSingleUse || GameManager.Instance.DiscardingFromHand)) // un Trinket jugado no va al descarte, pero uno descartado de la mano sí
+        if (cardData.cardType == CardType.Loot && GameManager.Instance != null && (cardData.isSingleUse || GameManager.Instance.DiscardingFromHand || forceDiscardFlight)) // un Trinket jugado no va al descarte, pero uno descartado de la mano sí
         {
             try
             {
@@ -206,7 +216,16 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         else
         {
             var leaving = toRemove;
+            // La carta que se va ya no reacciona al mouse: antes, un hover durante esta animación la cortaba (DOKill) y la
+            // carta quedaba huérfana, agrandada encima de la mano para siempre
+            if (hover != null) Destroy(hover);
+            foreach (var g in leaving.GetComponentsInChildren<UnityEngine.UI.Graphic>(true)) g.raycastTarget = false;
+            var lcg = leaving.GetComponent<CanvasGroup>();
+            if (lcg == null) lcg = leaving.gameObject.AddComponent<CanvasGroup>();
+            lcg.blocksRaycasts = false;
+            lcg.interactable = false;
             leaving.DOScale(leaving.localScale * 0.8f, 0.15f).SetEase(Ease.InQuad).OnComplete(() => { if (leaving != null) Destroy(leaving.gameObject); });
+            Destroy(leaving.gameObject, 0.6f); // respaldo: se destruye igual aunque algo corte la animación
         }
         ArrangeCards();
     }

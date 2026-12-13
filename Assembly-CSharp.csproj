@@ -78,6 +78,7 @@
     <Compile Include="Assets\Scripts\Networking\NetworkPrototypeHelper.cs" />
     <Compile Include="Assets\Scripts\Targeting\DeckBoardPicker.cs" />
     <Compile Include="Assets\Scripts\UI\ShopPriceLabel.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.BonusSouls.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DiscardThenLootEffect.cs" />
     <Compile Include="Assets\Scripts\Core\CardData.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RoomRollTableEffect.cs" />
@@ -141,6 +142,7 @@
     <Compile Include="Assets\Scripts\CardEffects\RechargeItemPromptEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark01_UGUI.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\SimpleScript.cs" />
+    <Compile Include="Assets\Scripts\UI\VictoryUI.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark04.cs" />
     <Compile Include="Assets\Scripts\CardEffects\ReplaceAllMonstersEffect.cs" />
     <Compile Include="Assets\Scripts\Targeting\DiscardPileBoardPicker.cs" />
@@ -163,6 +165,7 @@
     <Compile Include="Assets\Scripts\UI\CharacterSelectionUI.cs" />
     <Compile Include="Assets\Scripts\UI\TurnTimerUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\ReplaceMonsterEffect.cs" />
+    <Compile Include="Assets\Scripts\UI\BonusSoulsUI.cs" />
     <Compile Include="Assets\Scripts\UI\Board\PlayerBoardPicker.cs" />
     <Compile Include="Assets\Scripts\UI\CardDecisionPromptUI.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\CameraController.cs" />

@@ -433,7 +433,9 @@ public class CardDecisionPromptUI : MonoBehaviour
         // Por encima del panel de la cadena y demás paneles: nunca queda tapado ni mezclado con otro texto
         var ocv = rootGO.AddComponent<Canvas>();
         ocv.overrideSorting = true;
-        ocv.sortingOrder = 950;
+        // También por encima de la mano del jugador (canvas en la capa "UI", orden 10000): si no, las cartas tapaban los botones
+        try { ocv.sortingLayerName = "UI"; } catch { }
+        ocv.sortingOrder = 10100;
         rootGO.AddComponent<GraphicRaycaster>();
         _root.anchorMin = _root.anchorMax = new Vector2(0.5f, 0.5f);
         _root.pivot = new Vector2(0.5f, 0.5f);
