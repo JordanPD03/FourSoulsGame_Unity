@@ -171,6 +171,7 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         }
         if (toRemove == null) return;
 
+        bool flying = false;
         // Si es una carta de Loot usada, animar hacia la pila de descarte usando el sprite de la carta
         if (cardData.cardType == CardType.Loot && GameManager.Instance != null && (cardData.isSingleUse || GameManager.Instance.DiscardingFromHand)) // un Trinket jugado no va al descarte, pero uno descartado de la mano sí
         {
@@ -184,6 +185,7 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
                 }
                 Vector2 screenPos = RectTransformUtility.WorldToScreenPoint(canvasCamera != null ? canvasCamera : Camera.main, toRemove.position);
                 GameManager.Instance.AnimateCardToDiscard(cardData, screenPos);
+                flying = true;
             }
             catch (System.Exception ex)
             {
@@ -196,17 +198,17 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         if (hover != null) hover.ResetHover();
         toRemove.DOKill();
 
-        // Animación de salida breve
-        Vector3 endScale = toRemove.localScale * 0.8f;
-        float dur = 0.15f;
-        toRemove.DOScale(endScale, dur).SetEase(Ease.InQuad).OnComplete(() =>
+        // Sale del abanico YA (no al terminar una animación): al descartar varias a la vez, ArrangeCards de una cortaba la animación
+        // de las otras y se quedaban un rato en la mano
+        cards.Remove(toRemove);
+        basePositions.Remove(toRemove);
+        if (flying) Destroy(toRemove.gameObject); // ya hay una copia volando al descarte: el original desaparece en el acto
+        else
         {
-            // Eliminar de estructuras y destruir
-            cards.Remove(toRemove);
-            basePositions.Remove(toRemove);
-            if (toRemove != null) Destroy(toRemove.gameObject);
-            ArrangeCards();
-        });
+            var leaving = toRemove;
+            leaving.DOScale(leaving.localScale * 0.8f, 0.15f).SetEase(Ease.InQuad).OnComplete(() => { if (leaving != null) Destroy(leaving.gameObject); });
+        }
+        ArrangeCards();
     }
 
     private float ComputeAngleRange(int count)

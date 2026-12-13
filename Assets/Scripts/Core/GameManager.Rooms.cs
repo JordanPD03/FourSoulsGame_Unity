@@ -174,7 +174,7 @@ public partial class GameManager
         {
             case ItemActivationCostType.None: break;
             case ItemActivationCostType.PayCoins: if (p.coins < a.costAmount) return false; break;
-            case ItemActivationCostType.PayHealth: if (p.health <= a.costAmount && !p.damageShield) return false; break; // no morir pagando (el escudo de Yum Heart previene ese daño)
+            case ItemActivationCostType.PayHealth: if (p.health <= a.costAmount) return false; break; // no morir pagando (pagar vida no se previene con escudos)
             default: return false;
         }
         if (a.effects != null)
@@ -184,16 +184,13 @@ public partial class GameManager
         return true;
     }
 
-    /// <summary>Pagar vida como costo: si el jugador tiene el escudo de Yum Heart, este previene esa instancia de daño (se consume y no pierde vida).</summary>
-    private void PayHealthCost(PlayerData p, int amount)
+    /// <summary>
+    /// Pagar vida (corazón rojo) como costo: quita vida directamente; ningún escudo ni efecto lo previene (Yum Heart, Dagaz, The Dead Cat...).
+    /// countsAsDamage: si además cuenta como recibir daño para otros efectos (Blood Donation sí; Guppy's Paw no, es solo un pago).
+    /// </summary>
+    private void PayHealthCost(PlayerData p, int amount, bool countsAsDamage)
     {
-        if (p != null && p.damageShield)
-        {
-            p.damageShield = false;
-            OnDamageShieldChanged?.Invoke(p, null, false);
-            return;
-        }
-        ChangePlayerHealth(p, -amount, preventable: false);
+        ChangePlayerHealth(p, -amount, preventable: false, countsAsDamage: countsAsDamage);
     }
 
     public string ExplainRoomAbility(PlayerData p, int abilityIndex)
@@ -205,7 +202,7 @@ public partial class GameManager
         if (ChainBlocksPlays) return "una cadena se está resolviendo (sin ventana abierta)";
         var a = currentRoom.abilities[abilityIndex];
         if (a.costType == ItemActivationCostType.PayCoins && p.coins < a.costAmount) return $"monedas insuficientes ({p.coins}/{a.costAmount})";
-        if (a.costType == ItemActivationCostType.PayHealth && p.health <= a.costAmount && !p.damageShield) return $"vida insuficiente ({p.health}/{a.costAmount})";
+        if (a.costType == ItemActivationCostType.PayHealth && p.health <= a.costAmount) return $"vida insuficiente ({p.health}/{a.costAmount})";
         return "algún efecto no se puede jugar ahora";
     }
 
@@ -224,7 +221,7 @@ public partial class GameManager
         switch (ability.costType)
         {
             case ItemActivationCostType.PayCoins: ChangePlayerCoins(p, -ability.costAmount); break;
-            case ItemActivationCostType.PayHealth: PayHealthCost(p, ability.costAmount); break;
+            case ItemActivationCostType.PayHealth: PayHealthCost(p, ability.costAmount, ability.healthCostCountsAsDamage); break;
         }
         var link = new ChainLink
         {
@@ -404,11 +401,8 @@ public partial class GameManager
                 var c = DrawCard(DeckType.Loot, p);
                 if (c == null) continue;
                 if (ShowsHandOf(p)) AddCardToCurrentHandUIWithAnimation(c, p); // mi mano: la carta vuela y se inserta
-                else
-                {
-                    FlyLootCardVisual(p);          // mano ajena: solo el vuelo del dorso hacia su tablero
-                    OnLootDealVisual?.Invoke(p);   // y lo mismo en los clientes que no son dueños
-                }
+                else FlyLootCardVisual(p);         // mano ajena: solo el vuelo del dorso hacia su tablero
+                OnLootDealVisual?.Invoke(p);       // los clientes que no son dueños también ven el vuelo (también cuando la carta es del host)
             }
             yield return new WaitForSeconds(interval);
             float rw = 0f;
@@ -531,6 +525,31 @@ public partial class GameManager
         }
         NotifyMonsterSlotContentChanged(slot);
     }
+
+    /// <summary>Un objeto de 'p' va a su descarte (con animación y espejo de red). The Dead Cat al quedarse sin contadores.</summary>
+    internal void DiscardOwnedItem(PlayerData p, CardData item)
+    {
+        if (p == null || item == null || NetworkPrototypeHelper.IsRemoteClient) return;
+        if (!p.activeItems.Contains(item) && !p.passiveItems.Contains(item)) return; // ya no lo tiene (lo robaron/destruyeron)
+        Vector3 itemWorldPos = Vector3.zero;
+        PlayerBoardDisplay board = null;
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out var b) && b != null)
+        {
+            board = b;
+            itemWorldPos = GetItemWorldPositionBeforeRemoval(board, item);
+        }
+        if (!p.activeItems.Remove(item)) p.passiveItems.Remove(item);
+        if (board != null) board.ForceRefreshItems();
+        ResetItemForPlay(item);
+        SuppressDiscardVisuals(ItemDiscardType(item));
+        GetDiscardPile(ItemDiscardType(item)).Add(item);
+        OnCardDiscarded?.Invoke(p, item);
+        OnDeathPenaltyItemDiscarded?.Invoke(p, item, itemWorldPos);
+        AnimateItemToDiscard(item, p, itemWorldPos);
+    }
+
+    internal void RunAfterDelay(float seconds, Action then) => StartCoroutine(RunAfterDelayRoutine(seconds, then));
+    private IEnumerator RunAfterDelayRoutine(float seconds, Action then) { yield return new WaitForSeconds(seconds); then?.Invoke(); }
 
     /// <summary>I Am Error (3-4): un objeto no eterno de 'p' (al azar) se destruye y recibe el tope del mazo de tesoros.</summary>
     internal void RerollRandomItem(PlayerData p)

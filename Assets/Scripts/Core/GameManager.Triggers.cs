@@ -86,6 +86,9 @@ public partial class GameManager
                     if (trig.replacesGain != onlyReplacing) continue; // los reemplazos van por TryBeginCoinReplacement; los demás, por el camino normal
                     if (trig.onlyOnOwnTurn && subject != GetCurrentPlayer()) continue;
                     if (trig.oncePerTurn && item.triggerSpent) continue;
+                    bool canTrigger = true;
+                    foreach (var fx in trig.effects) if (fx != null && !fx.CanTrigger(this, subject)) { canTrigger = false; break; }
+                    if (!canTrigger) continue; // nada sobre qué actuar (Brimstone sin otro jugador vivo): no entra en la cadena
                     if (trig.oncePerTurn) SetTriggerSpent(subject, item, true);
 
                     var captured = trig;
@@ -319,6 +322,36 @@ public partial class GameManager
         ShowCardDecisionLocal(player, all[0], 14, all, null, null, new[] { theirs.Count });
     }
 
+    /// <summary>Guppy's Head: 'receiver' elige a OTRO jugador con cartas en la mano (en su tablero); ese jugador le da una carta.</summary>
+    internal void BeginGuppysHead(PlayerData receiver)
+    {
+        if (receiver == null) return;
+        var options = new List<PlayerData>();
+        foreach (var p in players) if (p != null && p != receiver && p.health > 0 && p.hand != null && p.hand.Count > 0) options.Add(p);
+        if (options.Count == 0) return;
+        BeginPlayerPick(receiver, options, i => { if (i >= 0 && i < options.Count) BeginGiveChosenLoot(receiver, options[i]); }, 18);
+    }
+
+    /// <summary>'giver' elige en su abanico la carta de Loot que da a 'receiver' (si solo tiene una, se da sin preguntar); vuela de mano a mano.</summary>
+    internal void BeginGiveChosenLoot(PlayerData receiver, PlayerData giver)
+    {
+        if (receiver == null || giver == null || receiver == giver || giver.hand == null || giver.hand.Count == 0) return;
+        StartCoroutine(Busy(GiveChosenLootRoutine(receiver, giver)));
+    }
+
+    private IEnumerator GiveChosenLootRoutine(PlayerData receiver, PlayerData giver)
+    {
+        CardData c = null;
+        if (giver.hand.Count == 1) c = giver.hand[0];
+        else yield return PickHandCardRoutine(giver, 3, x => c = x);
+        if (c == null || !giver.hand.Contains(c))
+        {
+            if (giver.hand.Count == 0) yield break;
+            c = giver.hand[UnityEngine.Random.Range(0, giver.hand.Count)]; // sin respuesta: una al azar (dar es obligatorio)
+        }
+        yield return StealRandomLootRoutine(receiver, giver, c);
+    }
+
     internal void BeginCardPick(PlayerData player, List<CardData> options, Action<int> onPick, int kind = 1)
     {
         if (player == null || options == null || options.Count == 0) { onPick?.Invoke(-1); return; }
@@ -516,20 +549,22 @@ public partial class GameManager
             {
                 ui.ShowEdenReveal(options, RequestAnswerCardPick);
             }
-            else if ((kind == 8 || kind == 9 || kind == 10 || kind == 11) && options != null)
+            else if ((kind == 8 || kind == 9 || kind == 10 || kind == 11 || kind == 17) && options != null)
             {
-                string t = kind == 8 ? "Incubus\n<size=60%>Mano del jugador: elige la carta que quieres a cambio (cancela para no intercambiar)</size>"
+                string t = kind == 17 ? "Guppy's Head\n<size=60%>Elige la carta de Loot de tu mano que das</size>"
+                    : kind == 8 ? "Incubus\n<size=60%>Mano del jugador: elige la carta que quieres a cambio (cancela para no intercambiar)</size>"
                     : kind == 9 ? "Incubus\n<size=60%>Elige la carta de tu mano que das a cambio</size>"
                     : kind == 10 ? "Incubus\n<size=60%>Elige la carta de tu mano que va sobre la cima del mazo de Loot</size>"
                     : "Forever Alone\n<size=60%>Elige la carta de Loot que descartas</size>";
                 ui.ShowPicker(options, t, kind == 8 ? "No intercambiar" : null, RequestAnswerCardPick);
             }
-            else if ((kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15) && playerOptions != null)
+            else if ((kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18) && playerOptions != null)
             {
                 string pprompt = kind == 5 ? "Dagaz: elige un jugador (se previene el próximo daño que reciba este turno)"
                     : kind == 6 ? "Incubus: elige un jugador para mirar su mano"
                     : kind == 7 ? "Forever Alone: elige a otro jugador para robarle 1¢"
                     : kind == 15 ? "Maldición: elige a qué jugador se la das"
+                    : kind == 18 ? "Guppy's Head: elige a un jugador (te da una carta de Loot)"
                     : "Brimstone: elige a otro jugador (recibe 1 de daño)";
                 if (!PlayerBoardPicker.Begin(playerOptions, pprompt, RequestAnswerCardPick)) RequestAnswerCardPick(-1);
             }
@@ -559,10 +594,12 @@ public partial class GameManager
                 : kind == 6 ? $"{who} está eligiendo la mano de quién mirar..."
                 : kind == 7 ? $"{who} está eligiendo a quién robarle 1¢..."
                 : kind == 15 ? $"{who} está eligiendo a quién dar la maldición..."
+                : kind == 18 ? $"{who} está eligiendo quién le da una carta de Loot..."
                 : kind == 16 ? $"{who} está eligiendo qué maldición destruir..."
                 : (kind == 8 || kind == 9 || kind == 14) ? $"{who} está intercambiando cartas de la mano (Incubus)..."
                 : kind == 10 ? $"{who} está eligiendo una carta para poner sobre el mazo de Loot..."
                 : kind == 11 ? $"{who} está eligiendo una carta de Loot para descartar..."
+                : kind == 17 ? $"{who} está eligiendo qué carta de Loot dar (Guppy's Head)..."
                 : kind == 13 ? $"{who} está eligiendo su objeto inicial (Eden)..."
                 : $"{who} está mirando la cima de un mazo...");
         }

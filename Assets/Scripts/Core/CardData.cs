@@ -81,6 +81,8 @@ public class CardData
     public System.Collections.Generic.List<CardEffect> onDeathEffects = new System.Collections.Generic.List<CardEffect>();
     // Objeto de Guppy (Devil Deal busca uno en el mazo de Tesoros)
     public bool isGuppy = false;
+    /// <summary>The Dead Cat: si fueras a recibir daño con contadores sobre él, remueve esa cantidad y previene ese daño.</summary>
+    public bool preventsDamageWithCounters = false;
 
     // Si true, este objeto activo recarga al FINAL del turno de su propietario (en vez del
     // default: inicio del siguiente turno del propietario). Ej: Blood Lust.

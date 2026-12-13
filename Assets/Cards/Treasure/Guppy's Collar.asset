@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Guppy's Collar
+  m_EditorClassIdentifier: 
+  cardId: 509
+  cardName: Guppy's Collar
+  cardType: 1
+  description: "Cada vez que fueras a morir, tira: 1-3 previene la muerte. Si es
+    tu turno, cancela todo lo que no se haya resuelto y termina tu turno. Guppy."
+  frontSprite: {fileID: 21300000, guid: e981565b4d21e264488ecdd82b7a3444, type: 3}
+  backSprite: {fileID: 21300000, guid: 10100e4b26cf30043828d9c3a0eed6e8, type: 3}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 1
+  isEternal: 0
+  autoAssignBackSprite: 1
+  treasureDestroyable: 1
+  itemActivationType: 0
+  isGuppy: 1
+  passiveTriggers:
+  - trigger: 7
+    oncePerTurn: 0
+    onlyOnOwnTurn: 0
+    replacesGain: 1
+    effects:
+    - {fileID: 11400000, guid: b2e0c0de0000000000000000000000f1, type: 2}
+    description: Guppy's Collar

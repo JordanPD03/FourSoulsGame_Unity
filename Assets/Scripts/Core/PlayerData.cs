@@ -43,6 +43,8 @@ public class PlayerData
     public int tempAttackBonus = 0;
     /// <summary>"Previene el próximo N de daño este turno" (Dagaz): puntos de daño que aún absorbe. 0 = sin protección de este tipo.</summary>
     public int damagePrevention = 0;
+    /// <summary>"Previene la próxima instancia de hasta N de daño este turno" (Guppy's Paw). 0 = sin escudo de este tipo.</summary>
+    public int damageInstanceCap = 0;
     /// <summary>Solo servidor: de qué cartas viene cada bufo de tirada (cada una sale como eslabón en la cadena tras tirar).</summary>
     public List<KeyValuePair<CardData, int>> tempRollBuffs = new List<KeyValuePair<CardData, int>>();
     public CharacterType character;

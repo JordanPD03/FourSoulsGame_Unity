@@ -44,6 +44,9 @@ public abstract class CardEffect : ScriptableObject
     /// <summary>Versión que conoce al jugador que lo activa (efectos que dependen de él, p.ej. Boomerang). Por defecto usa la otra.</summary>
     public virtual bool CanPlayNow(GameManager gameManager, PlayerData owner) { return CanPlayNow(gameManager); }
 
+    /// <summary>Disparadores de objetos: false si el efecto no tendría sobre qué actuar (no entra en la cadena). Ej: Brimstone sin otro jugador vivo.</summary>
+    public virtual bool CanTrigger(GameManager gameManager, PlayerData owner) { return true; }
+
     public virtual bool CanExecute(PlayerData player, CardData card, GameManager gameManager)
     {
         return true;

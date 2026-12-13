@@ -126,11 +126,13 @@
     <Compile Include="Assets\Scripts\CardEffects\DonateItemForCoinsEffect.cs" />
     <Compile Include="Assets\Scripts\UI\DrawCardController.cs" />
     <Compile Include="Assets\Scripts\Items\PassiveModifier.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\GiveChosenLootEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\HealEffect.cs" />
     <Compile Include="Assets\Scripts\Items\PassiveTrigger.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\VertexShakeA.cs" />
     <Compile Include="Assets\Scripts\UI\PlayerStatsUI.cs" />
     <Compile Include="Assets\Scripts\Board\MonsterManager.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\PreventDamageInstanceCapEffect.cs" />
     <Compile Include="Assets\Scripts\Data\CardDataSO.cs" />
     <Compile Include="Assets\Scripts\Items\ItemActivationType.cs" />
     <Compile Include="Assets\Scripts\UI\DeckRearrangeUI.cs" />

@@ -174,8 +174,9 @@ public class TreasureDeckUI : MonoBehaviour
         {
             // Debug.Log($"[TreasureDeckUI] {player.playerName} compró del mazo: {bought.cardName}");
             ShowFeedback($"Compraste: {bought.cardName}");
-            // Iniciar animación con la carta comprada
-            AnimatePurchaseToPlayer(player, bought, targetBoard);
+            // La animación (revelado en el centro + vuelo al tablero) la reproduce GameManager para todos
+            transform.DOKill();
+            transform.DOPunchScale(Vector3.one * 0.2f, 0.2f, 5, 0.5f);
         }
         else
         {

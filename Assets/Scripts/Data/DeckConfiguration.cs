@@ -52,7 +52,7 @@ public class DeckConfiguration : ScriptableObject
         {
             if (entry != null && entry.card != null)
             {
-                totalCards += entry.quantity;
+                totalCards += deckType == DeckType.Treasure ? 1 : entry.quantity; // tesoros: únicos
             }
         }
     }
@@ -63,11 +63,14 @@ public class DeckConfiguration : ScriptableObject
     public CardDataSO[] GetExpandedDeck()
     {
         var expandedList = new System.Collections.Generic.List<CardDataSO>();
-        
+        var seen = new System.Collections.Generic.HashSet<CardDataSO>();
+
         foreach (var entry in cards)
         {
             if (entry != null && entry.card != null)
             {
+                // Los tesoros son únicos: una sola copia de cada uno en el mazo (aunque la entrada diga más o esté repetida)
+                if (deckType == DeckType.Treasure) { if (seen.Add(entry.card)) expandedList.Add(entry.card); continue; }
                 for (int i = 0; i < entry.quantity; i++)
                 {
                     expandedList.Add(entry.card);

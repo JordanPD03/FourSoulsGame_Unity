@@ -666,6 +666,7 @@ MonoBehaviour:
     onRevealEffects: []
     onDeathEffects: []
     isGuppy: 0
+    preventsDamageWithCounters: 0
     rechargeAtEndOfOwnerTurn: 0
     counters: 0
     usableInResponse: 0

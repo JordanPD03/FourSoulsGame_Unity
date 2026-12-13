@@ -599,6 +599,10 @@ public partial class CardPreviewUI : MonoBehaviour
             if (cancelButton != null) cancelButton.gameObject.SetActive(true);
             return;
         }
+        if (owner != null && data.cardType == CardType.Treasure && (data.counters > 0 || data.preventsDamageWithCounters))
+        {
+            ShowCounterOnly(data); // objeto sin habilidades pero con contadores (The Dead Cat): se ve el contador igual que en The Bone
+        }
 
         // Objeto activable (Activo/De Paga) del que "owner" es dueño y puede usarse ahora:
         // mostrar el botón "Usar". Antes ShowCardData SIEMPRE ocultaba este botón para
@@ -1552,6 +1556,7 @@ public partial class CardPreviewUI
         if (_abilityPanelRoot != null) _abilityPanelRoot.gameObject.SetActive(false);
         if (_abilityOverlayRoot != null) _abilityOverlayRoot.gameObject.SetActive(false);
         if (_splitRoot != null) _splitRoot.gameObject.SetActive(false);
+        if (item.cardType == CardType.Treasure && (item.counters > 0 || item.preventsDamageWithCounters)) ShowCounterOnly(item);
         _singleAbilityActive = false;
         _pendingAbilityItem = null;
         _pendingAbilityOwner = null;
@@ -1776,6 +1781,17 @@ public partial class CardPreviewUI
         if (lmat != null) ltxt.fontSharedMaterial = lmat;
         lgo.SetActive(false);
         return btn;
+    }
+
+    /// <summary>Solo el contador sobre la carta (sin zonas de habilidad).</summary>
+    private void ShowCounterOnly(CardData item)
+    {
+        EnsureAbilityOverlay();
+        if (_abilityOverlayRoot == null) return;
+        foreach (var b in _overlayButtons) if (b != null) b.gameObject.SetActive(false);
+        if (_overlayCounterText != null) _overlayCounterText.text = item.counters.ToString();
+        if (_overlayCounterBadge != null) _overlayCounterBadge.gameObject.SetActive(true);
+        _abilityOverlayRoot.gameObject.SetActive(true);
     }
 
     private void ShowAbilityOverlay(CardData item, PlayerData owner)

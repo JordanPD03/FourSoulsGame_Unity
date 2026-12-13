@@ -96,23 +96,24 @@ public class CardDataSOEditor : Editor
     public override void OnInspectorGUI()
     {
         serializedObject.Update();
+        _drawn.Clear();
 
         EditorGUILayout.LabelField("Información Básica", EditorStyles.boldLabel);
-        EditorGUILayout.PropertyField(cardIdProp);
-        EditorGUILayout.PropertyField(cardNameProp);
+        Field(cardIdProp);
+        Field(cardNameProp);
 
         EditorGUI.BeginChangeCheck();
-        EditorGUILayout.PropertyField(cardTypeProp);
+        Field(cardTypeProp);
         bool typeChanged = EditorGUI.EndChangeCheck();
 
     // Ocultar descripción: el sprite contiene el texto
-    // EditorGUILayout.PropertyField(descriptionProp);
+    // Field(descriptionProp);
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Sprites", EditorStyles.boldLabel);
-        EditorGUILayout.PropertyField(frontSpriteProp);
-        EditorGUILayout.PropertyField(backSpriteProp);
-        EditorGUILayout.PropertyField(autoAssignBackProp);
+        Field(frontSpriteProp);
+        Field(backSpriteProp);
+        Field(autoAssignBackProp);
 
         if (typeChanged && autoAssignBackProp.boolValue)
         {
@@ -141,14 +142,14 @@ public class CardDataSOEditor : Editor
         if (type == CardType.Loot)
         {
             // Para Loot permitimos marcar si es único (por defecto común)
-            EditorGUILayout.PropertyField(isUniqueProp, new GUIContent("Único"));
+            Field(isUniqueProp, new GUIContent("Único"));
         }
         else
         {
             // Para Tesoros/Monstruos/Habitaciones/Personajes queda forzado por validación
             using (new EditorGUI.DisabledScope(true))
             {
-                EditorGUILayout.PropertyField(isUniqueProp, new GUIContent("Único (enforced)"));
+                Field(isUniqueProp, new GUIContent("Único (enforced)"));
             }
         }
         if (type == CardType.Treasure)
@@ -156,45 +157,76 @@ public class CardDataSOEditor : Editor
             if (isPassiveProp.boolValue)
             {
                 // Para tesoros pasivos, mostrar el flag editable (no aplica la regla de "activos en cualquier turno")
-                EditorGUILayout.PropertyField(canPlayOtherTurnProp);
+                Field(canPlayOtherTurnProp);
             }
             else
             {
                 // Para objetos activos, el uso en turnos ajenos está habilitado por regla
                 using (new EditorGUI.DisabledScope(true))
                 {
-                    EditorGUILayout.PropertyField(canPlayOtherTurnProp, new GUIContent("Puede usarse en otros turnos (regla)"));
+                    Field(canPlayOtherTurnProp, new GUIContent("Puede usarse en otros turnos (regla)"));
                 }
                 EditorGUILayout.HelpBox("Los objetos ACTIVOS pueden usarse en turnos de cualquier jugador cuando están cargados.", MessageType.Info);
             }
         }
         else
         {
-            EditorGUILayout.PropertyField(canPlayOtherTurnProp);
+            Field(canPlayOtherTurnProp);
         }
         if (type == CardType.Loot)
         {
             using (new EditorGUI.DisabledScope(true))
             {
-                EditorGUILayout.PropertyField(isSingleUseProp, new GUIContent("Uso único (enforced)"));
+                Field(isSingleUseProp, new GUIContent("Uso único (enforced)"));
             }
         }
         if (type == CardType.Treasure)
         {
-            EditorGUILayout.PropertyField(isPassiveProp, new GUIContent("Es Pasivo"));
-            EditorGUILayout.PropertyField(isEternalProp, new GUIContent("Es Eterno"));
+            Field(isPassiveProp, new GUIContent("Es Pasivo"));
+            Field(isEternalProp, new GUIContent("Es Eterno"));
         }
         if (type != CardType.Treasure && type != CardType.Loot)
         {
-            EditorGUILayout.PropertyField(isPassiveProp, new GUIContent("Es Pasivo"));
-            EditorGUILayout.PropertyField(isEternalProp, new GUIContent("Es Eterno"));
+            Field(isPassiveProp, new GUIContent("Es Pasivo"));
+            Field(isEternalProp, new GUIContent("Es Eterno"));
         }
 
         // Effects list
         EditorGUILayout.Space();
-        EditorGUILayout.PropertyField(effectsProp, true);
+        Field(effectsProp, true);
+
+        // Todo campo que las secciones de arriba no dibujaron (habitaciones, campos nuevos...): nada queda oculto
+        EditorGUILayout.Space();
+        _showOthers = EditorGUILayout.Foldout(_showOthers, "Otros campos", true);
+        if (_showOthers)
+        {
+            EditorGUI.indentLevel++;
+            var it = serializedObject.GetIterator();
+            bool enter = true;
+            while (it.NextVisible(enter))
+            {
+                enter = false;
+                if (it.name == "m_Script" || _drawn.Contains(it.name)) continue;
+                EditorGUILayout.PropertyField(it, true);
+            }
+            EditorGUI.indentLevel--;
+        }
 
         serializedObject.ApplyModifiedProperties();
+    }
+
+    // ---------------------------------------------------------------- Helpers
+    readonly System.Collections.Generic.HashSet<string> _drawn = new System.Collections.Generic.HashSet<string>();
+    static bool _showOthers;
+
+    void Field(SerializedProperty p) { if (p == null) return; EditorGUILayout.PropertyField(p, true); _drawn.Add(p.name); }
+    void Field(SerializedProperty p, bool children) { if (p == null) return; EditorGUILayout.PropertyField(p, children); _drawn.Add(p.name); }
+    void Field(SerializedProperty p, GUIContent label) { if (p == null) return; EditorGUILayout.PropertyField(p, label, true); _drawn.Add(p.name); }
+    void Field(string name, string label = null)
+    {
+        var p = serializedObject.FindProperty(name);
+        if (p == null) return;
+        if (label != null) Field(p, new GUIContent(label)); else Field(p);
     }
 
     void DrawLootSection()
@@ -203,19 +235,19 @@ public class CardDataSOEditor : Editor
         EditorGUILayout.LabelField("Loot", EditorStyles.boldLabel);
         using (new EditorGUI.DisabledScope(true))
         {
-            EditorGUILayout.PropertyField(isSingleUseProp, new GUIContent("Uso único (enforced)"));
+            Field(isSingleUseProp, new GUIContent("Uso único (enforced)"));
         }
-        EditorGUILayout.PropertyField(lootConvertsToTreasureProp, new GUIContent("Trinket: Convierte a Tesoro"));
+        Field(lootConvertsToTreasureProp, new GUIContent("Trinket: Convierte a Tesoro"));
         if (lootConvertsToTreasureProp.boolValue)
         {
-            EditorGUILayout.PropertyField(lootTreasureResultProp, new GUIContent("Tesoro Destino"));
+            Field(lootTreasureResultProp, new GUIContent("Tesoro Destino"));
         }
-        EditorGUILayout.PropertyField(lootBecomesItemProp, new GUIContent("Trinket: se vuelve objeto"));
+        Field(lootBecomesItemProp, new GUIContent("Trinket: se vuelve objeto"));
         if (lootBecomesItemProp.boolValue)
         {
             EditorGUILayout.HelpBox("Al resolverse se queda en el tablero como objeto pasivo (marca 'Es Pasivo'). Sus efectos van en 'Passive Triggers' y entran solos en la cadena.", MessageType.Info);
-            EditorGUILayout.PropertyField(isPassiveProp, new GUIContent("Es Pasivo"));
-            EditorGUILayout.PropertyField(passiveTriggersProp, true);
+            Field(isPassiveProp, new GUIContent("Es Pasivo"));
+            Field(passiveTriggersProp, true);
         }
         EditorGUILayout.HelpBox("Define el efecto con 'effects' para modularidad (CardEffects).", MessageType.Info);
     }
@@ -224,43 +256,68 @@ public class CardDataSOEditor : Editor
     {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Treasure", EditorStyles.boldLabel);
-        EditorGUILayout.PropertyField(isPassiveProp, new GUIContent("Es Pasivo"));
-        EditorGUILayout.PropertyField(isEternalProp, new GUIContent("Es Eterno"));
+        Field(isPassiveProp, new GUIContent("Es Pasivo"));
+        Field(isEternalProp, new GUIContent("Es Eterno"));
         using (new EditorGUI.DisabledScope(isEternalProp.boolValue))
         {
-            EditorGUILayout.PropertyField(treasureDestroyableProp, new GUIContent("Destruible"));
+            Field(treasureDestroyableProp, new GUIContent("Destruible"));
         }
         EditorGUILayout.HelpBox("Los objetos eternos no pueden destruirse ni aparecer en el mazo de Tesoros.", MessageType.Info);
+        Field("isGuppy", "Objeto de Guppy");
+
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("Activación", EditorStyles.boldLabel);
+        Field("itemActivationType", "Tipo de activación");
+        Field("activationCostType", "Costo (una sola habilidad)");
+        Field("activationCostAmount", "Cantidad del costo");
+        Field("rechargeAtEndOfOwnerTurn", "Recarga al final de tu turno");
+        Field("abilities", "Habilidades");
+        EditorGUILayout.HelpBox("Si 'Habilidades' tiene elementos, se usan ellas (cada una con su costo y efectos); si no, la activación de arriba con 'Effects'.", MessageType.Info);
+
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("Pasivos", EditorStyles.boldLabel);
+        Field("passiveModifiers", "Modificadores pasivos");
+        Field(passiveTriggersProp, new GUIContent("Disparadores (entran en la cadena)"));
+        Field("counters", "Contadores iniciales");
+        Field("preventsDamageWithCounters", "Previene daño gastando contadores");
     }
 
     void DrawMonsterSection()
     {
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Monster", EditorStyles.boldLabel);
-        EditorGUILayout.PropertyField(healthProp);
-        EditorGUILayout.PropertyField(diceReqProp);
-        EditorGUILayout.PropertyField(attackProp);
+        Field(healthProp);
+        Field(diceReqProp);
+        Field(attackProp);
 
-        EditorGUILayout.PropertyField(rewardCoinsProp);
-        EditorGUILayout.PropertyField(rewardLootProp);
-        EditorGUILayout.PropertyField(rewardTreasureProp);
-        EditorGUILayout.PropertyField(rewardSoulsMinProp);
-        EditorGUILayout.PropertyField(rewardSoulsMaxProp);
+        Field(rewardCoinsProp);
+        Field(rewardLootProp);
+        Field(rewardTreasureProp);
+        Field(rewardSoulsMinProp);
+        Field(rewardSoulsMaxProp);
 
-        EditorGUILayout.PropertyField(monsterRankProp);
+        Field(monsterRankProp);
+
+        EditorGUILayout.Space();
+        EditorGUILayout.LabelField("Especiales (eventos, maldiciones, efectos)", EditorStyles.boldLabel);
+        Field("monsterKind", "Tipo (Normal / Evento / Maldición)");
+        Field("onRevealEffects", "Evento: efectos al revelarse");
+        Field("onDeathEffects", "Efectos al morir");
+        Field(passiveTriggersProp, new GUIContent("Disparadores (globales / maldición)"));
+        EditorGUILayout.HelpBox("Evento: se coloca, hace 'efectos al revelarse' y va al descarte. Maldición: se da a un jugador y sus disparadores actúan mientras la tenga. Normal: sus disparadores son efectos globales mientras esté en un espacio.", MessageType.Info);
         if ((MonsterRank)monsterRankProp.enumValueIndex == MonsterRank.Boss)
         {
-            EditorGUILayout.PropertyField(bossSoulsProp, new GUIContent("Almas (Jefe)"));
+            Field(bossSoulsProp, new GUIContent("Almas (Jefe)"));
         }
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Trigger de Combate", EditorStyles.boldLabel);
-        EditorGUILayout.PropertyField(hasTriggerProp);
+        Field(hasTriggerProp);
         if (hasTriggerProp.boolValue)
         {
-            EditorGUILayout.PropertyField(triggerRollProp);
-            EditorGUILayout.PropertyField(triggerAtkDmgProp);
-            EditorGUILayout.PropertyField(triggerHealProp);
+            Field(triggerRollProp);
+            Field(triggerAtkDmgProp);
+            Field(triggerHealProp);
         }
     }
 

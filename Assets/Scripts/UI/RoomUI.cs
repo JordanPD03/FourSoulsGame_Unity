@@ -157,8 +157,14 @@ public class RoomUI : MonoBehaviour
         if (_buttons.Count == 0 || _shown == null || _buttonsRoot == null || _cardGO == null || !_cardGO.activeSelf) return;
         var gm = GameManager.Instance;
         // Mientras la cadena está en pantalla (el costo ya se pagó y el efecto se está resolviendo) los botones se ocultan; vuelven al terminar
-        bool chainOnScreen = gm != null && (gm.IsDiceRolling || gm.IsDeckRearrangeActive || gm.DeckPeekInProgress || gm.Chain.IsRunning || gm.Chain.IsResolving || gm.Chain.IsWindowOpen || (ChainUI.Instance != null && ChainUI.Instance.IsActive));
-        if (_buttonsRoot.gameObject.activeSelf == chainOnScreen) _buttonsRoot.gameObject.SetActive(!chainOnScreen);
+        bool chainOnScreen = gm != null && (gm.IsDiceRolling || gm.IsDeckRearrangeActive || gm.DeckPeekInProgress || gm.Chain.IsRunning || gm.Chain.IsResolving || gm.Chain.IsWindowOpen || GameManager.TreasureRevealActive || (ChainUI.Instance != null && ChainUI.Instance.IsActive));
+        if (_buttonsRoot.gameObject.activeSelf == chainOnScreen)
+        {
+            // Al ocultarse los botones con el mouse encima no llega el PointerExit: los textos de ayuda se cierran a mano
+            foreach (var tr in _buttonsRoot.GetComponentsInChildren<Transform>(true))
+                if (tr != null && tr.name == "Tooltip") tr.gameObject.SetActive(false);
+            _buttonsRoot.gameObject.SetActive(!chainOnScreen);
+        }
         if (chainOnScreen) return;
         bool myTurn = gm != null && NetworkPrototypeHelper.IsMyTurn();
         for (int i = 0; i < _buttons.Count; i++)
@@ -327,6 +333,9 @@ public class RoomUI : MonoBehaviour
             var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
             exit.callback.AddListener(_ => tip.SetActive(false));
             trig.triggers.Add(exit);
+            var click = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
+            click.callback.AddListener(_ => tip.SetActive(false));
+            trig.triggers.Add(click);
         }
         return btn;
     }

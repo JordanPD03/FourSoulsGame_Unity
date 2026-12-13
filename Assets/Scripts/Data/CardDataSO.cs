@@ -158,6 +158,10 @@ public class CardDataSO : ScriptableObject
     [Tooltip("Objeto de Guppy (Devil Deal busca uno en el mazo de Tesoros)")]
     public bool isGuppy = false;
 
+    [Header("Objeto - Prevención con contadores")]
+    [Tooltip("The Dead Cat: si fueras a recibir daño mientras tenga contadores, remueve esa cantidad de contadores y previene esa cantidad de daño")]
+    public bool preventsDamageWithCounters = false;
+
     [Header("Monster - Opciones")]
     [Tooltip("Rango del enemigo (normal o jefe)")]
     public MonsterRank monsterRank = MonsterRank.Normal;
@@ -204,6 +208,7 @@ public class CardDataSO : ScriptableObject
     data.onRevealEffects = onRevealEffects != null ? new List<CardEffect>(onRevealEffects) : new List<CardEffect>();
     data.onDeathEffects = onDeathEffects != null ? new List<CardEffect>(onDeathEffects) : new List<CardEffect>();
     data.isGuppy = isGuppy;
+    data.preventsDamageWithCounters = preventsDamageWithCounters;
     data.roomPassive = roomPassive;
     data.roomOnEnterEffects = roomOnEnterEffects != null ? new List<CardEffect>(roomOnEnterEffects) : new List<CardEffect>();
     data.roomOnTurnStartEffects = roomOnTurnStartEffects != null ? new List<CardEffect>(roomOnTurnStartEffects) : new List<CardEffect>();

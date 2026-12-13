@@ -365,9 +365,10 @@ public class PlayerBoardDisplay : MonoBehaviour
         int atkBonus = boundPlayer.tempAttackBonus;
         if (isTurn) atkBonus += AvailableRollAttackBonus(boundPlayer); // Curved Horn disponible: se muestra su +1 hasta que se gaste
         bool shield = boundPlayer.damageShield;
-        int prevent = boundPlayer.damagePrevention;
+        int prevent = boundPlayer.damagePrevention + boundPlayer.damageInstanceCap; // Dagaz (puntos) + Guppy's Paw (instancia de hasta N)
         var curses = CurseCards(boundPlayer);
         _curseCards = curses;
+        _hoverEntries.Clear();
 
         if (_curseSkull != null) _curseSkull.gameObject.SetActive(false);
         if (_lootBackBadge != null) _lootBackBadge.gameObject.SetActive(false);
@@ -388,6 +389,8 @@ public class PlayerBoardDisplay : MonoBehaviour
         {
             if (_lootBackBadge == null) _lootBackBadge = NewBadgeSprite(transform, "LootPlayBadge", Resources.Load<Sprite>("Cards/Back/Loot_Back"), nameR, 1);
             if (_lootBackBadge.sprite != null) PlaceInRow(_lootBackBadge, ref cursor, dir, y, z, h * 1.5f);
+            int lp = boundPlayer.lootPlaysRemaining;
+            AddHover(new[] { _lootBackBadge }, "Jugar Loot", lp > 1 ? $"Puedes jugar {lp} cartas de Loot este turno." : "Puedes jugar 1 carta de Loot este turno.", new Color(0.85f, 0.72f, 0.45f));
         }
         if (rollBonus != 0)
         {
@@ -401,6 +404,7 @@ public class PlayerBoardDisplay : MonoBehaviour
             {
                 _rollBuffText.text = rollBonus > 0 ? $"+{rollBonus}" : rollBonus.ToString();
                 PlaceInRow(_rollBuffDie, ref cursor, dir, y, z, h);
+                AddHover(new[] { _rollBuffDie }, "Bonificación de tirada", $"{(rollBonus > 0 ? "+" : "")}{rollBonus} a todas tus tiradas de dado hasta el final del turno.", new Color(0.35f, 1f, 0.4f));
             }
         }
         if (atkBonus != 0)
@@ -415,6 +419,7 @@ public class PlayerBoardDisplay : MonoBehaviour
             {
                 _atkBuffText.text = atkBonus > 0 ? $"+{atkBonus}" : atkBonus.ToString();
                 PlaceInRow(_atkBuffSword, ref cursor, dir, y, z, h);
+                AddHover(new[] { _atkBuffSword }, "Bonificación de ataque", $"{(atkBonus > 0 ? "+" : "")}{atkBonus} de ataque" + (isTurn && AvailableRollAttackBonus(boundPlayer) > 0 ? " (Curved Horn: +1 en tu primera tirada de ataque del turno)." : " hasta el final del turno."), new Color(1f, 0.3f, 0.3f));
             }
         }
         if (prevent > 0)
@@ -427,8 +432,16 @@ public class PlayerBoardDisplay : MonoBehaviour
             }
             if (_preventHeart.sprite != null)
             {
-                _preventText.text = $"+{prevent}";
+                _preventText.text = prevent.ToString();
                 PlaceInRow(_preventHeart, ref cursor, dir, y, z, h);
+                // El corazón tiene una escala muy chica (sprite grande): el número se escala aparte para que se lea encima
+                float hs = Mathf.Max(0.0001f, _preventHeart.transform.lossyScale.y);
+                _preventText.transform.localScale = Vector3.one * (h * 1.6f / hs);
+                _preventText.transform.localPosition = Vector3.zero;
+                var pt = new System.Text.StringBuilder();
+                if (boundPlayer.damagePrevention > 0) pt.Append($"Previene los próximos {boundPlayer.damagePrevention} de daño que recibas este turno.");
+                if (boundPlayer.damageInstanceCap > 0) { if (pt.Length > 0) pt.Append("\n"); pt.Append($"Previene la próxima instancia de hasta {boundPlayer.damageInstanceCap} de daño que recibas este turno."); }
+                AddHover(new[] { _preventHeart }, "Prevención de daño", pt.ToString(), new Color(0.35f, 0.6f, 1f));
             }
         }
         if (shield)
@@ -450,6 +463,7 @@ public class PlayerBoardDisplay : MonoBehaviour
                 _shieldHeartA.transform.position = new Vector3(cx - dir * w * 0.25f, y + hh * 0.2f, z);
                 _shieldHeartB.transform.position = new Vector3(cx + dir * w * 0.25f, y - hh * 0.2f, z);
                 cursor += dir * (statusBadgeGap + w * 1.5f);
+                AddHover(new[] { _shieldHeartA, _shieldHeartB }, "Escudo", "Previene la próxima instancia de daño que recibas este turno.", new Color(0.35f, 0.6f, 1f));
             }
         }
         if (curses.Count > 0)
@@ -460,7 +474,19 @@ public class PlayerBoardDisplay : MonoBehaviour
                 var sk = PurpleSkullSprite();
                 if (sk != null) _curseSkull = NewBadgeSprite(transform, "CurseSkull", sk, nameR, 2);
             }
-            if (_curseSkull != null) PlaceInRow(_curseSkull, ref cursor, dir, y, z, h);
+            if (_curseSkull != null)
+            {
+                PlaceInRow(_curseSkull, ref cursor, dir, y, z, h);
+                var sb = new System.Text.StringBuilder();
+                foreach (var c in curses)
+                {
+                    string txt = !string.IsNullOrEmpty(c.description) ? c.description : (c.passiveTriggers != null && c.passiveTriggers.Count > 0 && !string.IsNullOrEmpty(c.passiveTriggers[0].description) ? c.passiveTriggers[0].description : "");
+                    if (sb.Length > 0) sb.Append("\n\n");
+                    sb.Append("<color=#C58AF0><b>").Append(c.cardName).Append("</b></color>");
+                    if (!string.IsNullOrEmpty(txt)) sb.Append("\n").Append(txt);
+                }
+                _hoverEntries.Add(new HoverEntry { renderers = new[] { _curseSkull }, text = sb.ToString(), accent = new Color(0.65f, 0.28f, 0.85f) });
+            }
         }
         else HideCursePanel();
     }
@@ -527,27 +553,47 @@ public class PlayerBoardDisplay : MonoBehaviour
 
     private void HideCursePanel() { if (_cursePanel != null) _cursePanel.SetActive(false); }
 
+    // ---- Globo con la descripción de cada indicador (bufos, escudos, maldiciones) al pasar el mouse ----
+    private struct HoverEntry { public SpriteRenderer[] renderers; public string text; public Color accent; }
+    private readonly List<HoverEntry> _hoverEntries = new List<HoverEntry>();
+
+    private void AddHover(SpriteRenderer[] rs, string title, string body, Color accent)
+    {
+        string hex = ColorUtility.ToHtmlStringRGB(Color.Lerp(accent, Color.white, 0.25f));
+        _hoverEntries.Add(new HoverEntry { renderers = rs, text = $"<color=#{hex}><b>{title}</b></color>\n{body}", accent = accent });
+    }
+
     private void UpdateCurseHover()
     {
-        if (_curseSkull == null || !_curseSkull.gameObject.activeSelf || _curseCards == null || _curseCards.Count == 0 || Camera.main == null) { HideCursePanel(); return; }
-        var wp = Camera.main.ScreenToWorldPoint(Input.mousePosition);
-        var b = _curseSkull.bounds;
-        wp.z = b.center.z;
-        if (!b.Contains(wp)) { HideCursePanel(); return; }
-
-        int sig = _curseCards.Count;
-        foreach (var c in _curseCards) sig = sig * 31 + c.cardId;
+        if (_hoverEntries.Count == 0 || Camera.main == null) { HideCursePanel(); return; }
         var cam = Camera.main;
+        var wp = cam.ScreenToWorldPoint(Input.mousePosition);
+        int found = -1; Bounds b = default;
+        for (int i = 0; i < _hoverEntries.Count && found < 0; i++)
+        {
+            var rs = _hoverEntries[i].renderers;
+            if (rs == null) continue;
+            foreach (var r in rs)
+            {
+                if (r == null || !r.gameObject.activeInHierarchy) continue;
+                var rb = r.bounds; var q = wp; q.z = rb.center.z;
+                if (rb.Contains(q)) { found = i; b = rb; break; }
+            }
+        }
+        if (found < 0) { HideCursePanel(); return; }
+        var e = _hoverEntries[found];
+
+        int sig = (e.text ?? "").GetHashCode() * 31 + found;
         float camTop = cam.transform.position.y + cam.orthographicSize;
         bool below = b.max.y + 2.2f > camTop; // cerca del borde superior de la pantalla: el globo va debajo del icono
         if (_cursePanel == null || sig != _cursePanelSignature || below != _cursePanelBelow)
         {
             if (_cursePanel != null) Destroy(_cursePanel);
             _cursePanelSignature = sig; _cursePanelBelow = below;
-            BuildCursePanel(below);
+            BuildCursePanel(below, e.text, e.accent, e.renderers[0]);
         }
         _cursePanel.SetActive(true);
-        // El globo queda centrado sobre (o bajo) la calavera; la punta apunta a ella
+        // El globo queda centrado sobre (o bajo) el icono; la punta apunta a él
         float halfW = cam.orthographicSize * cam.aspect;
         float cx = b.center.x;
         float shift = 0f;
@@ -555,8 +601,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         float lim = cam.transform.position.x + halfW - 0.15f, lowLim = cam.transform.position.x - halfW + 0.15f;
         if (right > lim) shift = lim - right; else if (left < lowLim) shift = lowLim - left;
         _cursePanel.transform.position = new Vector3(cx + shift, below ? b.min.y - 0.12f : b.max.y + 0.12f, b.center.z);
-        // la punta se mantiene sobre el icono aunque el globo se desplace
-        if (_cursePointer != null) _cursePointer.localPosition = new Vector3(-shift, 0f, 0f);
+        if (_cursePointer != null) _cursePointer.localPosition = new Vector3(-shift, _cursePointer.localPosition.y, 0f);
     }
 
     private bool _cursePanelBelow;
@@ -593,21 +638,13 @@ public class PlayerBoardDisplay : MonoBehaviour
     }
 
     /// <summary>Globo cuadrado oscuro con punta hacia la calavera y el texto del efecto de cada maldición.</summary>
-    private void BuildCursePanel(bool below)
+    private void BuildCursePanel(bool below, string text, Color accent, SpriteRenderer like)
     {
-        _cursePanel = new GameObject("CursePanel");
+        _cursePanel = new GameObject("BadgeHoverPanel");
         _cursePanel.transform.SetParent(transform, true);
-        var like = _curseSkull;
         int layer = like.sortingLayerID, order = like.sortingOrder + 200;
-
-        var sb = new System.Text.StringBuilder();
-        foreach (var c in _curseCards)
-        {
-            string txt = !string.IsNullOrEmpty(c.description) ? c.description : (c.passiveTriggers != null && c.passiveTriggers.Count > 0 && !string.IsNullOrEmpty(c.passiveTriggers[0].description) ? c.passiveTriggers[0].description : "");
-            if (sb.Length > 0) sb.Append("\n\n");
-            sb.Append("<color=#C58AF0><b>").Append(c.cardName).Append("</b></color>");
-            if (!string.IsNullOrEmpty(txt)) sb.Append("\n").Append(txt);
-        }
+        var sb = new System.Text.StringBuilder(text ?? "");
+        Color bg = Color.Lerp(new Color(0.05f, 0.05f, 0.07f, 0.96f), accent * 0.35f, 0.35f); bg.a = 0.96f; // fondo oscuro teñido del color del indicador
 
         var tgo = new GameObject("Text");
         tgo.transform.SetParent(_cursePanel.transform, false);
@@ -631,14 +668,14 @@ public class PlayerBoardDisplay : MonoBehaviour
         var box = new GameObject("Box");
         box.transform.SetParent(_cursePanel.transform, false);
         var bsr = box.AddComponent<SpriteRenderer>();
-        bsr.sprite = WhiteSprite(); bsr.color = new Color(0.06f, 0.04f, 0.1f, 0.96f);
+        bsr.sprite = WhiteSprite(); bsr.color = bg;
         bsr.sortingLayerID = layer; bsr.sortingOrder = order;
         box.transform.localScale = new Vector3(_curseBoxWidth, boxH, 1f);
         // borde morado fino
         var edge = new GameObject("Edge");
         edge.transform.SetParent(_cursePanel.transform, false);
         var esr = edge.AddComponent<SpriteRenderer>();
-        esr.sprite = WhiteSprite(); esr.color = new Color(0.65f, 0.28f, 0.85f, 1f);
+        esr.sprite = WhiteSprite(); esr.color = new Color(accent.r, accent.g, accent.b, 1f);
         esr.sortingLayerID = layer; esr.sortingOrder = order - 1;
         edge.transform.localScale = new Vector3(_curseBoxWidth + 0.08f, boxH + 0.08f, 1f);
 
@@ -646,7 +683,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         ptr.transform.SetParent(_cursePanel.transform, false);
         _cursePointer = ptr.transform;
         var psr = ptr.AddComponent<SpriteRenderer>();
-        psr.sprite = TriangleSprite(); psr.color = new Color(0.06f, 0.04f, 0.1f, 0.96f);
+        psr.sprite = TriangleSprite(); psr.color = bg;
         psr.sortingLayerID = layer; psr.sortingOrder = order;
         ptr.transform.localScale = new Vector3(tip * 1.4f, tip, 1f);
 

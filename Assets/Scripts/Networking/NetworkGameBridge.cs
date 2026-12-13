@@ -649,6 +649,7 @@ public class NetworkGameBridge : NetworkBehaviour
         gm.OnItemGained += Server_OnItemGained;
         gm.OnItemTriggerSpentChanged += Server_OnItemTriggerSpentChanged;
         gm.OnCardDecisionChanged += Server_OnCardDecisionChanged;
+        gm.OnItemCountersChanged += Server_OnItemCountersChanged;
         gm.OnItemTransferred += Server_OnItemTransferred;
         gm.OnMonsterDiscardFlight += Server_OnMonsterDiscardFlight;
         gm.OnPvpMarkerChanged += Server_OnPvpMarkerChanged;
@@ -719,6 +720,7 @@ public class NetworkGameBridge : NetworkBehaviour
         gm.OnItemGained -= Server_OnItemGained;
         gm.OnItemTriggerSpentChanged -= Server_OnItemTriggerSpentChanged;
         gm.OnCardDecisionChanged -= Server_OnCardDecisionChanged;
+        gm.OnItemCountersChanged -= Server_OnItemCountersChanged;
         gm.OnItemTransferred -= Server_OnItemTransferred;
         gm.OnMonsterDiscardFlight -= Server_OnMonsterDiscardFlight;
         gm.OnPvpMarkerChanged -= Server_OnPvpMarkerChanged;
@@ -1872,7 +1874,7 @@ public class NetworkGameBridge : NetworkBehaviour
         if (!IsServer || player == null) return;
         int kind = GameManager.Instance.CardDecisionKind;
         // Manos de Incubus, carta que se descarta/pone encima, cima de un mazo mirada: solo las ve quien activa el efecto
-        bool privateKind = kind >= 8 && kind <= 14;
+        bool privateKind = (kind >= 8 && kind <= 14) || kind == 17; // 17: Guppy's Head (mano de quien da la carta)
         if (!open || !privateKind || NetworkManager.Singleton == null)
         {
             CardDecisionClientRpc(open, PlayerIndex(player), card != null ? card.cardId : -1, kind, GameManager.Instance.CardDecisionOptionIds);
@@ -2157,7 +2159,7 @@ public class NetworkGameBridge : NetworkBehaviour
         // ShowCardUsedAnnounce para Loot): la propia compra del comprador ya tiene su animación
         // local (AnimateShopPurchaseToPlayer / TreasureDeckUI.AnimatePurchaseToPlayer), esto es
         // solo para que los DEMÁS vean de dónde salió el tesoro.
-        if (idx != LocalPlayerIndex)
+        if (idx != LocalPlayerIndex && slot != -1) // -1 (compra de la cima): el servidor ya reproduce el revelado en TryBuyFromTreasureDeck
         {
             GameManager.Instance?.AnimateTreasurePurchaseObserved(c, p, slot);
         }
@@ -2498,7 +2500,7 @@ public class NetworkGameBridge : NetworkBehaviour
     private void Server_OnPlayerLootStateChanged(PlayerData p)
     {
         if (p == null) return;
-        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, p.tempRollBonus, p.tempAttackBonus, p.damagePrevention);
+        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, p.tempRollBonus, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap);
     }
 
     /// <summary>Estado de un objeto tras RESOLVER su eslabón (contadores, alma, tapeo) — sin repetir el aviso de "carta usada".</summary>
@@ -2567,11 +2569,25 @@ public class NetworkGameBridge : NetworkBehaviour
     }
 
     [ClientRpc]
-    private void PlayerLootStateClientRpc(int playerIndex, int plays, bool abilityReady, int rollBonus, int attackBuff, int damagePrevent)
+    private void PlayerLootStateClientRpc(int playerIndex, int plays, bool abilityReady, int rollBonus, int attackBuff, int damagePrevent, int instanceCap)
     {
         if (IsServer) return;
         var gm = GameManager.Instance;
-        gm.Network_MirrorLootState(gm.GetPlayer(playerIndex), plays, abilityReady, rollBonus, attackBuff, damagePrevent);
+        gm.Network_MirrorLootState(gm.GetPlayer(playerIndex), plays, abilityReady, rollBonus, attackBuff, damagePrevent, instanceCap);
+    }
+
+    private void Server_OnItemCountersChanged(PlayerData owner, CardData item)
+    {
+        if (!IsServer || owner == null || item == null) return;
+        ItemCountersClientRpc(PlayerIndex(owner), item.cardId, item.counters);
+    }
+
+    [ClientRpc]
+    private void ItemCountersClientRpc(int playerIndex, int cardId, int counters)
+    {
+        if (IsServer) return;
+        var gm = GameManager.Instance;
+        gm.Network_MirrorItemCounters(gm.GetPlayer(playerIndex), cardId, counters);
     }
 
     /// <summary>Un cliente renuncia a responder en la ventana actual.</summary>

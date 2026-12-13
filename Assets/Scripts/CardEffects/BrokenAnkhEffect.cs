@@ -7,7 +7,9 @@ using UnityEngine;
 [CreateAssetMenu(fileName = "BrokenAnkhEffect", menuName = "Four Souls/Effects/Trinket - Broken Ankh")]
 public class BrokenAnkhEffect : CardEffect
 {
-    [Range(2, 6)] public int threshold = 6;
+    [Range(1, 6)] public int threshold = 6;
+    [Tooltip("Valor máximo que previene la muerte (Broken Ankh: 6; Guppy's Collar: 1-3 → threshold 1, maxRoll 3)")]
+    [Range(1, 6)] public int maxRoll = 6;
 
     protected override void ExecuteInternal(PlayerData player, CardData card, GameManager gameManager, TargetSelection target)
     {
@@ -15,10 +17,10 @@ public class BrokenAnkhEffect : CardEffect
         var ctx = gameManager.CurrentTrigger; // se captura ahora: la tirada resuelve después, en otro eslabón
         if (ctx == null || ctx.applyGain == null) return;
         int damage = ctx.amount;
-        int th = threshold;
+        int th = threshold, mx = maxRoll;
         gameManager.RollDice(6, result =>
         {
-            if (result >= th)
+            if (result >= th && result <= mx)
             {
                 ctx.applyGain(Mathf.Max(0, player.health - 1)); // sobrevive con 1 de vida (se cura al terminar el turno)
                 gameManager.CancelEverythingAndEndTurn(player);
@@ -27,5 +29,5 @@ public class BrokenAnkhEffect : CardEffect
         }, player);
     }
 
-    public override string GetDescription() => $"Tira: {threshold}+ previene la muerte";
+    public override string GetDescription() => maxRoll >= 6 ? $"Tira: {threshold}+ previene la muerte" : $"Tira: {threshold}-{maxRoll} previene la muerte";
 }

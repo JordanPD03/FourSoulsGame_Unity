@@ -239,6 +239,7 @@ public partial class GameManager : MonoBehaviour
     {
         if (_lootPromptKind == 1) return "Elige una carta de tu mano: va sobre el mazo de Loot";
         if (_lootPromptKind == 2) return "Elige una carta de Loot de tu mano para descartarla";
+        if (_lootPromptKind == 3) return "Guppy's Head: elige la carta de Loot de tu mano que das";
         if (more) return needed > 1 ? $"Descarta {needed} cartas más" : "Descarta 1 carta más";
         return needed > 1 ? $"Descarta {needed} cartas" : "Descarta una carta";
     }
@@ -819,9 +820,12 @@ public partial class GameManager : MonoBehaviour
         if (card == null) { reason = "No hay cartas en el mazo de tesoros"; return false; }
 
         if (deckPrice > 0) ChangePlayerCoins(player, -deckPrice);
+        // El tesoro no aparece en el tablero hasta que termina la animación de revelado (la rutina reanuda el refresh)
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var buyBoard) && buyBoard != null) buyBoard.SuppressItemRefresh(true);
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
         OnCardPlayed?.Invoke(player, card);
         OnTreasurePurchased?.Invoke(player, card, -1);
+        AnimateTreasurePurchaseObserved(card, player, -1); // revelado grande en el centro (los clientes lo reproducen al recibir la compra)
         bought = card;
         // Debug.Log($"[GameManager] {player.playerName} compró del mazo '{card.cardName}'");
         return true;
@@ -841,7 +845,7 @@ public partial class GameManager : MonoBehaviour
         if (card == null) return null;
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
         OnCardPlayed?.Invoke(player, card);
-        OnTreasurePurchased?.Invoke(player, card, -1);
+        OnTreasurePurchased?.Invoke(player, card, -2); // -2: ganado del mazo por un efecto (vuelo simple); -1 = compra de la cima (revelado)
         // Dentro de la cadena: el siguiente eslabón espera a que termine la animación de la carta que llega
         if (Chain.IsResolving) Chain.AddResolutionDelay(2.5f);
         return card;
@@ -881,7 +885,15 @@ public partial class GameManager : MonoBehaviour
         if (treasureDeck.Count == 0) return null;
         var top = treasureDeck[treasureDeck.Count - 1];
         treasureDeck.RemoveAt(treasureDeck.Count - 1);
+        ResetItemForPlay(top);
         return top;
+    }
+
+    /// <summary>Un objeto que sale del mazo entra "nuevo": contadores iniciales de su carta (The Dead Cat vuelve a 9 si se descartó y se recupera).</summary>
+    internal static void ResetItemForPlay(CardData c)
+    {
+        if (c == null || c.sourceScriptableObject == null) return;
+        c.counters = c.sourceScriptableObject.counters;
     }
 
     #endregion
@@ -1599,6 +1611,12 @@ public partial class GameManager : MonoBehaviour
             yield break;
         }
 
+        if (shopSlotIndex == -1)
+        {
+            yield return TreasureRevealRoutine(item, board);
+            yield break;
+        }
+
         GameObject temp = new GameObject("TreasurePurchaseAnim");
         SpriteRenderer sr = temp.AddComponent<SpriteRenderer>();
         Sprite itemSprite = item.frontSprite;
@@ -1654,6 +1672,200 @@ public partial class GameManager : MonoBehaviour
         Destroy(temp);
         board.SuppressItemRefresh(false);
         board.ForceRefreshItems();
+    }
+
+    /// <summary>
+    /// Compra de la cima del mazo de Tesoros: carta grande (dorso) en el centro, tiembla, brilla, se da vuelta mostrando el tesoro
+    /// y vuela al tablero del comprador. Lo ven todos los jugadores. Al terminar reanuda el refresh de objetos del tablero.
+    /// </summary>
+    /// <summary>true mientras se ve el revelado de un tesoro comprado: la UI de pantalla (botones de habitación...) se oculta.</summary>
+    public static bool TreasureRevealActive => s_treasureRevealCount > 0;
+    private static int s_treasureRevealCount;
+
+    private IEnumerator TreasureRevealRoutine(CardData item, PlayerBoardDisplay board)
+    {
+        s_treasureRevealCount++;
+        try { yield return TreasureRevealInner(item, board); }
+        finally { s_treasureRevealCount = Mathf.Max(0, s_treasureRevealCount - 1); }
+    }
+
+    private IEnumerator TreasureRevealInner(CardData item, PlayerBoardDisplay board)
+    {
+        var cam = Camera.main;
+        Sprite front = item.frontSprite;
+        if (front == null && !string.IsNullOrEmpty(item.frontSpritePath)) front = Resources.Load<Sprite>(item.frontSpritePath);
+        Sprite back = Resources.Load<Sprite>("Cards/Back/Treasure_Back");
+        if (back == null) back = front;
+        if (front == null) front = back;
+
+        Vector3 center = cam.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 10f));
+        center.z = 0f;
+        float targetH = cam.orthographic ? cam.orthographicSize * 2f * 0.55f : 5.5f; // ~55% del alto de la pantalla
+        // Cada sprite tiene su propio tamaño (píxeles por unidad distintos): la escala se calcula por sprite para que el frente no salga gigante
+        float ScaleFor(Sprite sp) => sp != null && sp.bounds.size.y > 0.001f ? targetH / sp.bounds.size.y : 1f;
+        float backScale = ScaleFor(back), frontScale = ScaleFor(front);
+        Vector2 cardSize = back != null ? (Vector2)back.bounds.size * backScale : new Vector2(targetH * 0.72f, targetH);
+
+        var root = new GameObject("TreasureRevealAnim");
+        root.transform.position = center;
+        // Capa de orden más alta: por encima de todas las cartas del tablero
+        var layers = SortingLayer.layers;
+        int topLayer = layers != null && layers.Length > 0 ? layers[layers.Length - 1].id : 0;
+
+        // Fondo oscuro sobre toda la mesa
+        var dimGO = new GameObject("Dim");
+        dimGO.transform.position = new Vector3(center.x, center.y, 0f);
+        var dim = dimGO.AddComponent<SpriteRenderer>();
+        dim.sprite = PlainWhiteSprite();
+        dim.sortingLayerID = topLayer;
+        dim.sortingOrder = 2990;
+        dim.color = new Color(0f, 0f, 0f, 0f);
+        float viewH = cam.orthographic ? cam.orthographicSize * 2f : 20f;
+        dimGO.transform.localScale = new Vector3(viewH * cam.aspect * 1.2f, viewH * 1.2f, 1f);
+        dim.DOFade(0.65f, 0.35f);
+
+        // Brillo dorado detrás de la carta
+        var glowGO = new GameObject("Glow");
+        glowGO.transform.SetParent(root.transform, false);
+        var glow = glowGO.AddComponent<SpriteRenderer>();
+        glow.sprite = PlainWhiteSprite();
+        glow.sortingOrder = 2998;
+        glow.color = new Color(1f, 0.85f, 0.35f, 0f);
+        glowGO.transform.localScale = new Vector3(cardSize.x * 1.04f, cardSize.y * 1.04f, 1f);
+
+        var cardGO = new GameObject("Card");
+        cardGO.transform.SetParent(root.transform, false);
+        var sr = cardGO.AddComponent<SpriteRenderer>();
+        sr.sprite = back;
+        sr.sortingOrder = 3000;
+        cardGO.transform.localScale = Vector3.one * backScale;
+
+        // Capa blanca encima del dorso: la carta se va "encendiendo" hasta quedar blanca
+        var whiteGO = new GameObject("WhiteOut");
+        whiteGO.transform.SetParent(root.transform, false);
+        var white = whiteGO.AddComponent<SpriteRenderer>();
+        white.sprite = PlainWhiteSprite();
+        white.sortingOrder = 3001;
+        white.color = new Color(1f, 1f, 1f, 0f);
+        whiteGO.transform.localScale = new Vector3(cardSize.x * 0.96f, cardSize.y * 0.97f, 1f);
+
+        // Partículas: chispas que salen de la carta, cada vez más
+        var sparks = CreateRevealSparks(root.transform, cardSize);
+
+        foreach (var r in root.GetComponentsInChildren<Renderer>(true)) r.sortingLayerID = topLayer;
+        root.transform.localScale = Vector3.zero;
+        // 1) Aparece
+        yield return root.transform.DOScale(1f, 0.35f).SetEase(Ease.OutBack).WaitForCompletion();
+        yield return new WaitForSeconds(0.2f);
+
+        // 2) Tiembla, brilla y se vuelve blanca
+        var em = sparks.emission;
+        em.rateOverTime = 8f;
+        float rate = 8f;
+        DOTween.To(() => rate, v => { rate = v; if (sparks != null) { var e2 = sparks.emission; e2.rateOverTime = v; } }, 90f, 1.3f).SetEase(Ease.InQuad);
+        glow.DOFade(0.85f, 1.3f).SetEase(Ease.InQuad);
+        glowGO.transform.DOScale(new Vector3(cardSize.x * 1.22f, cardSize.y * 1.15f, 1f), 1.3f).SetEase(Ease.InQuad);
+        white.DOFade(0.95f, 1.3f).SetEase(Ease.InQuad);
+        yield return root.transform.DOShakeRotation(1.3f, new Vector3(0f, 0f, 8f), 24, 90f, false).WaitForCompletion();
+        root.transform.localRotation = Quaternion.identity;
+
+        // 3) Se da vuelta: se cierra de lado, cambia al frente (estallido de chispas) y se abre ya revelada
+        yield return root.transform.DOScaleX(0f, 0.12f).SetEase(Ease.InQuad).WaitForCompletion();
+        sr.sprite = front;
+        cardGO.transform.localScale = Vector3.one * frontScale;
+        Vector2 frontSize = front != null ? (Vector2)front.bounds.size * frontScale : cardSize;
+        whiteGO.transform.localScale = new Vector3(frontSize.x * 0.96f, frontSize.y * 0.97f, 1f);
+        em.rateOverTime = 0f;
+        sparks.Emit(70);
+        yield return root.transform.DOScaleX(1f, 0.12f).SetEase(Ease.OutQuad).WaitForCompletion();
+        white.DOFade(0f, 0.45f);
+        glow.DOFade(0f, 0.9f);
+        root.transform.DOPunchScale(Vector3.one * 0.08f, 0.3f, 6, 0.6f);
+        yield return new WaitForSeconds(1.4f); // se lee qué tesoro salió
+
+        // 4) Vuela al tablero del comprador, achicándose al tamaño de los objetos del tablero (el fondo se aclara)
+        dim.DOFade(0f, 0.5f);
+        Vector3 targetPos = board.GetLastItemWorldPosition();
+        float itemH = 0f;
+        if (board.itemsContainer != null)
+            foreach (var r in board.itemsContainer.GetComponentsInChildren<SpriteRenderer>())
+                if (r != null && r.sprite != null && r.gameObject.activeInHierarchy) { itemH = r.bounds.size.y; break; }
+        float endScale = itemH > 0.01f ? itemH / Mathf.Max(0.01f, frontSize.y) : 0.25f;
+        Vector3 mid = (center + targetPos) * 0.5f; mid.y += 2f;
+        var seq = DOTween.Sequence();
+        seq.Append(root.transform.DOPath(new[] { center, mid, targetPos }, 0.7f, PathType.CatmullRom, PathMode.Full3D).SetEase(Ease.InOutQuad));
+        seq.Join(root.transform.DOScale(endScale, 0.7f).SetEase(Ease.InQuad));
+        yield return seq.WaitForCompletion();
+
+        Destroy(root);
+        Destroy(dimGO);
+        board.SuppressItemRefresh(false);
+        board.ForceRefreshItems();
+    }
+
+    private static Sprite s_plainWhite;
+    private static Sprite PlainWhiteSprite()
+    {
+        if (s_plainWhite != null) return s_plainWhite;
+        var t = new Texture2D(4, 4, TextureFormat.RGBA32, false);
+        var px = new Color32[16]; for (int i = 0; i < 16; i++) px[i] = new Color32(255, 255, 255, 255);
+        t.SetPixels32(px); t.Apply();
+        s_plainWhite = Sprite.Create(t, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 4f); // 1x1 unidad
+        return s_plainWhite;
+    }
+
+    private static Texture2D s_sparkTex;
+    /// <summary>Sistema de partículas creado por código: chispas doradas/blancas que salen del borde de la carta.</summary>
+    private static ParticleSystem CreateRevealSparks(Transform parent, Vector2 cardSize)
+    {
+        var go = new GameObject("Sparks");
+        go.transform.SetParent(parent, false);
+        var ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = ps.main;
+        main.duration = 5f;
+        main.loop = true;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(0.5f, 1.1f);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(1.2f, 4f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.2f);
+        main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.92f, 0.5f, 1f), new Color(1f, 1f, 1f, 1f));
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.maxParticles = 400;
+        main.gravityModifier = -0.15f; // suben un poco
+        var em = ps.emission;
+        em.rateOverTime = 0f;
+        var shape = ps.shape;
+        shape.shapeType = ParticleSystemShapeType.Rectangle;
+        shape.scale = new Vector3(cardSize.x, cardSize.y, 1f);
+        var col = ps.colorOverLifetime;
+        col.enabled = true;
+        var g = new Gradient();
+        g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(1f, 0.85f, 0.4f), 1f) },
+                  new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.6f), new GradientAlphaKey(0f, 1f) });
+        col.color = g;
+        var sol = ps.sizeOverLifetime;
+        sol.enabled = true;
+        sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.2f));
+        var rend = go.GetComponent<ParticleSystemRenderer>();
+        if (s_sparkTex == null)
+        {
+            // chispa redonda suave
+            const int n = 32;
+            s_sparkTex = new Texture2D(n, n, TextureFormat.RGBA32, false);
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(n * 0.5f, n * 0.5f)) / (n * 0.5f);
+                byte a = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Pow(Mathf.Clamp01(1f - d), 1.6f) * 255f), 0, 255);
+                px[y * n + x] = new Color32(255, 255, 255, a);
+            }
+            s_sparkTex.SetPixels32(px); s_sparkTex.Apply();
+        }
+        var shader = Shader.Find("Sprites/Default");
+        if (shader != null) { var mat = new Material(shader); mat.mainTexture = s_sparkTex; rend.sharedMaterial = mat; }
+        rend.sortingOrder = 3002;
+        ps.Play();
+        return ps;
     }
 
     /// <summary>
@@ -2564,10 +2776,11 @@ public partial class GameManager : MonoBehaviour
         CoinGainAnimator.Instance.PlayCoinLoss(p, amount, TryGetDiscardPileScreenCenter(CardType.Loot));
     }
 
-    internal void Network_MirrorLootState(PlayerData p, int plays, bool abilityReady, int rollBonus = 0, int attackBuff = 0, int damagePrevent = 0)
+    internal void Network_MirrorLootState(PlayerData p, int plays, bool abilityReady, int rollBonus = 0, int attackBuff = 0, int damagePrevent = 0, int instanceCap = 0)
     {
         if (p == null) return;
         p.damagePrevention = damagePrevent;
+        p.damageInstanceCap = instanceCap;
         p.tempRollBonus = rollBonus;
         p.tempAttackBonus = attackBuff;
         p.lootPlaysRemaining = plays;
@@ -2713,10 +2926,12 @@ public partial class GameManager : MonoBehaviour
         else if (Chain.CurrentLink != null) link.sourceCard = Chain.CurrentLink.kind == ChainLinkKind.Roll ? Chain.CurrentLink.sourceCard : Chain.CurrentLink.card;
         link.resolve = () =>
         {
+            // Los monstruos visibles AL TIRAR son los que reaccionan, aunque esta misma tirada mate a alguno (p.ej. Holy Keeper Head muere con un 4)
+            var visibleAtRoll = NetworkPrototypeHelper.IsRemoteClient ? null : VisibleMonsters();
             onResult?.Invoke(link.rollValue);
             // Monstruos con efecto global (Holy Keeper Head, Cursed Gaper, Daddy Long Legs): reaccionan al resultado FINAL de la tirada,
             // pero DESPUÉS de resolverla (en combate, tras aplicar el daño)
-            if (!NetworkPrototypeHelper.IsRemoteClient) StartCoroutine(FireRollGlobalsAfterResolution(roller, link.rollValue, attackRoll));
+            if (!NetworkPrototypeHelper.IsRemoteClient) StartCoroutine(FireRollGlobalsAfterResolution(roller, link.rollValue, attackRoll, visibleAtRoll));
             return true;
         };
         // Tirada de ATAQUE del jugador en combate: sus Trinkets (Curved Horn...) apilan su efecto encima de la tirada, antes de que resuelva
@@ -3017,6 +3232,7 @@ public partial class GameManager : MonoBehaviour
         int topIndex = deckType == DeckType.Treasure ? deck.Count - 1 : 0;
         CardData drawnCard = deck[topIndex];
         deck.RemoveAt(topIndex);
+        if (deckType == DeckType.Treasure) ResetItemForPlay(drawnCard);
         
         // Si es para un jugador, agregarlo a su mano
         if (player != null)
@@ -3285,6 +3501,9 @@ public partial class GameManager : MonoBehaviour
     /// <summary>
     /// Valida si una acción es permitida
     /// </summary>
+    /// <summary>Comprar/atacar: no con algo en la cadena, una ventana de respuesta abierta, una decisión, tirada o evento pendiente.</summary>
+    public bool ActionsBlockedByChain => Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsCardDecisionOpen || _rollsInFlight > 0 || _specialsInProgress > 0;
+
     public bool CanPerformAction(PlayerData player, string actionType)
     {
         // No es el turno del jugador
@@ -3307,14 +3526,14 @@ public partial class GameManager : MonoBehaviour
             
             case "Attack":
                 // Debe estar en Acción, no estar en combate y tener ataques restantes
-                return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress && GetRemainingAttacks(player) > 0 && !(Chain.IsRunning || Chain.IsResolving); // no se ataca con algo en la cadena
+                return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress && GetRemainingAttacks(player) > 0 && !ActionsBlockedByChain; // no se ataca con algo en la cadena
             
             case "EndTurn":
                     return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress;
             
             case "Buy":
-                    // Placeholder de compra: prohibido durante combate
-                    return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress;
+                    // Prohibido durante combate y mientras haya algo en la cadena (o una decisión/tirada pendiente)
+                    return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress && !ActionsBlockedByChain;
             
             default:
                 return false;
@@ -3425,7 +3644,7 @@ public partial class GameManager : MonoBehaviour
         // del turno") — sin importar de quién era el turno cuando se aplicaron.
         RevertTemporaryAttackBuffs();
         RevertTempDiceBuffs();
-        foreach (var pl in players) if (pl != null && (pl.tempRollBonus != 0 || pl.damagePrevention != 0 || (pl.tempRollBuffs != null && pl.tempRollBuffs.Count > 0))) { pl.tempRollBonus = 0; pl.damagePrevention = 0; if (pl.tempRollBuffs != null) pl.tempRollBuffs.Clear(); OnPlayerLootStateChanged?.Invoke(pl); }
+        foreach (var pl in players) if (pl != null && (pl.tempRollBonus != 0 || pl.damagePrevention != 0 || pl.damageInstanceCap != 0 || (pl.tempRollBuffs != null && pl.tempRollBuffs.Count > 0))) { pl.tempRollBonus = 0; pl.damagePrevention = 0; pl.damageInstanceCap = 0; if (pl.tempRollBuffs != null) pl.tempRollBuffs.Clear(); OnPlayerLootStateChanged?.Invoke(pl); }
         ClearAllDamageShields();
 
         // Recargar acá (no en ProcessStartTurnEffects) los objetos activos del jugador que
@@ -4296,7 +4515,7 @@ public partial class GameManager : MonoBehaviour
             case ItemActivationCostType.PayCoins:
                 return owner.coins >= ability.costAmount;
             case ItemActivationCostType.PayHealth:
-                return owner.health >= ability.costAmount || owner.damageShield;
+                return owner.health >= ability.costAmount; // pagar vida no se previene con escudos
             case ItemActivationCostType.DiscardLoot:
                 int lootCount = 0;
                 foreach (var c in owner.hand)
@@ -4328,7 +4547,7 @@ public partial class GameManager : MonoBehaviour
                 ChangePlayerCoins(owner, -ability.costAmount);
                 break;
             case ItemActivationCostType.PayHealth:
-                PayHealthCost(owner, ability.costAmount);
+                PayHealthCost(owner, ability.costAmount, ability.healthCostCountsAsDamage);
                 break;
             case ItemActivationCostType.DiscardLoot:
                 int remaining = ability.costAmount;
@@ -4396,6 +4615,10 @@ public partial class GameManager : MonoBehaviour
             if (!IsOwnersActionPhase(owner)) return false; // solo en su turno, fase de acción
         }
         if (!CanAffordAbilityCost(owner, item, ability)) return false;
+        // Cada efecto puede exigir condiciones (Incubus/Guppy's Head: otro jugador con cartas en la mano...)
+        if (ability.effects != null)
+            foreach (var e in ability.effects)
+                if (e != null && !e.CanPlayNow(this, owner)) return false;
         return true;
     }
 
@@ -4751,6 +4974,24 @@ public partial class GameManager : MonoBehaviour
         OnPlayerLootStateChanged?.Invoke(player);
     }
 
+    /// <summary>Guppy's Paw: previene la próxima instancia de hasta 'cap' de daño que 'player' fuera a recibir este turno.</summary>
+    public void AddDamageInstanceCap(PlayerData player, int cap)
+    {
+        if (player == null || cap <= 0) return;
+        player.damageInstanceCap = Mathf.Max(player.damageInstanceCap, cap);
+        OnPlayerLootStateChanged?.Invoke(player);
+    }
+
+    /// <summary>Servidor: contadores de un objeto cambiados (The Dead Cat, The Bone...). El bridge los replica.</summary>
+    internal void Network_MirrorItemCounters(PlayerData owner, int cardId, int counters)
+    {
+        if (owner == null) return;
+        CardData item = owner.activeItems.Find(c => c != null && c.cardId == cardId) ?? owner.passiveItems.Find(c => c != null && c.cardId == cardId);
+        if (item == null) return;
+        item.counters = counters;
+        OnItemCountersChanged?.Invoke(owner, item);
+    }
+
     public void AddTempRollBonus(PlayerData player, int amount, CardData source = null)
     {
         if (player == null || amount == 0) return;
@@ -4809,7 +5050,7 @@ public partial class GameManager : MonoBehaviour
     /// <summary>
     /// Modifica la vida de un jugador
     /// </summary>
-    public void ChangePlayerHealth(PlayerData player, int amount, bool preventable = true)
+    public void ChangePlayerHealth(PlayerData player, int amount, bool preventable = true, bool countsAsDamage = true)
     {
         if (player == null) return;
         if (_roundOneDead.Contains(player.playerId)) return; // primera ronda: aún no "revivió", nada lo afecta
@@ -4828,6 +5069,31 @@ public partial class GameManager : MonoBehaviour
             player.damageShield = false;
             OnDamageShieldChanged?.Invoke(player, null, false);
             return;
+        }
+
+        // Guppy's Paw: previene la próxima instancia de hasta N de daño (el escudo se gasta aunque prevenga menos)
+        if (amount < 0 && preventable && player.damageInstanceCap > 0)
+        {
+            amount += Mathf.Min(-amount, player.damageInstanceCap);
+            player.damageInstanceCap = 0;
+            OnPlayerLootStateChanged?.Invoke(player);
+            if (amount >= 0) return;
+        }
+        // The Dead Cat: mientras tenga contadores, remueve tantos como el daño y previene esa cantidad
+        if (amount < 0 && preventable && !NetworkPrototypeHelper.IsRemoteClient)
+        {
+            foreach (var cat in player.passiveItems)
+            {
+                if (cat == null || !cat.preventsDamageWithCounters || cat.counters <= 0) continue;
+                int absorb = Mathf.Min(-amount, cat.counters);
+                cat.counters -= absorb;
+                amount += absorb;
+                OnItemCountersChanged?.Invoke(player, cat);
+                OnPassiveItemTriggered?.Invoke(player, cat); // aviso con la carta para todos
+                if (cat.counters <= 0) { var emptyCat = cat; var catOwner = player; RunAfterDelay(0.8f, () => DiscardOwnedItem(catOwner, emptyCat)); } // sin contadores: se descarta
+                if (amount >= 0) break;
+            }
+            if (amount >= 0) return;
         }
 
         if (amount < 0 && preventable && TryBeginDamageReplacement(player, -amount)) return; // Guppy's Hairball: el daño se retiene hasta resolver la tirada
@@ -4851,7 +5117,7 @@ public partial class GameManager : MonoBehaviour
             OnPlayerDamaged?.Invoke(player);
 
         // "Cada vez que recibas daño..." (Fanny Pack): cuenta también pagar vida como costo (decisión del usuario), con el jugador aún vivo
-        if (amount < 0 && player.health > 0 && player.health < oldHealth && !NetworkPrototypeHelper.IsRemoteClient)
+        if (countsAsDamage && amount < 0 && player.health > 0 && player.health < oldHealth && !NetworkPrototypeHelper.IsRemoteClient)
             FireTrigger(TriggerEvent.OnTakeDamage, player, new TriggerContext { amount = oldHealth - player.health });
 
         // Verificar muerte. Solo en la TRANSICIÓN vivo -> muerto (oldHealth > 0): un jugador que
@@ -5288,7 +5554,7 @@ public partial class GameManager : MonoBehaviour
             Debug.LogWarning("[GameManager] Solo el jugador activo puede iniciar combate");
             return false;
         }
-        if (Chain.IsRunning || Chain.IsResolving) return false; // hay algo en la cadena: no se puede atacar hasta que se resuelva
+        if (Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsCardDecisionOpen) return false; // hay algo en la cadena: no se puede atacar hasta que se resuelva
         bool deckAttack = _combatIsDeckAttack;
         if (deckAttack ? GetRemainingAttacks(player) <= 0 : GetRemainingFreeAttacks(player) <= 0)
         {

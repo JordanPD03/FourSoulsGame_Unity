@@ -24,6 +24,14 @@ public class ItemAbility
     public ItemActivationCostType costType = ItemActivationCostType.None;
     public int costAmount = 0;
 
+    /// <summary>
+    /// Solo para costo de vida (corazón rojo): el pago SIEMPRE quita vida directamente (ningún escudo ni efecto lo previene).
+    /// true = además cuenta como recibir daño para otros efectos ("cada vez que recibas daño": Blood Donation);
+    /// false = es solo un pago (Guppy's Paw).
+    /// </summary>
+    [UnityEngine.Tooltip("Costo de vida: ¿el pago cuenta como recibir daño para otros efectos? (Blood Donation sí; Guppy's Paw no). Nunca se previene.")]
+    public bool healthCostCountsAsDamage = false;
+
     public List<CardEffect> effects = new List<CardEffect>();
 
     /// <summary>

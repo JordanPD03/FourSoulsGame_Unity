@@ -230,23 +230,39 @@ public partial class GameManager
 
     // ---------------------------------------------------------------- Devil Deal
 
-    internal void BeginDevilDeal(PlayerData player)
+    internal void BeginDevilDeal(PlayerData player, CardData card = null)
     {
         if (player == null) return;
         BeginChoice(player, ChoiceSetDevilDeal, 0, idx =>
         {
+            // El daño entra en la cadena como su propio eslabón: se puede responder (p.ej. prevenirlo con Loot) antes de recibirlo
             if (idx == 1)
             {
                 GiveLootCards(player, 2);
-                ChangePlayerHealth(player, -1);
+                PushDevilDealDamage(player, card, 1, null);
             }
             else if (idx == 2)
             {
-                ChangePlayerHealth(player, -2);
-                GrantGuppyItem(player);
+                PushDevilDealDamage(player, card, 2, () => GrantGuppyItem(player));
             }
             // 0 (o sin respuesta): solo se descarta (el evento ya va al descarte al resolverse)
         });
+    }
+
+    private void PushDevilDealDamage(PlayerData player, CardData card, int damage, Action after)
+    {
+        var link = new ChainLink
+        {
+            kind = ChainLinkKind.Trigger, owner = player, card = card,
+            label = $"{(card != null ? card.cardName : "Devil Deal")}: recibe {damage} de daño"
+        };
+        link.resolve = () =>
+        {
+            ChangePlayerHealth(player, -damage);
+            after?.Invoke();
+            return true;
+        };
+        PushChainLink(link);
     }
 
     /// <summary>"Busca un objeto de Guppy en el mazo de Tesoros, gánalo, luego mezcla el mazo."</summary>
@@ -264,13 +280,26 @@ public partial class GameManager
     // ---------------------------------------------------------------- Efectos globales de monstruos (espacio atacable)
 
     /// <summary>Cada monstruo visible (el de arriba de cada espacio) con un disparador 'ev' que coincida apila su efecto en la cadena.</summary>
-    internal void FireMonsterGlobalTriggers(TriggerEvent ev, PlayerData subject, TriggerContext ctx)
+    /// <summary>El monstruo de arriba de cada espacio en este momento.</summary>
+    internal List<CardData> VisibleMonsters()
     {
-        if (NetworkPrototypeHelper.IsRemoteClient || MonsterSlotManager.Instance == null) return;
-        if (subject == null) subject = GetCurrentPlayer(); // tirada sin dueño declarado (algunas cartas de Loot/Tesoro): se asume el jugador activo
+        var list = new List<CardData>();
+        if (MonsterSlotManager.Instance == null) return list;
         foreach (var slot in MonsterSlotManager.Instance.GetAllSlots())
         {
             var m = slot != null ? slot.CurrentMonster : null;
+            if (m != null) list.Add(m);
+        }
+        return list;
+    }
+
+    /// <summary>'monsters' = los que reaccionan (null = los visibles ahora).</summary>
+    internal void FireMonsterGlobalTriggers(TriggerEvent ev, PlayerData subject, TriggerContext ctx, List<CardData> monsters = null)
+    {
+        if (NetworkPrototypeHelper.IsRemoteClient || MonsterSlotManager.Instance == null) return;
+        if (subject == null) subject = GetCurrentPlayer(); // tirada sin dueño declarado (algunas cartas de Loot/Tesoro): se asume el jugador activo
+        foreach (var m in monsters ?? VisibleMonsters())
+        {
             if (m == null || m.passiveTriggers == null || m.monsterKind != MonsterKind.Normal) continue;
             foreach (var trig in m.passiveTriggers)
             {
@@ -295,7 +324,7 @@ public partial class GameManager
     }
 
     /// <summary>La tirada ya se resolvió (y, si era de ataque, su daño ya se aplicó): ahora reaccionan los monstruos con efecto global.</summary>
-    private IEnumerator FireRollGlobalsAfterResolution(PlayerData roller, int value, bool attackRoll)
+    private IEnumerator FireRollGlobalsAfterResolution(PlayerData roller, int value, bool attackRoll, List<CardData> monsters = null)
     {
         int serial = _turnSerial;
         yield return null;
@@ -307,7 +336,7 @@ public partial class GameManager
         }
         if (attackRoll) yield return new WaitForSeconds(0.9f); // el daño al monstruo/jugador se anima antes de que reaccione el siguiente efecto
         if (serial != _turnSerial) yield break; // el turno ya terminó (p.ej. murió y pagó penalizaciones): el efecto "hasta el final del turno" no pasa al siguiente
-        FireMonsterGlobalTriggers(TriggerEvent.OnAnyRoll, roller, new TriggerContext { amount = value, isAttackRoll = attackRoll });
+        FireMonsterGlobalTriggers(TriggerEvent.OnAnyRoll, roller, new TriggerContext { amount = value, isAttackRoll = attackRoll }, monsters);
     }
 
     // ---------------------------------------------------------------- Efectos al morir

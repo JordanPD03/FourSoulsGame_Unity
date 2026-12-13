@@ -12,5 +12,13 @@ public class DamageOtherPlayerEffect : CardEffect
         gameManager.DealDamageToOtherPlayerChoice(player, amount);
     }
 
+    /// <summary>Solo se dispara si hay otro jugador vivo que pueda recibir el daño.</summary>
+    public override bool CanTrigger(GameManager gameManager, PlayerData owner)
+    {
+        if (gameManager == null) return true;
+        foreach (var p in gameManager.GetAllPlayers()) if (p != null && p != owner && p.health > 0) return true;
+        return false;
+    }
+
     public override string GetDescription() => $"Causa {amount} de daño a otro jugador";
 }
