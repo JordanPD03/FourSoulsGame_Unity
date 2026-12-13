@@ -678,6 +678,7 @@ public partial class GameManager : MonoBehaviour
     /// <summary>Resto del setup: cartas y monedas iniciales, primera habitación y primer turno (tras la presentación de almas globales).</summary>
     private void FinishGameSetup()
     {
+        BoardCover.Reveal(); // sin almas globales (o si la presentación no lo hizo): el tablero aparece al empezar la partida
         // Dar cartas y monedas iniciales a cada jugador
         SetupStartingResources();
 

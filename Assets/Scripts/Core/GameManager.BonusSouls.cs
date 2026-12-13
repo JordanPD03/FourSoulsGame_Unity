@@ -241,7 +241,8 @@ public partial class GameManager
         }
         yield return new WaitForSeconds(2.6f); // se leen las metas
 
-        // 4) Vuelan al botón de almas globales, achicándose; el fondo se aclara
+        // 4) Vuelan al botón de almas globales, achicándose; el fondo se aclara y aparece el tablero
+        BoardCover.Reveal(0.6f);
         BonusSoulsButtonReady = true;
         OnBonusSoulsChanged?.Invoke();
         yield return null;

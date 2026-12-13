@@ -29,6 +29,58 @@ public class NetworkBootstrap : MonoBehaviour
     // el servidor para recortar la lista de jugadores y agilizar las pruebas.
     public static int DesiredPlayerCount { get; private set; } = 4;
 
+    // ---- Arranque pedido desde el menú principal (se ejecuta al cargar la escena de la partida) ----
+    private enum PendingStart { None, Host, Join }
+    private static PendingStart s_pending = PendingStart.None;
+    private static string s_joinAddress = LoopbackAddress;
+    private const string GameSceneName = "MainScene";
+
+    /// <summary>Menú → "Crear sala": al cargar la partida se inicia como host con esa cantidad de jugadores.</summary>
+    public static void RequestHost(int players)
+    {
+        DesiredPlayerCount = Mathf.Clamp(players, 2, 4);
+        s_pending = PendingStart.Host;
+    }
+
+    /// <summary>Menú → "Unirse": al cargar la partida se conecta a esa dirección.</summary>
+    public static void RequestJoin(string address)
+    {
+        s_joinAddress = string.IsNullOrWhiteSpace(address) ? LoopbackAddress : address.Trim();
+        s_pending = PendingStart.Join;
+    }
+
+    public static string DefaultAddress => LoopbackAddress;
+
+    private void OnEnable() { UnityEngine.SceneManagement.SceneManager.sceneLoaded += HandleSceneLoaded; }
+    private void OnDisable() { UnityEngine.SceneManagement.SceneManager.sceneLoaded -= HandleSceneLoaded; }
+
+    private void HandleSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+    {
+        if (scene.name != GameSceneName || s_pending == PendingStart.None || _networkManager == null) return;
+        var what = s_pending;
+        s_pending = PendingStart.None;
+        _hidden = true; // se arrancó desde el menú: no mostrar los botones de prueba
+        StartCoroutine(StartNextFrames(what));
+    }
+
+    /// <summary>Espera a que la escena termine de inicializarse (GameManager, tablero...) antes de arrancar la red.</summary>
+    private System.Collections.IEnumerator StartNextFrames(PendingStart what)
+    {
+        yield return null;
+        yield return null;
+        var transport = _networkManager.GetComponent<UnityTransport>();
+        if (what == PendingStart.Host)
+        {
+            if (transport != null) transport.SetConnectionData(LoopbackAddress, LoopbackPort, "0.0.0.0"); // escucha en todas las interfaces (LAN)
+            _networkManager.StartHost();
+        }
+        else
+        {
+            if (transport != null) transport.SetConnectionData(s_joinAddress, LoopbackPort);
+            _networkManager.StartClient();
+        }
+    }
+
     private NetworkManager _networkManager;
     private GameObject _bridgePrefabAsset;
     private bool _hidden = false;
@@ -92,6 +144,7 @@ public class NetworkBootstrap : MonoBehaviour
     private void OnGUI()
     {
         if (_networkManager == null) return;
+        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "MainMenu") return; // el menú principal tiene su propia interfaz
         if (_networkManager.IsServer || _networkManager.IsClient)
         {
             _hidden = true;

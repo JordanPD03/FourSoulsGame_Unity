@@ -57,7 +57,7 @@ public partial class CardPreviewUI : MonoBehaviour
         get
         {
             var gm = GameManager.Instance;
-            return GameManager.TreasureRevealActive || (gm != null && (gm.SetupIntroRunning || gm.IsGameOver));
+            return GameManager.TreasureRevealActive || BoardCover.Active || (gm != null && (gm.SetupIntroRunning || gm.IsGameOver));
         }
     }
 

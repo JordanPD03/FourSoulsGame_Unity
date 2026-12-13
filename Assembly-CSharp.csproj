@@ -159,6 +159,7 @@
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_FrameRateCounter.cs" />
     <Compile Include="Assets\Scripts\CardEffects\IncubusSwapHandEffect.cs" />
     <Compile Include="Assets\Scripts\Targeting\Targetable.cs" />
+    <Compile Include="Assets\Scripts\UI\Menu\MainMenuUI.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark01.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TextMeshSpawner.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DeckTopToDiscardEffect.cs" />
@@ -167,6 +168,7 @@
     <Compile Include="Assets\Scripts\CardEffects\ReplaceMonsterEffect.cs" />
     <Compile Include="Assets\Scripts\UI\BonusSoulsUI.cs" />
     <Compile Include="Assets\Scripts\UI\Board\PlayerBoardPicker.cs" />
+    <Compile Include="Assets\Scripts\UI\BoardCover.cs" />
     <Compile Include="Assets\Scripts\UI\CardDecisionPromptUI.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\CameraController.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RerollOwnItemEffect.cs" />
