@@ -442,9 +442,34 @@ public partial class GameManager
     {
         if (EdenPlayerIndex() < 0) return null;
         if (!networkDecksApplied && !_decksPrepared) { CreateTestCards(); _decksPrepared = true; }
+        // Se toman las 3 primeras cartas válidas desde la cima. Las que no sirven (se destruyen solas) quedan justo debajo
+        // de las opciones, así las opciones siguen siendo exactamente la cima (EdenApplyChoice retira la cima).
         var options = new List<CardData>();
-        for (int i = 0; i < 3 && treasureDeck.Count - 1 - i >= 0; i++) options.Add(treasureDeck[treasureDeck.Count - 1 - i]);
+        var skipped = new List<CardData>();
+        int scanned = 0;
+        for (int i = treasureDeck.Count - 1; i >= 0 && options.Count < 3; i--)
+        {
+            var c = treasureDeck[i];
+            scanned++;
+            if (CanBeEdenStartingItem(c)) options.Add(c); else skipped.Add(c);
+        }
+        if (skipped.Count > 0)
+        {
+            treasureDeck.RemoveRange(treasureDeck.Count - scanned, scanned);
+            for (int i = skipped.Count - 1; i >= 0; i--) treasureDeck.Add(skipped[i]);
+            for (int i = options.Count - 1; i >= 0; i--) treasureDeck.Add(options[i]); // options[0] queda en la cima
+        }
         return options;
+    }
+
+    /// <summary>¿Puede ser el objeto eterno inicial de Eden? No los que se destruyen/descartan solos (un eterno no puede
+    /// destruirse): The Dead Cat (se descarta al quedarse sin contadores) y los de un solo uso.</summary>
+    private static bool CanBeEdenStartingItem(CardData c)
+    {
+        if (c == null) return false;
+        if (c.isSingleUse) return false;
+        if (c.preventsDamageWithCounters) return false;
+        return true;
     }
 
     /// <summary>Servidor: aplica la elección. La carta pasa a Eden como eterna; las otras van al fondo del mazo en orden aleatorio. Devuelve el cardId elegido.</summary>

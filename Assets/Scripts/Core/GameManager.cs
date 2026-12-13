@@ -297,6 +297,7 @@ public partial class GameManager : MonoBehaviour
     {
     // Startup logs pruned for cleanliness
         EnsureUISingletons();
+        OnSoulCollected += AnimateLostSoulToSouls; // Lost Soul: vuela de la mano/abanico a las almas (servidor y clientes)
         // Vista de la cadena de efectos (se construye sola en runtime).
         if (GetComponent<ChainUI>() == null) gameObject.AddComponent<ChainUI>();
         if (GetComponent<DeckRearrangeUI>() == null) gameObject.AddComponent<DeckRearrangeUI>();
@@ -1704,6 +1705,12 @@ public partial class GameManager : MonoBehaviour
     /// <summary>true mientras se ve el revelado de un tesoro comprado: la UI de pantalla (botones de habitación...) se oculta.</summary>
     public static bool TreasureRevealActive => s_treasureRevealCount > 0;
     private static int s_treasureRevealCount;
+
+    /// <summary>Al salir de una partida (volver al menú / jugar otra vez): contadores estáticos a cero.</summary>
+    public static void ResetStaticsForNewGame()
+    {
+        s_treasureRevealCount = 0;
+    }
 
     private IEnumerator TreasureRevealRoutine(CardData item, PlayerBoardDisplay board)
     {

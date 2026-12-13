@@ -15,7 +15,22 @@ public class MainMenuUI : MonoBehaviour
     [Tooltip("Escena de la partida que se carga al pulsar Jugar")]
     public string gameSceneName = "MainScene";
 
-    private RectTransform _mainGroup, _optionsGroup, _playGroup, _hostGroup, _joinGroup, _current;
+    private RectTransform _mainGroup, _optionsGroup, _playGroup, _hostGroup, _joinGroup, _ipGroup, _current;
+
+    // Lista de salas LAN (pantalla Unirse)
+    private const int MaxRoomRows = 4;
+    private readonly RoomRow[] _roomRows = new RoomRow[MaxRoomRows];
+    private TMP_Text _roomsStatus;
+    private float _roomsRefresh;
+
+    private class RoomRow
+    {
+        public RectTransform rt;
+        public Image bg;
+        public TMP_Text name, players, state;
+        public MenuRowHover hover;
+        public LanDiscovery.Room room;
+    }
     private int _players = 4;
     private TMP_InputField _addressInput;
     private CanvasGroup _fade;
@@ -23,8 +38,12 @@ public class MainMenuUI : MonoBehaviour
     private Material _outline;
     private bool _leaving;
 
+    /// <summary>Al volver de una partida con "Jugar otra vez" (cliente): abrir directo la lista de salas.</summary>
+    public static bool OpenJoinOnStart;
+
     private void Awake()
     {
+        NetworkBootstrap.CleanupGameSession(); // por si se llega desde una partida (el GameManager sobrevive entre escenas)
         Time.timeScale = 1f; // por si se vuelve al menú desde una partida terminada (la victoria congela el tiempo)
         _font = Resources.Load<TMP_FontAsset>("Fonts/boi SDF");
         _outline = Resources.Load<Material>("Fonts/boi SDF Outline");
@@ -57,10 +76,15 @@ public class MainMenuUI : MonoBehaviour
         Stretch(black);
         black.GetComponent<Image>().color = Color.black;
 
+        // Dibujos de los laterales cayendo lentamente (detrás de las calaveras, encima del negro)
+        _doodles = BuildDoodles(root);
+
         var bg = NewRect("Background", root, typeof(CanvasRenderer), typeof(Image), typeof(AspectRatioFitter));
         bg.anchorMin = bg.anchorMax = new Vector2(0.5f, 0.5f);
         var bgImg = bg.GetComponent<Image>();
-        bgImg.sprite = Resources.Load<Sprite>("Backgrounds/menuBG");
+        // Con dibujos detrás se usa la versión del fondo con el negro transparente (si no, el negro los taparía)
+        Sprite bgSprite = _doodles != null ? LoadSprite("Backgrounds/menuBGAlpha") : null;
+        bgImg.sprite = bgSprite != null ? bgSprite : Resources.Load<Sprite>("Backgrounds/menuBG");
         bgImg.raycastTarget = false;
         var fitter = bg.GetComponent<AspectRatioFitter>();
         fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
@@ -115,13 +139,19 @@ public class MainMenuUI : MonoBehaviour
 
         // Unirse → dirección del host
         _joinGroup = NewScreen(root, "UNIRSE A SALA");
-        var hint = NewText(_joinGroup, "Dirección IP del host", 34f);
+        BuildRoomTable(_joinGroup);
+        AddOption(_joinGroup, "Unirse por IP", 0.155f, () => SwitchTo(_ipGroup), 460f);
+        AddOption(_joinGroup, "Volver", 0.08f, () => SwitchTo(_playGroup));
+
+        // Unirse por IP (por si la búsqueda no encuentra la sala: firewall, otra subred...)
+        _ipGroup = NewScreen(root, "UNIRSE POR IP");
+        var hint = NewText(_ipGroup, "Dirección IP del host", 34f);
         hint.rectTransform.anchorMin = hint.rectTransform.anchorMax = new Vector2(0.5f, 0.47f);
         hint.rectTransform.sizeDelta = new Vector2(800f, 50f);
         hint.color = new Color(0.7f, 0.7f, 0.7f);
-        _addressInput = NewInput(_joinGroup, new Vector2(0.5f, 0.41f), NetworkBootstrap.DefaultAddress);
-        AddOption(_joinGroup, "Unirse", 0.32f, OnJoinRoom);
-        AddOption(_joinGroup, "Volver", 0.235f, () => SwitchTo(_playGroup));
+        _addressInput = NewInput(_ipGroup, new Vector2(0.5f, 0.41f), NetworkBootstrap.DefaultAddress);
+        AddOption(_ipGroup, "Unirse", 0.32f, OnJoinRoom);
+        AddOption(_ipGroup, "Volver", 0.235f, () => SwitchTo(_joinGroup));
 
         // Panel de opciones (mismo estilo)
         _optionsGroup = NewScreen(root, "OPCIONES");
@@ -162,6 +192,49 @@ public class MainMenuUI : MonoBehaviour
         var mainCg = _mainGroup.gameObject.AddComponent<CanvasGroup>();
         mainCg.alpha = 0f;
         mainCg.DOFade(1f, 0.6f).SetDelay(d + 0.6f).SetUpdate(true);
+
+        // los dibujos aparecen cuando la calavera ya se abrió
+        if (_doodles != null)
+        {
+            _doodles.color = new Color(1f, 1f, 1f, 0f);
+            _doodles.DOFade(1f, 1.2f).SetDelay(d).SetUpdate(true);
+        }
+
+        if (OpenJoinOnStart)
+        {
+            OpenJoinOnStart = false;
+            DOVirtual.DelayedCall(d + 0.3f, () => SwitchTo(_joinGroup)).SetUpdate(true);
+        }
+    }
+
+    // ---- Dibujos laterales (parallax) ----
+    private RawImage _doodles;
+    private const float DoodleSpeed = 0.018f; // fracción de la imagen por segundo (~20 px/s a 1080p)
+
+    /// <summary>Capa de pantalla completa con menuDoodles; su textura se repite de forma continua y se desplaza hacia abajo.</summary>
+    private RawImage BuildDoodles(RectTransform root)
+    {
+        var tex = Resources.Load<Texture2D>("Backgrounds/menuDoodles");
+        if (tex == null) return null;
+        tex.wrapMode = TextureWrapMode.Repeat; // la imagen está hecha para repetirse (arriba empalma con abajo)
+        var rt = NewRect("Doodles", root, typeof(CanvasRenderer), typeof(RawImage), typeof(AspectRatioFitter));
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        var fitter = rt.GetComponent<AspectRatioFitter>();
+        fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+        fitter.aspectRatio = (float)tex.width / tex.height;
+        var img = rt.GetComponent<RawImage>();
+        img.texture = tex;
+        img.raycastTarget = false;
+        img.uvRect = new Rect(0f, 0f, 1f, 1f);
+        return img;
+    }
+
+    private void LateUpdate()
+    {
+        if (_doodles == null) return;
+        var r = _doodles.uvRect;
+        r.y = Mathf.Repeat(r.y + DoodleSpeed * Time.unscaledDeltaTime, 1f); // y crece → la imagen baja
+        _doodles.uvRect = r;
     }
 
     // ---- Intro de la calavera ----
@@ -199,37 +272,56 @@ public class MainMenuUI : MonoBehaviour
     /// Devuelve cuándo termina (segundos).</summary>
     private float OpenSkullIntro(RectTransform left, RectTransform right, Image openBg)
     {
-        const float hold = 2.6f, open = 1.0f; // ~0.6s de fundido desde negro + 2s flotando
+        // flotar 2s → tensarse (se juntan un poco y tiemblan, como una cuerda tirante) → se abren de golpe con rebote →
+        // temblor del impacto → aparece el fondo abierto
+        const float hold = 2.6f, tension = 0.45f, snap = 0.42f, impact = 0.4f;
+        float openAt = hold + tension, settledAt = openAt + snap, endAt = settledAt + impact;
         float lTravel = LeftTravel / BgW, rTravel = RightTravel / BgW;
         var both = new[] { left, right };
 
-        // flota suave (sube, baja y vuelve exacto a su lugar antes de abrirse) con una leve respiración de tamaño
+        // flota suave (sube, baja y vuelve exacto a su lugar) con una leve respiración de tamaño
         foreach (var h in both)
         {
             h.DOAnchorPosY(14f, 0.5f).SetEase(Ease.InOutSine).SetLoops(4, LoopType.Yoyo).SetDelay(hold - 2f).SetUpdate(true)
                 .OnComplete(() => { if (h != null) h.anchoredPosition = Vector2.zero; });
             h.DOScale(1.025f, 1f).SetEase(Ease.InOutSine).SetLoops(2, LoopType.Yoyo).SetDelay(hold - 2f).SetUpdate(true)
                 .OnComplete(() => { if (h != null) h.localScale = Vector3.one; });
+            // vibración que crece mientras se tensa
+            h.DOShakeAnchorPos(tension, new Vector2(4f, 2f), 40, 90f, false, false).SetDelay(hold).SetUpdate(true)
+                .OnComplete(() => { if (h != null) h.anchoredPosition = Vector2.zero; });
         }
 
-        // se abren (desplazando las anclas, así escala con el fondo)
+        // apertura (desplazando las anclas, así escala con el fondo): k<0 = se aprietan una contra otra al tensarse
         Vector2 lMin = left.anchorMin, lMax = left.anchorMax, rMin = right.anchorMin, rMax = right.anchorMax;
-        DOVirtual.Float(0f, 1f, open, k =>
+        System.Action<float> apply = k =>
         {
+            if (left == null || right == null) return;
             float lx = lTravel * k, rx = rTravel * k;
             left.anchorMin = lMin - new Vector2(lx, 0f); left.anchorMax = lMax - new Vector2(lx, 0f);
             right.anchorMin = rMin + new Vector2(rx, 0f); right.anchorMax = rMax + new Vector2(rx, 0f);
-        }).SetEase(Ease.InOutCubic).SetDelay(hold).SetUpdate(true);
+        };
+        var openSeq = DOTween.Sequence().SetUpdate(true).SetDelay(hold);
+        openSeq.Append(DOVirtual.Float(0f, -0.025f, tension, v => apply(v)).SetEase(Ease.InQuad));         // se tensa
+        openSeq.Append(DOVirtual.Float(-0.025f, 1f, snap, v => apply(v)).SetEase(Ease.OutBack, 1.9f));    // se suelta de golpe
+        openSeq.OnComplete(() => apply(1f));
 
-        // el fondo abierto aparece al final y las mitades se desvanecen encima
-        openBg.DOFade(1f, 0.35f).SetDelay(hold + open).SetUpdate(true);
+        // impacto: temblor fuerte que se apaga (el fondo también tiembla y arrastra a las mitades, que son sus hijas)
+        foreach (var h in both)
+            h.DOShakeAnchorPos(impact, new Vector2(16f, 10f), 30, 90f, false, true).SetDelay(settledAt).SetUpdate(true)
+                .OnComplete(() => { if (h != null) h.anchoredPosition = Vector2.zero; });
+        var bgRt = openBg.rectTransform;
+        bgRt.DOShakeAnchorPos(impact, new Vector2(10f, 7f), 30, 90f, false, true).SetDelay(settledAt).SetUpdate(true)
+            .OnComplete(() => { if (bgRt != null) bgRt.anchoredPosition = Vector2.zero; });
+
+        // el fondo abierto aparece cuando terminó el temblor y las mitades se desvanecen encima
+        openBg.DOFade(1f, 0.3f).SetDelay(endAt).SetUpdate(true);
         foreach (var h in both)
         {
             var img = h.GetComponentInChildren<Image>();
-            img.DOFade(0f, 0.35f).SetDelay(hold + open).SetUpdate(true)
+            img.DOFade(0f, 0.3f).SetDelay(endAt).SetUpdate(true)
                 .OnComplete(() => { if (h != null) Destroy(h.gameObject); });
         }
-        return hold + open;
+        return endAt;
     }
 
     /// <summary>Carga un sprite de Resources; si la imagen no está importada como Sprite, lo crea desde la textura.</summary>
@@ -328,6 +420,8 @@ public class MainMenuUI : MonoBehaviour
         if (to == null || to == _current || _leaving) return;
         var from = _current;
         _current = to;
+        if (to == _joinGroup) { LanDiscovery.StartListening(); _roomsRefresh = 0f; RefreshRooms(); }
+        else if (from == _joinGroup) LanDiscovery.StopListening();
         var fromCg = GroupOf(from);
         var toCg = GroupOf(to);
         fromCg.DOKill(); toCg.DOKill();
@@ -341,6 +435,122 @@ public class MainMenuUI : MonoBehaviour
             toCg.blocksRaycasts = true;
             toCg.DOFade(1f, 0.22f).SetUpdate(true);
         });
+    }
+
+    // ---------------- Salas LAN ----------------
+
+    private void Update()
+    {
+        if (_current != _joinGroup || _leaving) return;
+        _roomsRefresh -= Time.unscaledDeltaTime;
+        if (_roomsRefresh > 0f) return;
+        _roomsRefresh = 0.25f;
+        RefreshRooms();
+    }
+
+    private void OnDestroy()
+    {
+        LanDiscovery.StopListening();
+    }
+
+    /// <summary>Tabla: encabezado (Sala / Jugadores / Estado) + filas reutilizables; clic en una fila abierta = unirse.</summary>
+    private void BuildRoomTable(RectTransform parent)
+    {
+        const float width = 1040f, rowH = 62f, headerH = 46f;
+        var table = NewRect("RoomTable", parent, typeof(CanvasRenderer), typeof(Image));
+        table.anchorMin = table.anchorMax = new Vector2(0.5f, 0.49f);
+        table.pivot = new Vector2(0.5f, 1f);
+        table.sizeDelta = new Vector2(width, headerH + rowH * MaxRoomRows + 16f);
+        var tableImg = table.GetComponent<Image>();
+        tableImg.color = new Color(0f, 0f, 0f, 0.55f);
+        tableImg.raycastTarget = false;
+
+        var header = NewRect("Header", table);
+        header.anchorMin = new Vector2(0f, 1f); header.anchorMax = new Vector2(1f, 1f);
+        header.pivot = new Vector2(0.5f, 1f);
+        header.sizeDelta = new Vector2(0f, headerH);
+        var grey = new Color(0.65f, 0.65f, 0.65f);
+        Cell(header, "Sala", 0.03f, 0.55f, 30f, TextAlignmentOptions.Left).color = grey;
+        Cell(header, "Jugadores", 0.55f, 0.77f, 30f, TextAlignmentOptions.Center).color = grey;
+        Cell(header, "Estado", 0.77f, 0.97f, 30f, TextAlignmentOptions.Center).color = grey;
+
+        for (int i = 0; i < MaxRoomRows; i++)
+        {
+            var row = new RoomRow();
+            row.rt = NewRect("Room_" + i, table, typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            row.rt.anchorMin = new Vector2(0f, 1f); row.rt.anchorMax = new Vector2(1f, 1f);
+            row.rt.pivot = new Vector2(0.5f, 1f);
+            row.rt.offsetMin = new Vector2(8f, 0f); row.rt.offsetMax = new Vector2(-8f, 0f);
+            row.rt.sizeDelta = new Vector2(-16f, rowH - 6f);
+            row.rt.anchoredPosition = new Vector2(0f, -(headerH + i * rowH));
+            row.bg = row.rt.GetComponent<Image>();
+            row.bg.color = new Color(1f, 1f, 1f, 0.06f);
+            var btn = row.rt.GetComponent<Button>();
+            btn.transition = Selectable.Transition.None;
+            var captured = row;
+            btn.onClick.AddListener(() => OnRoomClicked(captured));
+            row.name = Cell(row.rt, "", 0.02f, 0.55f, 38f, TextAlignmentOptions.Left);
+            row.players = Cell(row.rt, "", 0.55f, 0.77f, 38f, TextAlignmentOptions.Center);
+            row.state = Cell(row.rt, "", 0.77f, 0.98f, 34f, TextAlignmentOptions.Center);
+            row.hover = row.rt.gameObject.AddComponent<MenuRowHover>();
+            row.hover.bg = row.bg;
+            row.hover.labels = new[] { row.name, row.players, row.state };
+            row.rt.gameObject.SetActive(false);
+            _roomRows[i] = row;
+        }
+
+        _roomsStatus = Cell(table, "", 0f, 1f, 34f, TextAlignmentOptions.Center);
+        _roomsStatus.rectTransform.anchorMin = new Vector2(0f, 0f);
+        _roomsStatus.rectTransform.anchorMax = new Vector2(1f, 1f);
+        _roomsStatus.rectTransform.offsetMax = new Vector2(0f, -headerH);
+        _roomsStatus.color = new Color(0.7f, 0.7f, 0.7f);
+    }
+
+    private TMP_Text Cell(RectTransform parent, string text, float x0, float x1, float size, TextAlignmentOptions align)
+    {
+        var t = NewText(parent, text, size);
+        t.rectTransform.anchorMin = new Vector2(x0, 0f);
+        t.rectTransform.anchorMax = new Vector2(x1, 1f);
+        t.rectTransform.offsetMin = t.rectTransform.offsetMax = Vector2.zero;
+        t.alignment = align;
+        t.overflowMode = TextOverflowModes.Ellipsis;
+        return t;
+    }
+
+    private void RefreshRooms()
+    {
+        var rooms = LanDiscovery.Poll();
+        for (int i = 0; i < MaxRoomRows; i++)
+        {
+            var row = _roomRows[i];
+            if (row == null) continue;
+            var room = i < rooms.Count ? rooms[i] : null;
+            row.room = room;
+            bool show = room != null;
+            if (row.rt.gameObject.activeSelf != show) { row.rt.gameObject.SetActive(show); if (!show) row.hover.ResetVisual(); }
+            if (!show) continue;
+            row.name.text = room.name;
+            row.players.text = $"{room.players}/{room.maxPlayers}";
+            bool can = room.CanJoin;
+            row.state.text = can ? "Unirse" : (room.open ? "Llena" : "En partida");
+            row.hover.interactable = can;
+            if (!row.hover.Hovered) row.hover.ApplyIdle();
+        }
+
+        if (_roomsStatus != null)
+        {
+            if (rooms.Count > 0) _roomsStatus.text = "";
+            else if (LanDiscovery.ListenError != null) _roomsStatus.text = "No se pudo buscar salas en la red.\nUsá \"Unirse por IP\".";
+            else _roomsStatus.text = "Buscando salas en tu red" + new string('.', 1 + (int)(Time.unscaledTime * 2f) % 3);
+        }
+    }
+
+    private void OnRoomClicked(RoomRow row)
+    {
+        if (_leaving || row == null || row.room == null || !row.room.CanJoin) return;
+        LanDiscovery.StopListening();
+        NetworkBootstrap.RequestJoin(row.room.address, row.room.port);
+        LoadGame();
     }
 
     private static CanvasGroup GroupOf(RectTransform rt)
@@ -450,5 +660,49 @@ public class MenuOptionHover : MonoBehaviour, IPointerEnterHandler, IPointerExit
         Color start = label.color;
         DOTween.To(() => 0f, k => { if (label != null) label.color = Color.Lerp(start, target, k); }, 1f, duration)
             .SetUpdate(true).SetTarget(this);
+    }
+}
+
+/// <summary>Hover de una fila de la tabla de salas: fondo más claro y textos en amarillo (solo si se puede unir).</summary>
+public class MenuRowHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+{
+    public Image bg;
+    public TMP_Text[] labels;
+    public bool interactable = true;
+    public bool Hovered { get; private set; }
+
+    private static readonly Color Normal = Color.white;
+    private static readonly Color Disabled = new Color(0.5f, 0.5f, 0.5f);
+    private static readonly Color Hover = new Color(1f, 0.84f, 0.2f);
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        Hovered = true;
+        if (!interactable) return;
+        if (bg != null) bg.color = new Color(1f, 1f, 1f, 0.16f);
+        if (labels != null) foreach (var l in labels) if (l != null) l.color = Hover;
+        transform.DOKill(true);
+        transform.localScale = Vector3.one;
+        transform.DOPunchScale(Vector3.one * 0.03f, 0.3f, 4, 0.5f).SetUpdate(true);
+    }
+
+    public void OnPointerExit(PointerEventData eventData)
+    {
+        Hovered = false;
+        ApplyIdle();
+    }
+
+    public void ApplyIdle()
+    {
+        if (bg != null) bg.color = new Color(1f, 1f, 1f, 0.06f);
+        if (labels != null) foreach (var l in labels) if (l != null) l.color = interactable ? Normal : Disabled;
+    }
+
+    public void ResetVisual()
+    {
+        Hovered = false;
+        transform.DOKill(true);
+        transform.localScale = Vector3.one;
+        ApplyIdle();
     }
 }

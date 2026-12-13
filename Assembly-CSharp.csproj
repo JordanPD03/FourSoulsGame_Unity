@@ -86,6 +86,7 @@
     <Compile Include="Assets\Scripts\Core\GamePhase.cs" />
     <Compile Include="Assets\Scripts\UI\MonsterDeckUI.cs" />
     <Compile Include="Assets\Scripts\Board\MonsterSlot.cs" />
+    <Compile Include="Assets\Scripts\Networking\LanDiscovery.cs" />
     <Compile Include="Assets\Scripts\CardEffects\StealRandomLootEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\AddMonsterSlotEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_ExampleScript_01.cs" />
@@ -194,6 +195,7 @@
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\ObjectSpin.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_PhoneNumberValidator.cs" />
     <Compile Include="Assets\Scripts\CardEffects\ConvertItemToSoulEffect.cs" />
+    <Compile Include="Assets\Scripts\Networking\NetworkGameBridge.Rematch.cs" />
     <Compile Include="Assets\Scripts\CardEffects\AddToRollEffect.cs" />
     <Compile Include="Assets\Scripts\UI\RoomUI.cs" />
     <Compile Include="Assets\Scripts\UI\Board\TapRotationDriver.cs" />

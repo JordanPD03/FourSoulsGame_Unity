@@ -386,4 +386,78 @@ public partial class GameManager
             s_treasureRevealCount = Mathf.Max(0, s_treasureRevealCount - 1);
         }
     }
+
+    // ---------------------------------------------------------------- Lost Soul → almas
+
+    private static bool IsLostSoulCard(CardData c) =>
+        c != null && c.sourceScriptableObject != null && c.sourceScriptableObject.effects != null
+        && c.sourceScriptableObject.effects.Exists(e => e is LootBecomesSoulEffect);
+
+    /// <summary>Una carta de Loot que se convierte en alma (Lost Soul) vuela al contador de almas de su dueño: para él, desde
+    /// su mano (abajo de la pantalla); para los demás, desde el abanico de cartas de ese jugador en el tablero.</summary>
+    private void AnimateLostSoulToSouls(PlayerData p, CardData card)
+    {
+        if (p == null || !IsLostSoulCard(card)) return;
+        StartCoroutine(LostSoulFlightRoutine(p, card));
+    }
+
+    private IEnumerator LostSoulFlightRoutine(PlayerData p, CardData card)
+    {
+        var cam = Camera.main;
+        if (cam == null) yield break;
+        Sprite front = card.frontSprite;
+        if (front == null && !string.IsNullOrEmpty(card.frontSpritePath)) front = Resources.Load<Sprite>(card.frontSpritePath);
+        if (front == null) yield break;
+
+        bool mine = IsLocalPlayer(p);
+        Vector3 start;
+        if (mine) start = cam.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.06f, 10f));
+        else
+        {
+            var fan = TryGetPlayerHandWorldPosition(p);
+            start = fan ?? cam.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 10f));
+        }
+        start.z = 0f;
+        Vector3 target = start;
+        PlayerBoardDisplay board = null;
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out board) && board != null)
+            target = board.soulsIconRenderer != null ? board.soulsIconRenderer.transform.position : board.transform.position;
+        target.z = 0f;
+
+        var go = new GameObject("LostSoulFlight");
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = front;
+        sr.sortingLayerID = TopSortingLayerId();
+        sr.sortingOrder = 2500;
+        float worldH = cam.orthographic ? cam.orthographicSize * 2f : 10f;
+        float h = worldH * (mine ? 0.3f : 0.12f); // la mano propia es grande; el abanico ajeno, chico
+        float spriteH = Mathf.Max(0.01f, front.bounds.size.y);
+        float baseScale = h / spriteH;
+        go.transform.position = start;
+        go.transform.localScale = Vector3.one * baseScale * (mine ? 1f : 0.6f);
+
+        try
+        {
+            // sale de la mano/abanico, se agranda un poco en el aire y entra girando al contador de almas
+            Vector3 mid = (start + target) * 0.5f;
+            mid.y += worldH * 0.12f;
+            var seq = DOTween.Sequence().SetUpdate(true); // tiempo real: si esta alma da la victoria, el juego se congela (timeScale 0)
+            seq.Append(go.transform.DOScale(baseScale * (mine ? 1.1f : 1f), 0.25f).SetEase(Ease.OutBack));
+            seq.Append(go.transform.DOPath(new[] { start, mid, target }, 0.75f, PathType.CatmullRom, PathMode.Full3D).SetEase(Ease.InOutQuad));
+            seq.Join(go.transform.DOScale(baseScale * 0.08f, 0.75f).SetEase(Ease.InQuad));
+            seq.Join(go.transform.DORotate(new Vector3(0f, 0f, 200f), 0.75f, RotateMode.FastBeyond360).SetEase(Ease.InQuad));
+            seq.Join(sr.DOFade(0.6f, 0.75f).SetEase(Ease.InQuad));
+            yield return seq.WaitForCompletion();
+            if (board != null && board.soulsIconRenderer != null)
+            {
+                var icon = board.soulsIconRenderer.transform;
+                icon.DOKill(true);
+                icon.DOPunchScale(Vector3.one * 0.35f, 0.35f, 6, 0.6f).SetUpdate(true);
+            }
+        }
+        finally
+        {
+            if (go != null) Destroy(go);
+        }
+    }
 }

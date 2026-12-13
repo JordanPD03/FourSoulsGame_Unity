@@ -27,7 +27,7 @@ using Unity.Netcode;
 /// habilidades de ítems activos (tampoco está conectado a ninguna UI en modo local);
 /// juego por internet real (solo loopback/LAN).
 /// </summary>
-public class NetworkGameBridge : NetworkBehaviour
+public partial class NetworkGameBridge : NetworkBehaviour
 {
     public static NetworkGameBridge Instance { get; private set; }
 
@@ -80,6 +80,7 @@ public class NetworkGameBridge : NetworkBehaviour
         if (IsServer)
         {
             NetworkManager.OnClientConnectedCallback += HandleClientConnected;
+            NetworkManager.OnClientDisconnectCallback += Server_HandleClientDisconnectedRematch;
 
             var gm = GameManager.Instance;
             if (gm != null)
@@ -109,6 +110,7 @@ public class NetworkGameBridge : NetworkBehaviour
         if (IsServer && NetworkManager != null)
         {
             NetworkManager.OnClientConnectedCallback -= HandleClientConnected;
+            NetworkManager.OnClientDisconnectCallback -= Server_HandleClientDisconnectedRematch;
         }
         UnsubscribeAllMirrors();
         base.OnNetworkDespawn();
@@ -250,6 +252,8 @@ public class NetworkGameBridge : NetworkBehaviour
         if (nextPlayerIndexToAssign >= maxPlayers)
         {
             Debug.LogWarning($"[NetworkGameBridge] No hay slots de jugador libres para el cliente {clientId}");
+            // Sala llena (o partida ya empezada): se lo desconecta; si vino desde el menú, vuelve al menú.
+            if (clientId != NetworkManager.ServerClientId) NetworkManager.DisconnectClient(clientId);
             return;
         }
 

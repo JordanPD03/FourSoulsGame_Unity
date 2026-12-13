@@ -224,6 +224,16 @@ public class ChainUI : MonoBehaviour
     {
         var prev = CardPreviewUI.Instance;
         if (prev == null || CardPreviewUI.BoardInputLocked) return;
+        // Las habitaciones usan su propia vista previa (RoomUI): se muestran y ocultan por ahí
+        if (card.cardType == CardType.Room)
+        {
+            var room = RoomUI.Instance;
+            if (room == null || room.IsPreviewOpen || prev.IsPreviewShowing) return;
+            room.ShowPreview(card);
+            if (_silentAnnounce != null) StopCoroutine(_silentAnnounce);
+            _silentAnnounce = StartCoroutine(HideSilentAnnounce(card));
+            return;
+        }
         if (prev.IsPreviewShowing && prev.LastShownData != null && prev.LastShownData.cardId == card.cardId) return; // ya se está viendo (aviso de carta usada)
         if (prev.IsPreviewShowing) return; // alguien está mirando otra carta: no se la cambiamos
         prev.ShowCardData(card);
@@ -234,6 +244,12 @@ public class ChainUI : MonoBehaviour
     private System.Collections.IEnumerator HideSilentAnnounce(CardData card)
     {
         yield return new WaitForSecondsRealtime(2f);
+        if (card != null && card.cardType == CardType.Room)
+        {
+            if (RoomUI.Instance != null && RoomUI.Instance.IsPreviewOpen) RoomUI.Instance.HidePreview();
+            _silentAnnounce = null;
+            yield break;
+        }
         var prev = CardPreviewUI.Instance;
         if (prev != null && prev.IsPreviewShowing && prev.LastShownData == card) prev.HidePreview();
         _silentAnnounce = null;

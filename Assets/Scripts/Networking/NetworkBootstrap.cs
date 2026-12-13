@@ -33,6 +33,13 @@ public class NetworkBootstrap : MonoBehaviour
     private enum PendingStart { None, Host, Join }
     private static PendingStart s_pending = PendingStart.None;
     private static string s_joinAddress = LoopbackAddress;
+    private static ushort s_joinPort = LoopbackPort;
+    private static bool s_startedFromMenu;
+    private const string MenuSceneName = "MainMenu";
+    private float _announceTimer;
+    // Revancha: el cliente se reconecta solo al mismo host (que está recreando la sala); reintenta unas veces
+    private static int s_rematchRetries;
+    private static float s_joinDelay;
     private const string GameSceneName = "MainScene";
 
     /// <summary>Menú → "Crear sala": al cargar la partida se inicia como host con esa cantidad de jugadores.</summary>
@@ -43,10 +50,107 @@ public class NetworkBootstrap : MonoBehaviour
     }
 
     /// <summary>Menú → "Unirse": al cargar la partida se conecta a esa dirección.</summary>
-    public static void RequestJoin(string address)
+    public static void RequestJoin(string address, ushort port = LoopbackPort)
     {
         s_joinAddress = string.IsNullOrWhiteSpace(address) ? LoopbackAddress : address.Trim();
+        s_joinPort = port == 0 ? LoopbackPort : port;
         s_pending = PendingStart.Join;
+    }
+
+    /// <summary>Nombre con el que se anuncia la sala en la red local.</summary>
+    public static string RoomName { get; set; } = LanDiscovery.DefaultRoomName;
+
+    /// <summary>Mientras hay una sala hosteada, anunciarla en la red local una vez por segundo (la ven los que buscan salas).</summary>
+    private void Update()
+    {
+        if (_networkManager == null || !_networkManager.IsServer) return;
+        _announceTimer -= Time.unscaledDeltaTime;
+        if (_announceTimer > 0f) return;
+        _announceTimer = 1f;
+        var bridge = NetworkGameBridge.Instance;
+        int players = bridge != null ? bridge.ConnectedPlayerCount : 1;
+        int max = DesiredPlayerCount;
+        LanDiscovery.Announce(RoomName, LoopbackPort, players, max, players < max);
+    }
+
+    /// <summary>Pantalla de victoria → salir de la partida. playAgain: el host vuelve a crear la sala (misma cantidad de
+    /// jugadores) y el cliente vuelve al menú con la lista de salas abierta para reingresar.</summary>
+    public static void LeaveGame(bool playAgain)
+    {
+        bool wasNetworkedEarly = NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.IsSpawned;
+        bool wasHost = _instance != null && _instance._networkManager != null && _instance._networkManager.IsServer;
+        s_startedFromMenu = false; // la vuelta al menú la manejamos acá (no el aviso de cliente desconectado)
+        if (_instance != null && _instance._networkManager != null && (_instance._networkManager.IsServer || _instance._networkManager.IsClient))
+            _instance._networkManager.Shutdown();
+        CleanupGameSession();
+        bool wasNetworked = wasNetworkedEarly;
+        if (playAgain && (wasHost || !wasNetworked))
+        {
+            if (wasNetworked) RequestHost(DesiredPlayerCount); // sin red (prueba local): solo recarga la partida
+            UnityEngine.SceneManagement.SceneManager.LoadScene(GameSceneName);
+        }
+        else
+        {
+            MainMenuUI.OpenJoinOnStart = playAgain;
+            UnityEngine.SceneManagement.SceneManager.LoadScene(MenuSceneName);
+        }
+    }
+
+    /// <summary>Revancha (cliente): sale de la partida y se vuelve a conectar al mismo host cuando éste recrea la sala.</summary>
+    public static void RejoinForRematch()
+    {
+        s_startedFromMenu = false;
+        if (_instance != null && _instance._networkManager != null && _instance._networkManager.IsClient)
+            _instance._networkManager.Shutdown();
+        CleanupGameSession();
+        RequestJoin(s_joinAddress, s_joinPort);
+        s_joinDelay = 1.5f;      // darle tiempo al host a reabrir la sala
+        s_rematchRetries = 6;    // y si aún no está, reintentar
+        UnityEngine.SceneManagement.SceneManager.LoadScene(GameSceneName);
+    }
+
+    private System.Collections.IEnumerator RetryJoinAfter(float seconds)
+    {
+        yield return new WaitForSecondsRealtime(seconds);
+        while (_networkManager.ShutdownInProgress) yield return null;
+        s_startedFromMenu = true;
+        _hidden = true;
+        var transport = _networkManager.GetComponent<UnityTransport>();
+        if (transport != null) transport.SetConnectionData(s_joinAddress, s_joinPort);
+        _networkManager.StartClient();
+    }
+
+    /// <summary>Borra lo que sobrevive entre escenas de la partida anterior (GameManager y singletons de UI) para que la
+    /// próxima partida empiece limpia con los objetos de la escena.</summary>
+    public static void CleanupGameSession()
+    {
+        Time.timeScale = 1f;
+        DG.Tweening.DOTween.KillAll();
+        GameManager.ResetStaticsForNewGame();
+        if (GameManager.Instance != null) Destroy(GameManager.Instance.gameObject);
+        if (UIRegistry.Instance != null) Destroy(UIRegistry.Instance.gameObject);
+        if (CoinGainAnimator.Instance != null) Destroy(CoinGainAnimator.Instance.gameObject);
+        if (VictoryUI.Instance != null) VictoryUI.Instance.ResetForNewGame();
+    }
+
+    /// <summary>Un cliente que entró desde el menú y quedó desconectado (sala llena, el host cerró...) vuelve al menú.</summary>
+    private void HandleClientStoppedFromMenu()
+    {
+        if (!s_startedFromMenu) return;
+        s_startedFromMenu = false;
+        // Revancha: el host todavía no reabrió la sala → reintentar en vez de volver al menú
+        if (s_rematchRetries > 0 && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == GameSceneName)
+        {
+            s_rematchRetries--;
+            StartCoroutine(RetryJoinAfter(1f));
+            return;
+        }
+        s_rematchRetries = 0;
+        // Si la partida ya había terminado (el host eligió "Jugar otra vez" o salió), abrir la lista de salas para reingresar
+        if (GameManager.Instance != null && GameManager.Instance.IsGameOver) MainMenuUI.OpenJoinOnStart = true;
+        CleanupGameSession();
+        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != MenuSceneName)
+            UnityEngine.SceneManagement.SceneManager.LoadScene(MenuSceneName);
     }
 
     public static string DefaultAddress => LoopbackAddress;
@@ -60,6 +164,7 @@ public class NetworkBootstrap : MonoBehaviour
         var what = s_pending;
         s_pending = PendingStart.None;
         _hidden = true; // se arrancó desde el menú: no mostrar los botones de prueba
+        s_startedFromMenu = true;
         StartCoroutine(StartNextFrames(what));
     }
 
@@ -68,6 +173,12 @@ public class NetworkBootstrap : MonoBehaviour
     {
         yield return null;
         yield return null;
+        while (_networkManager.ShutdownInProgress) yield return null; // "Jugar otra vez": la red anterior terminando de cerrarse
+        if (what == PendingStart.Join && s_joinDelay > 0f)
+        {
+            yield return new WaitForSecondsRealtime(s_joinDelay);
+            s_joinDelay = 0f;
+        }
         var transport = _networkManager.GetComponent<UnityTransport>();
         if (what == PendingStart.Host)
         {
@@ -76,7 +187,7 @@ public class NetworkBootstrap : MonoBehaviour
         }
         else
         {
-            if (transport != null) transport.SetConnectionData(s_joinAddress, LoopbackPort);
+            if (transport != null) transport.SetConnectionData(s_joinAddress, s_joinPort);
             _networkManager.StartClient();
         }
     }
@@ -131,8 +242,12 @@ public class NetworkBootstrap : MonoBehaviour
         _networkManager.AddNetworkPrefab(_bridgePrefabAsset);
 
         _networkManager.OnServerStarted += HandleServerStarted;
-        _networkManager.OnClientStopped += _ => _hidden = false;
-        _networkManager.OnServerStopped += _ => _hidden = false;
+        _networkManager.OnClientConnectedCallback += id =>
+        {
+            if (_networkManager != null && !_networkManager.IsServer && id == _networkManager.LocalClientId) s_rematchRetries = 0; // ya conectado
+        };
+        _networkManager.OnClientStopped += isHost => { _hidden = false; if (!isHost) HandleClientStoppedFromMenu(); };
+        _networkManager.OnServerStopped += _ => { _hidden = false; LanDiscovery.StopAnnouncing(); };
     }
 
     private void HandleServerStarted()
