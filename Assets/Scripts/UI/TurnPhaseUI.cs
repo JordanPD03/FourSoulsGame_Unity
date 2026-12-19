@@ -229,6 +229,7 @@ public class TurnPhaseUI : MonoBehaviour
     {
         if (GameManager.Instance == null) return;
         if (!NetworkPrototypeHelper.IsMyTurn()) return;
+        if (GameManager.Instance.WarnIfAttackBlocksEndTurn()) return; // atacando: avisar en vez de ignorar el clic
         if (GameManager.Instance.IsTurnEndBlockedByActivity()) return; // cadena/animación en curso
 
         // Debug.Log("[TurnPhaseUI] Terminando turno...");

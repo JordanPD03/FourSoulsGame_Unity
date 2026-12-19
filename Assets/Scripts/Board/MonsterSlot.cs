@@ -83,6 +83,11 @@ public class MonsterSlot : MonoBehaviour
 
         // Intentar auto-vincular textos si no están asignados en el inspector
         EnsureStatTextsBound();
+
+        // Humo morado (maldito) / halo (bendito) sobre la carta del monstruo
+        var aura = GetComponent<MonsterAuraFx>();
+        if (aura == null) aura = gameObject.AddComponent<MonsterAuraFx>();
+        aura.slot = this;
     }
 
     /// <summary>
@@ -311,7 +316,7 @@ public class MonsterSlot : MonoBehaviour
                 }
                 else if (objName.Contains("dice") || objName.Contains("dado") || objName.Contains("req"))
                 {
-                    int req = Mathf.Max(1, monsterData.diceRequirement);
+                    int req = Mathf.Max(1, monsterData.diceRequirement) + DiceBonus();
                     txt.text = $"{req}+";
                     updatedCount++;
                 }
@@ -828,6 +833,9 @@ public class MonsterSlot : MonoBehaviour
         }
     }
 
+    /// <summary>Bonificación global al dado de los monstruos (Baby Haunt en el turno de su dueño).</summary>
+    public static int DiceBonus() => GameManager.Instance != null ? GameManager.Instance.MonsterDiceBonus() : 0;
+
     /// <summary>
     /// Actualiza el display del requisito de dado
     /// </summary>
@@ -835,7 +843,7 @@ public class MonsterSlot : MonoBehaviour
     {
         if (diceText != null && CurrentMonster != null)
         {
-            int req = Mathf.Max(1, CurrentMonster.diceRequirement);
+            int req = Mathf.Max(1, CurrentMonster.diceRequirement) + DiceBonus(); // Baby Haunt: +1 en el turno de su dueño (en rojo)
             diceText.text = $"{req}+";
             TintStat(diceText, req, BaseStat(CurrentMonster, 1));
             // Debug.Log($"[MonsterSlot] UpdateDiceDisplay: {currentMonster.cardName} - Dice: {req}+");
@@ -857,7 +865,7 @@ public class MonsterSlot : MonoBehaviour
                     string objName = txt.gameObject.name.ToLower();
                     if (objName.Contains("dice") || objName.Contains("dado") || objName.Contains("req"))
                     {
-                        int req = Mathf.Max(1, topOverlay.data.diceRequirement);
+                        int req = Mathf.Max(1, topOverlay.data.diceRequirement) + DiceBonus();
                         txt.text = $"{req}+";
                         TintStat(txt, req, BaseStat(topOverlay.data, 1));
                     }

@@ -174,6 +174,41 @@ public partial class CardPreviewUI : MonoBehaviour
         if (cancelButton != null) cancelButton.gameObject.SetActive(false);
     }
 
+    // Modeling Clay: su icono (sin fondo) sobre la preview de sus copias, a la derecha del dibujo
+    private RectTransform _clayIcon;
+    private void UpdateClayIcon()
+    {
+        if (previewImage == null) return;
+        var d = LastShownData;
+        bool show = isShowing && d != null && d.IsClayCopy && previewImage.sprite != null && previewImage.sprite == d.frontSprite;
+        if (!show) { if (_clayIcon != null && _clayIcon.gameObject.activeSelf) _clayIcon.gameObject.SetActive(false); return; }
+        if (_clayIcon == null)
+        {
+            var icon = GameManager.ClayIconSprite();
+            if (icon == null) return;
+            var go = new GameObject("ClayIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            _clayIcon = go.GetComponent<RectTransform>();
+            _clayIcon.SetParent(previewImage.rectTransform, false);
+            // Zona marcada por el usuario: a la derecha, abajo del dibujo de la carta
+            _clayIcon.anchorMin = _clayIcon.anchorMax = new Vector2(0.85f, 0.44f);
+            _clayIcon.pivot = new Vector2(0.5f, 0.5f);
+            var img = go.GetComponent<Image>();
+            img.sprite = icon;
+            img.preserveAspect = true;
+            img.raycastTarget = false;
+        }
+        float w = previewImage.rectTransform.rect.width;
+        float side = Mathf.Max(20f, w * 0.17f);
+        _clayIcon.sizeDelta = new Vector2(side, side);
+        _clayIcon.SetAsLastSibling();
+        if (!_clayIcon.gameObject.activeSelf) _clayIcon.gameObject.SetActive(true);
+    }
+
+    void LateUpdate()
+    {
+        UpdateClayIcon();
+    }
+
     void Update()
     {
         RefreshLiveItemPreview();
@@ -442,9 +477,13 @@ public partial class CardPreviewUI : MonoBehaviour
     /// <summary>
     /// Oculta la preview y deselecciona todas las cartas
     /// </summary>
+    private bool _roomPreviewRedirected; // la última carta mostrada era una habitación (se ve en la vista propia de RoomUI)
+
     public void HidePreview()
     {
         _attackTargetPlayer = null;
+        // Aviso de una habitación (Dice Room: "entra en juego"): su vista grande es de RoomUI y antes nunca se cerraba
+        if (_roomPreviewRedirected) { _roomPreviewRedirected = false; if (RoomUI.Instance != null) RoomUI.Instance.HidePreview(); }
         if (!isShowing)
         {
             Debug.Log("[CardPreviewUI][DIAG] HidePreview() llamado pero isShowing ya era false, no-op.");
@@ -510,7 +549,7 @@ public partial class CardPreviewUI : MonoBehaviour
     {
         _attackTargetPlayer = null;
         // Las habitaciones son horizontales: usan su propia vista previa (con su proporción real)
-        if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null) { RoomUI.Instance.ShowPreview(data); return; }
+        if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null) { RoomUI.Instance.ShowPreview(data); _roomPreviewRedirected = true; return; }
         if (data == null || previewImage == null) return;
         LastShownData = data;
 
@@ -616,7 +655,7 @@ public partial class CardPreviewUI : MonoBehaviour
             if (cancelButton != null) cancelButton.gameObject.SetActive(true);
             return;
         }
-        if (owner != null && data.cardType == CardType.Treasure && (data.counters > 0 || data.preventsDamageWithCounters))
+        if (owner != null && data.cardType == CardType.Treasure && data.ShowsCounterBadge)
         {
             ShowCounterOnly(data); // objeto sin habilidades pero con contadores (The Dead Cat): se ve el contador igual que en The Bone
         }
@@ -1573,7 +1612,7 @@ public partial class CardPreviewUI
         if (_abilityPanelRoot != null) _abilityPanelRoot.gameObject.SetActive(false);
         if (_abilityOverlayRoot != null) _abilityOverlayRoot.gameObject.SetActive(false);
         if (_splitRoot != null) _splitRoot.gameObject.SetActive(false);
-        if (item.cardType == CardType.Treasure && (item.counters > 0 || item.preventsDamageWithCounters)) ShowCounterOnly(item);
+        if (item.cardType == CardType.Treasure && item.ShowsCounterBadge) ShowCounterOnly(item);
         _singleAbilityActive = false;
         _pendingAbilityItem = null;
         _pendingAbilityOwner = null;
@@ -1863,7 +1902,7 @@ public partial class CardPreviewUI
 
         if (_overlayCounterText != null) _overlayCounterText.text = item.counters.ToString();
         // El contador solo se muestra en objetos que usan contadores (The Bone), no en p.ej. el D6.
-        bool usesCounters = item.counters > 0;
+        bool usesCounters = item.ShowsCounterBadge;
         foreach (var a in item.abilities)
         {
             if (a != null && a.costType == ItemActivationCostType.PayCounters) usesCounters = true;

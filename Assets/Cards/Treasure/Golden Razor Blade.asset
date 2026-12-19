@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Golden Razor Blade
+  m_EditorClassIdentifier: 
+  cardId: 552
+  cardName: Golden Razor Blade
+  cardType: 1
+  description: "Paga 5¢: causa 1 de daño a un monstruo o jugador."
+  frontSprite: {fileID: 21300000, guid: 3293abaa47afa2f48b9c07d5b2facd47, type: 3}
+  backSprite: {fileID: 0}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 0
+  isEternal: 0
+  autoAssignBackSprite: 1
+  treasureDestroyable: 1
+  itemActivationType: 2
+  activationCostType: 0
+  activationCostAmount: 0
+  rechargeAtEndOfOwnerTurn: 0
+  abilities:
+  - label: "1 de daño (paga 5¢)"
+    activationType: 2
+    costType: 2
+    costAmount: 5
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.92
+    cardRegionLeft: 0.02
+    cardRegionRight: 0.95
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    showAsButton: 0
+    effects:
+    - {fileID: 11400000, guid: 99615995214e423181fa069ab584caf7, type: 2}

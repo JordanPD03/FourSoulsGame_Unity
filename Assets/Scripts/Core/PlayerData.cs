@@ -45,6 +45,22 @@ public class PlayerData
     public int damagePrevention = 0;
     /// <summary>"Previene la próxima instancia de hasta N de daño este turno" (Guppy's Paw). 0 = sin escudo de este tipo.</summary>
     public int damageInstanceCap = 0;
+    public bool damageReduceTo1 = false; // Mom's Bra: la próxima instancia de daño se reduce a 1
+    /// <summary>"+N♥ hasta el final del turno" (The Lovers, The Chariot): se suma a la vida máxima y se quita al terminar el turno.</summary>
+    public int tempHealthBonus = 0;
+    // Box!: cualquier cantidad de cartas de Loot hasta el final del turno. Blank Card: copia la próxima carta de Loot jugada este turno
+    public bool unlimitedLootPlays = false;
+    public bool blankCardPending = false;
+    // Servidor: jugadas de Loot extra (Belly Button) ya sumadas este turno
+    public int extraLootPlaysGranted = 0;
+    // Servidor: ataques extra de objetos (Champion Belt, Bum-Bo!) ya sumados este turno
+    public int extraAttacksGranted = 0;
+    /// <summary>Compost activados por este jugador que aún no se usaron (el próximo looteo de cualquiera sale del descarte). Se replica.</summary>
+    public int compostPending = 0;
+    /// <summary>Crystal Ball: número elegido para la próxima tirada (0 = ninguno). Se replica.</summary>
+    public int crystalBallNumber = 0;
+    /// <summary>The Sun: turnos extra que jugará al terminar el actual.</summary>
+    public int extraTurns = 0;
     /// <summary>Solo servidor: de qué cartas viene cada bufo de tirada (cada una sale como eslabón en la cadena tras tirar).</summary>
     public List<KeyValuePair<CardData, int>> tempRollBuffs = new List<KeyValuePair<CardData, int>>();
     public CharacterType character;

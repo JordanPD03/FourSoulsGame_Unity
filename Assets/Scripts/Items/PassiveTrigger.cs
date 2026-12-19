@@ -13,7 +13,10 @@ public enum TriggerEvent
     OnAnyPlayerDeath = 6,   // murió CUALQUIER jugador (también el dueño), antes de pagar las penalizaciones (Bloody Penny)
     OnAnyRoll = 8,          // CUALQUIER jugador tiró un dado (ctx.amount = resultado, ctx.isAttackRoll). Para efectos globales de monstruos en un espacio atacable
     OnEndOfTurn = 9,        // termina el turno de su dueño (maldiciones como Curse of Greed)
+    OnDeclareAttack = 10,   // el dueño declara un ataque (Bob's Brain)
+    OnOwnerDeath = 11,      // murió el dueño, antes de pagar las penalizaciones (Baby Haunt)
     OnWouldDie = 7,         // el dueño iba a morir: reemplazo (Broken Ankh); ctx.amount = daño, ctx.applyGain(daño final)
+    OnRollMade = 12,        // CUALQUIER jugador acaba de tirar (antes de resolverse la tirada; ctx.amount = cara del dado, ctx.roller). Dad's Lost Coin
 }
 
 /// <summary>
@@ -35,6 +38,12 @@ public class PassiveTrigger
     public int rollValueFilter = 0;
     [Tooltip("Solo OnAnyRoll: solo tiradas de ATAQUE en combate")]
     public bool attackRollOnly = false;
+    [Tooltip("Solo OnAnyRoll: solo las tiradas que hace su dueño (Ipecac)")]
+    public bool onlyOwnRolls = false;
+    [Tooltip("Solo se dispara si el objeto tiene al menos N contadores (0 = siempre). Bum-Bo! nivel 1")]
+    public int minCounters = 0;
+    [Tooltip("Solo OnTakeDamage: también se dispara si ese daño mata a su dueño (Curse of the Tower: cualquier instancia de daño)")]
+    public bool evenIfLethal = false;
     public List<CardEffect> effects = new List<CardEffect>();
     [Tooltip("Texto corto que se muestra en la cadena")]
     public string description = "";
@@ -44,8 +53,12 @@ public class PassiveTrigger
 public class TriggerContext
 {
     public int amount;
+    /// <summary>OnAnyRoll / OnRollMade: quién tiró el dado.</summary>
+    public PlayerData roller;
     /// <summary>OnAnyRoll: era una tirada de ataque en combate.</summary>
     public bool isAttackRoll;
+    /// <summary>OnTakeDamage: el daño mató a su dueño (solo se disparan los efectos con evenIfLethal).</summary>
+    public bool lethal;
     /// <summary>Solo en reemplazos: aplica la ganancia FINAL de monedas que decidió el efecto (la original se retuvo).</summary>
     public System.Action<int> applyGain;
 }

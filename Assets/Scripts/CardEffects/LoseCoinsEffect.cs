@@ -12,5 +12,8 @@ public class LoseCoinsEffect : CardEffect
         gameManager.ChangePlayerCoins(player, -amount);
     }
 
+    /// <summary>Sin monedas no hay nada que perder: el disparador (Curse of Greed) no entra en la cadena.</summary>
+    public override bool CanTrigger(GameManager gameManager, PlayerData owner) => owner != null && owner.coins > 0;
+
     public override string GetDescription() => $"Pierde {amount}¢";
 }

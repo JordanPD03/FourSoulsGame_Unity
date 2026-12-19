@@ -83,10 +83,17 @@ public class DiceRollerUI : MonoBehaviour
     /// ya conocido para que puedan reproducir la MISMA animación visual terminando en el
     /// valor correcto, en vez de quedarse sin ver ninguna animación de dado.
     /// </summary>
+    // Tiradas pedidas mientras otra se anima: antes se DESCARTABAN (y su callback nunca llegaba: el combate o la cadena se quedaban
+    // esperando para siempre, p.ej. la tirada de ataque justo después de la de Bob's Brain). Ahora esperan su turno.
+    private readonly System.Collections.Generic.Queue<(int sides, Action<int> cb, int? forced)> _pending = new System.Collections.Generic.Queue<(int, Action<int>, int?)>();
+
     public void RollDice(int sides, Action<int> onComplete, int? forcedResult)
     {
         if (isRolling)
+        {
+            _pending.Enqueue((sides, onComplete, forcedResult));
             return;
+        }
         if (sides < 2)
             sides = 2;
 
@@ -100,7 +107,7 @@ public class DiceRollerUI : MonoBehaviour
 
         // Si el panel de la cadena sigue en pantalla, esperar a que se haya retirado (tope de 1.5 s por seguridad)
         float waited = 0f;
-        while (ChainUI.Instance != null && ChainUI.Instance.IsPanelVisible && waited < 1.5f)
+        while (ChainUI.Instance != null && ChainUI.Instance.IsPanelVisible && waited < 0.5f)
         {
             waited += Time.unscaledDeltaTime;
             yield return null;
@@ -185,7 +192,15 @@ public class DiceRollerUI : MonoBehaviour
         }
 
         isRolling = false;
-        onComplete?.Invoke(result);
+        try { onComplete?.Invoke(result); }
+        finally
+        {
+            if (!isRolling && _pending.Count > 0)
+            {
+                var next = _pending.Dequeue();
+                RollDice(next.sides, next.cb, next.forced);
+            }
+        }
     }
 
     /// <summary>Sprite de la cara 'value' (1..N) o null si no hay sprites configurados.</summary>

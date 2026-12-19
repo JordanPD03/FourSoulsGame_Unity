@@ -9,36 +9,79 @@ using UnityEngine;
 public static class ItemBoardPicker
 {
     private static readonly List<WorldTargetable> _added = new List<WorldTargetable>();
+    private static readonly List<TreasureSlot> _shopSlots = new List<TreasureSlot>();
     private static Action<int> _callback;
 
     public static bool IsActive => _callback != null;
 
     /// <summary>Resalta los objetos 'options' en sus tableros. onPick recibe el índice elegido, o -1 si se cancela. Devuelve false si no se pudo abrir.</summary>
-    public static bool Begin(List<KeyValuePair<PlayerData, CardData>> options, string prompt, Action<int> onPick)
+    /// <param name="shopSlots">Opcional (The Devil): slots de la tienda también elegibles; su índice de respuesta va después de 'options'.</param>
+    public static bool Begin(List<KeyValuePair<PlayerData, CardData>> options, string prompt, Action<int> onPick, List<int> shopSlots = null, bool canCancel = true)
     {
         CancelIfActive();
         if (options == null || TargetingManager.Instance == null || UIRegistry.Instance == null) return false;
+        if (shopSlots != null && TreasureShopManager.Instance != null)
+        {
+            for (int j = 0; j < shopSlots.Count; j++)
+            {
+                var slot = TreasureShopManager.Instance.GetSlot(shopSlots[j]);
+                if (slot == null || !slot.HasTreasure()) continue;
+                var swt = slot.GetComponent<WorldTargetable>();
+                if (swt == null) swt = slot.gameObject.AddComponent<WorldTargetable>();
+                swt.targetType = TargetType.Item;
+                // El slot tiene varios sprites (marco, precio...): el objetivo es la carta. Antes el collider se ajustaba al primer
+                // sprite hijo que encontraba y la carta de la tienda no se podía clicar (The Devil)
+                if (slot.treasureRenderer != null && slot.treasureRenderer.sprite != null) swt.UseRenderer(slot.treasureRenderer);
+                swt.pickIndex = options.Count + j;
+                swt.enableHoverEffect = false;
+                _added.Add(swt);
+                _shopSlots.Add(slot);
+            }
+        }
+        AttachToBoards(options, false);
+        if (_added.Count == 0) { Cleanup(); return false; }
+        _options = options;
+        _callback = onPick;
+        TargetingManager.OnTargetingUserCanceled += HandleUserCanceled;
+        TargetingManager.Instance.BeginTargeting(new[] { TargetType.Item }, prompt, sel => Finish(sel != null ? sel.targetIndex : -1));
+        TargetingManager.Instance.allowCancel = canCancel; // elección obligatoria (robo de The Devil): el clic derecho no la salta
+        return true;
+    }
+
+    private static List<KeyValuePair<PlayerData, CardData>> _options;
+
+    /// <summary>Marca como elegibles las cartas de 'options' en los tableros (las que aún no lo estén).</summary>
+    private static void AttachToBoards(List<KeyValuePair<PlayerData, CardData>> options, bool highlightNow)
+    {
         for (int i = 0; i < options.Count; i++)
         {
             var owner = options[i].Key; var card = options[i].Value;
-            if (owner == null || card == null) continue;
+            if (owner == null || card == null || UIRegistry.Instance == null) continue;
             if (!UIRegistry.Instance.TryGetPlayerBoard(owner.playerId, out var board) || board == null) continue;
             PlayerItemPreview found = null;
             foreach (var pv in board.GetComponentsInChildren<PlayerItemPreview>(true))
                 if (pv != null && ReferenceEquals(pv.Card, card)) { found = pv; break; }
             if (found == null) continue;
             var wt = found.GetComponent<WorldTargetable>();
+            if (wt != null && _added.Contains(wt)) continue;
             if (wt == null) wt = found.gameObject.AddComponent<WorldTargetable>();
             wt.targetType = TargetType.Item;
             wt.pickIndex = i;
             wt.enableHoverEffect = false;
             _added.Add(wt);
+            if (highlightNow) { wt.Highlight(true); wt.SetInteractable(true); }
         }
-        if (_added.Count == 0) { Cleanup(); return false; }
-        _callback = onPick;
-        TargetingManager.OnTargetingUserCanceled += HandleUserCanceled;
-        TargetingManager.Instance.BeginTargeting(new[] { TargetType.Item }, prompt, sel => Finish(sel != null ? sel.targetIndex : -1));
-        return true;
+    }
+
+    /// <summary>
+    /// El tablero de un jugador se redibujó (RefreshItems destruye y recrea las cartas) en plena selección: las cartas nuevas
+    /// no tenían la marca de elegibles y no se podía elegir nada (Contract from Below). Se vuelven a marcar.
+    /// </summary>
+    public static void ReapplyIfActive()
+    {
+        if (_callback == null || _options == null) return;
+        _added.RemoveAll(w => w == null);
+        AttachToBoards(_options, true);
     }
 
     private static void HandleUserCanceled() { Finish(-1); }
@@ -61,8 +104,12 @@ public static class ItemBoardPicker
     private static void Cleanup()
     {
         TargetingManager.OnTargetingUserCanceled -= HandleUserCanceled;
+        if (TargetingManager.Instance != null) TargetingManager.Instance.allowCancel = true;
         _callback = null;
+        _options = null;
         foreach (var wt in _added) if (wt != null) { wt.Highlight(false); UnityEngine.Object.Destroy(wt); }
         _added.Clear();
+        foreach (var s in _shopSlots) if (s != null) s.RefitVisual(); // el WorldTargetable temporal reajustó su collider
+        _shopSlots.Clear();
     }
 }

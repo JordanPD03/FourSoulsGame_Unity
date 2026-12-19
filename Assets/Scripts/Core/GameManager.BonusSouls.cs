@@ -126,6 +126,7 @@ public partial class GameManager
         public SpriteRenderer card, glow, white;
         public ParticleSystem sparks;
         public Vector2 size;
+        public Vector3 glowBase;
         public float frontScale;
         public Sprite front;
     }
@@ -140,13 +141,8 @@ public partial class GameManager
         rc.root = new GameObject("BonusSoulRevealCard");
         rc.root.transform.position = pos;
 
-        var glowGO = new GameObject("Glow");
-        glowGO.transform.SetParent(rc.root.transform, false);
-        rc.glow = glowGO.AddComponent<SpriteRenderer>();
-        rc.glow.sprite = PlainWhiteSprite();
-        rc.glow.sortingOrder = 2998;
-        rc.glow.color = new Color(glowColor.r, glowColor.g, glowColor.b, 0f);
-        glowGO.transform.localScale = new Vector3(rc.size.x * 1.04f, rc.size.y * 1.04f, 1f);
+        rc.glow = RevealFx.CreateGlow(rc.root.transform, rc.size, glowColor, 2998); // resplandor suave, sin bordes
+        rc.glowBase = rc.glow.transform.localScale;
 
         var cardGO = new GameObject("Card");
         cardGO.transform.SetParent(rc.root.transform, false);
@@ -155,16 +151,11 @@ public partial class GameManager
         rc.card.sortingOrder = 3000;
         cardGO.transform.localScale = Vector3.one * scale;
 
-        var whiteGO = new GameObject("WhiteOut");
-        whiteGO.transform.SetParent(rc.root.transform, false);
-        rc.white = whiteGO.AddComponent<SpriteRenderer>();
-        rc.white.sprite = PlainWhiteSprite();
-        rc.white.sortingOrder = 3001;
-        rc.white.color = new Color(1f, 1f, 1f, 0f);
-        whiteGO.transform.localScale = new Vector3(rc.size.x * 0.96f, rc.size.y * 0.97f, 1f);
+        rc.white = RevealFx.CreateWhiteOut(rc.root.transform, shown, scale, rc.size, 3001); // silueta exacta de la carta
 
         rc.sparks = CreateRevealSparks(rc.root.transform, rc.size);
         foreach (var r in rc.root.GetComponentsInChildren<Renderer>(true)) r.sortingLayerID = layer;
+        HolyMotesFx.Attach(rc.card); // almas: motas de luz blancas, como los monstruos benditos
         return rc;
     }
 
@@ -215,7 +206,7 @@ public partial class GameManager
             var e = sp.emission; e.rateOverTime = rate;
             DOTween.To(() => rate, v => { rate = v; if (sp != null) { var e2 = sp.emission; e2.rateOverTime = v; } }, 60f, charge).SetEase(Ease.InQuad);
             rc.glow.DOFade(0.85f, charge).SetEase(Ease.InQuad);
-            rc.glow.transform.DOScale(new Vector3(rc.size.x * 1.22f, rc.size.y * 1.15f, 1f), charge).SetEase(Ease.InQuad);
+            rc.glow.transform.DOScale(rc.glowBase * 1.2f, charge).SetEase(Ease.InQuad);
             rc.white.DOFade(0.95f, charge).SetEase(Ease.InQuad);
             AcceleratingTremble(rc.root.transform, charge, rc.size.x * 0.035f, 7f); // temblor que empieza lento y se acelera
         }
@@ -229,12 +220,15 @@ public partial class GameManager
             rc.card.sprite = rc.front;
             rc.card.transform.localScale = Vector3.one * rc.frontScale;
             Vector2 fs = rc.front != null ? (Vector2)rc.front.bounds.size * rc.frontScale : rc.size;
-            rc.white.transform.localScale = new Vector3(fs.x * 0.96f, fs.y * 0.97f, 1f);
+            RevealFx.SetWhiteOutSprite(rc.white, rc.front, rc.frontScale, fs);
             var e = rc.sparks.emission; e.rateOverTime = 0f;
             rc.sparks.Emit(60);
             yield return rc.root.transform.DOScaleX(1f, 0.12f).SetEase(Ease.OutQuad).WaitForCompletion();
             rc.white.DOFade(0f, 0.45f);
-            rc.glow.DOFade(0f, 0.9f);
+            rc.glow.transform.DOKill();
+            rc.glow.transform.localScale = rc.glowBase;
+            rc.glow.DOFade(0.6f, 0.6f); // queda brillando detrás, latiendo
+            RevealFx.Pulse(rc.glow);
             rc.root.transform.DOPunchScale(Vector3.one * 0.08f, 0.3f, 6, 0.6f);
             rc.root.transform.DOShakePosition(0.35f, new Vector3(rc.size.x * 0.03f, rc.size.y * 0.02f, 0f), 28, 90f, false, true); // pequeño temblor al revelarse
             yield return new WaitForSeconds(0.3f);
@@ -249,6 +243,7 @@ public partial class GameManager
         Vector3 target = center;
         if (BonusSoulsUI.Instance != null && BonusSoulsUI.Instance.TryGetButtonWorldPosition(cam, out var bp)) target = bp;
         dim.DOFade(0f, 0.6f);
+        foreach (var rc in cards) { rc.glow.DOKill(); rc.glow.DOFade(0f, 0.4f); }
         Sequence last = null;
         for (int i = 0; i < cards.Count; i++)
         {
@@ -362,7 +357,8 @@ public partial class GameManager
             root.transform.localScale = Vector3.zero;
             yield return root.transform.DOScale(1f, 0.4f).SetEase(Ease.OutBack).WaitForCompletion();
             rc.glow.color = new Color(rc.glow.color.r, rc.glow.color.g, rc.glow.color.b, 0.8f);
-            rc.glow.DOFade(0f, 1.2f);
+            rc.glow.DOFade(0.6f, 1.2f);
+            RevealFx.Pulse(rc.glow); // brilla detrás, latiendo, como la carta del ganador
             rc.sparks.Emit(70);
             root.transform.DOPunchScale(Vector3.one * 0.08f, 0.3f, 6, 0.6f);
             root.transform.DOShakePosition(0.4f, new Vector3(rc.size.x * 0.03f, rc.size.y * 0.02f, 0f), 28, 90f, false, true); // pequeño temblor
@@ -373,6 +369,7 @@ public partial class GameManager
                 target = board.soulsIconRenderer != null ? board.soulsIconRenderer.transform.position : board.transform.position;
             target.z = 0f;
             dim.DOFade(0f, 0.5f);
+            rc.glow.DOKill(); rc.glow.DOFade(0f, 0.4f);
             Vector3 mid = (center + target) * 0.5f; mid.y += 1.5f;
             var seq = DOTween.Sequence();
             seq.Append(root.transform.DOPath(new[] { center, mid, target }, 0.7f, PathType.CatmullRom, PathMode.Full3D).SetEase(Ease.InOutQuad));

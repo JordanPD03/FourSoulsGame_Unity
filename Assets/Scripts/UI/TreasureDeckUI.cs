@@ -129,7 +129,7 @@ public class TreasureDeckUI : MonoBehaviour
         }
 
         // Verificar si el jugador tiene suficientes monedas
-        int buyCostNow = GameManager.Instance.GetTreasurePrice(player);
+        int buyCostNow = GameManager.Instance.GetTreasurePrice(player, fromDeck: true);
         if (player.coins < buyCostNow)
         {
             // Debug.Log($"[TreasureDeckUI] {player.playerName} no tiene suficientes monedas ({player.coins}/{buyCost})");

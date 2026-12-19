@@ -215,6 +215,9 @@ public class TreasureShopManager : MonoBehaviour
         return true;
     }
 
+    /// <summary>Slot visual de la tienda por índice (el mismo índice que GameManager.GetShopCards).</summary>
+    public TreasureSlot GetSlot(int index) => index >= 0 && index < treasureSlots.Count ? treasureSlots[index] : null;
+
     public int GetActiveSlotCount()
     {
         // El recuento activo ahora es igual al número de cartas reveladas en GameManager

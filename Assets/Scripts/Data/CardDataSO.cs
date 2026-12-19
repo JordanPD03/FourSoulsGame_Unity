@@ -151,12 +151,39 @@ public class CardDataSO : ScriptableObject
     [Header("Monster - Especiales (eventos, maldiciones, efectos al morir)")]
     [Tooltip("Normal = combate; Event = se resuelve al revelarse y va al descarte; Curse = se da a un jugador al revelarse (sus passiveTriggers actúan mientras la tenga)")]
     public MonsterKind monsterKind = MonsterKind.Normal;
+    [Tooltip("Monstruo maldito (humo morado) o bendito (halo de luz)")]
+    public MonsterAura monsterAura = MonsterAura.None;
     [Tooltip("Eventos: efectos al revelarse (jugador activo como dueño)")]
     public List<CardEffect> onRevealEffects = new List<CardEffect>();
     [Tooltip("Efectos al morir el monstruo (quien lo derrotó como dueño)")]
     public List<CardEffect> onDeathEffects = new List<CardEffect>();
     [Tooltip("Objeto de Guppy (Devil Deal busca uno en el mazo de Tesoros)")]
     public bool isGuppy = false;
+    [Tooltip("Objeto: jugadas de Loot adicionales en tu turno (Belly Button)")]
+    public int extraLootPlays = 0;
+    [Tooltip("Objeto: maldición oculta (se muestra en la calavera, no es una maldición real y no se puede destruir). Baby Haunt")]
+    public bool hiddenCurse = false;
+    [Tooltip("Objeto: los monstruos tienen +N al dado en el turno de su dueño (Baby Haunt)")]
+    public int monsterDiceOnOwnerTurn = 0;
+    [Tooltip("Objeto: las monedas que fueras a ganar se vuelven contadores sobre esto (Bum-Bo!)")]
+    public bool coinsBecomeCounters = false;
+    [Tooltip("Objeto: +1 de ataque mientras tenga al menos N contadores (0 = no). Bum-Bo! nivel 10")]
+    public int attackBonusAtCounters = 0;
+    [Tooltip("Objeto: ataques ilimitados en tu turno mientras tenga al menos N contadores (0 = no). Bum-Bo! nivel 25")]
+    public int unlimitedAttacksAtCounters = 0;
+    [Tooltip("Objeto: ataques adicionales en tu turno (Champion Belt)")]
+    public int extraAttacksPerTurn = 0;
+    [Tooltip("Objeto: cada instancia de daño que recibe su dueño es +N (Daddy Haunt)")]
+    public int damageTakenBonus = 0;
+    [Tooltip("Objeto: cada instancia de daño que recibe su dueño se reduce a N (Dry Baby; 0 = no)")]
+    public int damageTakenSetTo = 0;
+    [Tooltip("Objeto: +N de ataque mientras su dueño no tenga cartas de Loot en la mano (Empty Vessel)")]
+    public int attackBonusIfEmptyHand = 0;
+    [Tooltip("Objeto: +N a las tiradas de ataque mientras su dueño tenga 0¢ (Empty Vessel)")]
+    public int attackRollBonusIfBroke = 0;
+    public int attackRollBonus = 0;
+    public int extraLootStep = 0;
+    public bool entersDeactivated = false;
 
     [Header("Alma global (Bonus Soul)")]
     [Tooltip("Meta para ganar esta alma global: el primer jugador que la cumpla la recibe (cuenta como 1 alma)")]
@@ -211,9 +238,25 @@ public class CardDataSO : ScriptableObject
 
     // Habitación
     data.monsterKind = monsterKind;
+    data.monsterAura = monsterAura;
     data.onRevealEffects = onRevealEffects != null ? new List<CardEffect>(onRevealEffects) : new List<CardEffect>();
     data.onDeathEffects = onDeathEffects != null ? new List<CardEffect>(onDeathEffects) : new List<CardEffect>();
     data.isGuppy = isGuppy;
+    data.extraLootPlays = extraLootPlays;
+    data.hiddenCurse = hiddenCurse;
+    data.monsterDiceOnOwnerTurn = monsterDiceOnOwnerTurn;
+    data.coinsBecomeCounters = coinsBecomeCounters;
+    data.attackBonusAtCounters = attackBonusAtCounters;
+    data.unlimitedAttacksAtCounters = unlimitedAttacksAtCounters;
+    data.extraAttacksPerTurn = extraAttacksPerTurn;
+    data.damageTakenBonus = damageTakenBonus;
+    data.damageTakenSetTo = damageTakenSetTo;
+    data.attackBonusIfEmptyHand = attackBonusIfEmptyHand;
+    data.attackRollBonusIfBroke = attackRollBonusIfBroke;
+    data.attackRollBonus = attackRollBonus;
+    data.extraLootStep = extraLootStep;
+    data.entersDeactivated = entersDeactivated;
+    if (entersDeactivated) data.isReady = false;
     data.bonusSoulCondition = bonusSoulCondition;
     data.bonusSoulThreshold = bonusSoulThreshold;
     data.preventsDamageWithCounters = preventsDamageWithCounters;

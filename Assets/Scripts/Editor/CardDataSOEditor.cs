@@ -272,6 +272,20 @@ public class CardDataSOEditor : Editor
         }
         EditorGUILayout.HelpBox("Los objetos eternos no pueden destruirse ni aparecer en el mazo de Tesoros.", MessageType.Info);
         Field("isGuppy", "Objeto de Guppy");
+        Field("extraLootPlays", "Jugadas de Loot extra en tu turno");
+        Field("hiddenCurse", "Maldición oculta (calavera, indestructible)");
+        Field("monsterDiceOnOwnerTurn", "+N al dado de los monstruos en tu turno");
+        Field("coinsBecomeCounters", "Monedas → contadores (Bum-Bo!)");
+        Field("attackBonusAtCounters", "+1 ataque con N+ contadores");
+        Field("unlimitedAttacksAtCounters", "Ataques ilimitados con N+ contadores");
+        Field("extraAttacksPerTurn", "Ataques extra en tu turno");
+        Field("damageTakenBonus", "Daño recibido +N (Daddy Haunt)");
+        Field("damageTakenSetTo", "Daño recibido se reduce a N (Dry Baby)");
+        Field("attackBonusIfEmptyHand", "+N ataque con la mano vacía");
+        Field("attackRollBonusIfBroke", "+N a tiradas de ataque con 0¢");
+        Field("attackRollBonus", "+N a tus tiradas de ataque");
+        Field("extraLootStep", "Lootea +N en tu paso de looteo");
+        Field("entersDeactivated", "Entra en juego desactivado");
 
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Activación", EditorStyles.boldLabel);
@@ -309,6 +323,7 @@ public class CardDataSOEditor : Editor
         EditorGUILayout.Space();
         EditorGUILayout.LabelField("Especiales (eventos, maldiciones, efectos)", EditorStyles.boldLabel);
         Field("monsterKind", "Tipo (Normal / Evento / Maldición)");
+        Field("monsterAura", "Maldito / Bendito");
         Field("onRevealEffects", "Evento: efectos al revelarse");
         Field("onDeathEffects", "Efectos al morir");
         Field(passiveTriggersProp, new GUIContent("Disparadores (globales / maldición)"));

@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Mom's Shovel
+  m_EditorClassIdentifier: 
+  cardId: 555
+  cardName: "Mom's Shovel"
+  cardType: 1
+  description: "Esto entra en juego desactivado. Tap: destruye esto. Si lo haces, roba un alma de otro jugador."
+  frontSprite: {fileID: 21300000, guid: 129043b9efa0fe246a302b98848f6cf4, type: 3}
+  backSprite: {fileID: 0}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 0
+  isEternal: 0
+  autoAssignBackSprite: 1
+  treasureDestroyable: 1
+  itemActivationType: 1
+  activationCostType: 0
+  activationCostAmount: 0
+  rechargeAtEndOfOwnerTurn: 0
+  abilities:
+  - label: "Roba un alma"
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.92
+    cardRegionLeft: 0.02
+    cardRegionRight: 0.95
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    showAsButton: 0
+    effects:
+    - {fileID: 11400000, guid: 7a44c0de000000000000000000000025, type: 2}
+  entersDeactivated: 1

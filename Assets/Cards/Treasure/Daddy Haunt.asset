@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Daddy Haunt
+  m_EditorClassIdentifier: 
+  cardId: 536
+  cardName: Daddy Haunt
+  cardType: 1
+  description: "Si fueras a recibir daño, en su lugar recibe esa cantidad +1. Cuando mueras, antes de pagar las penalizaciones, dale esto a otro jugador."
+  frontSprite: {fileID: 21300000, guid: cd3deed2119cede439c4c50bb05b69c5, type: 3}
+  backSprite: {fileID: 0}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 1
+  isEternal: 0
+  autoAssignBackSprite: 1
+  treasureDestroyable: 0
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  rechargeAtEndOfOwnerTurn: 0
+  passiveTriggers:
+  - trigger: 11
+    oncePerTurn: 0
+    onlyOnOwnTurn: 0
+    replacesGain: 0
+    rollValueFilter: 0
+    attackRollOnly: 0
+    minCounters: 0
+    effects:
+    - {fileID: 11400000, guid: 7a44c0de000000000000000000000007, type: 2}
+    description: "Daddy Haunt: pasa a otro jugador"
+  hiddenCurse: 1
+  damageTakenBonus: 1

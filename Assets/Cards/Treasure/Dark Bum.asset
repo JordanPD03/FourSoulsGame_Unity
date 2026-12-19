@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Dark Bum
+  m_EditorClassIdentifier: 
+  cardId: 534
+  cardName: Dark Bum
+  cardType: 1
+  description: "Al inicio de tu turno, tira: 1-2 gana 3¢, 3-4 lootea 1, 5-6 recibe 1 de daño."
+  frontSprite: {fileID: 21300000, guid: 8f58e7a17a1bfd64d869c7da27ad600d, type: 3}
+  backSprite: {fileID: 0}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 1
+  isEternal: 0
+  autoAssignBackSprite: 1
+  treasureDestroyable: 1
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  rechargeAtEndOfOwnerTurn: 0
+  passiveTriggers:
+  - trigger: 1
+    oncePerTurn: 0
+    onlyOnOwnTurn: 0
+    replacesGain: 0
+    rollValueFilter: 0
+    attackRollOnly: 0
+    minCounters: 0
+    effects:
+    - {fileID: 11400000, guid: 7a44c0de000000000000000000000018, type: 2}
+    description: "Dark Bum: tira el dado"

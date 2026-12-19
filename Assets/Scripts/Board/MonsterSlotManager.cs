@@ -419,6 +419,15 @@ public class MonsterSlotManager : MonoBehaviour
         CardData monster = slot.GetMonsterData();
         // Yum Heart: previene la próxima instancia de daño a este monstruo
         if (GameManager.Instance != null && GameManager.Instance.ConsumeMonsterDamageShield(monster)) return;
+        // The Hierophant: previene la próxima instancia de hasta N de daño (el escudo se gasta aunque prevenga menos)
+        if (monster.damageInstanceCap > 0 && damage > 0)
+        {
+            damage -= Mathf.Min(damage, monster.damageInstanceCap);
+            monster.damageInstanceCap = 0;
+            if (damage <= 0) return;
+        }
+        // Mom's Bra: la próxima instancia de daño se reduce a 1
+        if (monster.damageReduceTo1 && damage > 0) { damage = 1; monster.damageReduceTo1 = false; }
         monster.health -= damage;
 
         // Debug.Log($"[MonsterSlotManager] {monster.cardName} recibe {damage} de daño. Vida restante: {monster.health}");

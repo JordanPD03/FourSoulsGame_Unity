@@ -120,6 +120,31 @@ public class CoinGainAnimator : MonoBehaviour
     }
 
     /// <summary>
+    /// Bum-Bo!: las monedas vuelan desde el centro de la mesa hacia la CARTA del objeto en el tablero del jugador;
+    /// la carta da un saltito con cada moneda que llega.
+    /// </summary>
+    public void PlayCoinsToItem(PlayerData player, CardData item, int amount)
+    {
+        if (player == null || item == null || amount <= 0 || UIRegistry.Instance == null) return;
+        if (!UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var board) || board == null) return;
+        RectTransform layer = ResolveAnimationLayer();
+        if (layer == null) return;
+        StartCoroutine(PlayCoinsToItemRoutine(board, item, layer, Mathf.Clamp(amount, 1, 12), board.GetCoinSprite()));
+    }
+
+    private IEnumerator PlayCoinsToItemRoutine(PlayerBoardDisplay board, CardData item, RectTransform layer, int visuals, Sprite coinSprite)
+    {
+        yield return null; // el tablero se redibujó en este mismo frame: esperar a que exista la carta nueva
+        for (int i = 0; i < visuals; i++)
+        {
+            var target = board != null ? board.GetItemTransform(item) : null;
+            if (target == null || !TryGetWorldPointInLayer(target, layer, out var targetLocal)) yield break;
+            SpawnAndFlyOneCommon(layer, Vector2.zero, targetLocal, coinSprite, onArrive: () => { if (board != null) board.HopItem(item); });
+            yield return new WaitForSeconds(Mathf.Max(0.09f, spawnInterval));
+        }
+    }
+
+    /// <summary>
     /// Moneda(s) perdida(s): vuelan desde el icono de monedas del jugador hacia 'endScreenPos'
     /// (p.ej. el mazo/descarte de Loot). Inverso de PlayCoinGain; no pulsa el icono al llegar.
     /// </summary>

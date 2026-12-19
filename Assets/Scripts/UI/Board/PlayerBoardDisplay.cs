@@ -132,6 +132,7 @@ public class PlayerBoardDisplay : MonoBehaviour
 
     public void Bind(PlayerData player, CharacterDataSO charSO)
     {
+        if (boundPlayer != player) _itemOrder.Clear();
         boundPlayer = player;
         boundCharSO = charSO;
         _lastKnownHealthForDamageAnim = player != null ? player.health : int.MinValue;
@@ -162,6 +163,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         GameManager.Instance.OnPlayerCoinsChanged += HandleCoinsChanged;
         GameManager.Instance.OnPlayerAttackChanged += HandleAttackChanged;
         GameManager.Instance.OnSoulCollected += HandleSoulCollected;
+        GameManager.Instance.OnSoulLost += HandleSoulCollected; // Judgement: también se actualiza al perder un alma
         GameManager.Instance.OnCardDrawn += HandleCardDrawn;
         GameManager.Instance.OnCardPlayed += HandleCardPlayed;
         GameManager.Instance.OnItemsChanged += HandleItemsChanged;
@@ -181,6 +183,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         GameManager.Instance.OnPlayerCoinsChanged -= HandleCoinsChanged;
         GameManager.Instance.OnPlayerAttackChanged -= HandleAttackChanged;
         GameManager.Instance.OnSoulCollected -= HandleSoulCollected;
+        GameManager.Instance.OnSoulLost -= HandleSoulCollected;
         GameManager.Instance.OnCardDrawn -= HandleCardDrawn;
         GameManager.Instance.OnCardPlayed -= HandleCardPlayed;
         GameManager.Instance.OnItemsChanged -= HandleItemsChanged;
@@ -199,6 +202,8 @@ public class PlayerBoardDisplay : MonoBehaviour
 
     private void Update()
     {
+        AnimateBoxSparkles();
+        AnimateCompostMotes();
         if (Time.unscaledTime < _nextAttackHighlightCheck) return;
         _nextAttackHighlightCheck = Time.unscaledTime + 0.25f;
         UpdateAttackableHighlight();
@@ -274,6 +279,98 @@ public class PlayerBoardDisplay : MonoBehaviour
     private TextMeshPro _rollBuffText, _atkBuffText;
     private SpriteRenderer _shieldHeartA, _shieldHeartB, _preventHeart;
     private TextMeshPro _preventText;
+    private SpriteRenderer _tempHpHeart, _extraTurnSun;
+    private SpriteRenderer _compostBadge, _crystalBadge;          // Compost (mosca con aura verde) / Crystal Ball (bola de cristal con el número)
+    private TextMeshPro _crystalText;
+    private SpriteRenderer _boxBadge, _blankCardBadge;          // Box! (reverso de Loot dorado con destellos) / Blank Card (carta en blanco)
+    private SpriteRenderer[] _boxSparkles;
+    private SpriteRenderer[] _compostMotes; // Compost: partículas verdes "olorosas" que suben alrededor de la mosca
+    private const int CompostMoteCount = 12;
+    private static Sprite s_softDot;
+
+    /// <summary>Punto suave (radial) para partículas.</summary>
+    private static Sprite SoftDotSprite()
+    {
+        if (s_softDot != null) return s_softDot;
+        const int N = 32;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var px = new Color32[N * N];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float dx = (x + 0.5f) / N * 2f - 1f, dy = (y + 0.5f) / N * 2f - 1f;
+                float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                px[y * N + x] = new Color32(255, 255, 255, (byte)(a * a * 255f));
+            }
+        tex.SetPixels32(px); tex.Apply();
+        s_softDot = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        return s_softDot;
+    }
+
+    /// <summary>Compost: las partículas verdes nacen alrededor de la mosca, suben ondulando y se desvanecen (cada una con su fase).</summary>
+    private void AnimateCompostMotes()
+    {
+        if (_compostBadge == null || _compostMotes == null || !_compostBadge.gameObject.activeInHierarchy || _compostBadge.sprite == null) return;
+        var sb = _compostBadge.sprite.bounds.size;
+        float baseScale = sb.y * 0.16f / Mathf.Max(0.0001f, SoftDotSprite().bounds.size.y);
+        for (int i = 0; i < _compostMotes.Length; i++)
+        {
+            var m = _compostMotes[i];
+            if (m == null) continue;
+            float t = Mathf.Repeat(Time.time * 0.45f + i * (1f / CompostMoteCount) + (i % 3) * 0.13f, 1f);
+            float ang = i * 2.39996f; // ángulo de oro: repartidas alrededor
+            float r = 0.38f + 0.08f * Mathf.Sin(i * 1.7f);
+            float x = Mathf.Cos(ang) * r * sb.x + Mathf.Sin((t + i) * 6.28f) * 0.05f * sb.x;
+            float y = Mathf.Sin(ang) * r * 0.75f * sb.y - 0.05f * sb.y + t * 0.45f * sb.y; // sube
+            m.transform.localPosition = new Vector3(x, y, 0f);
+            m.transform.localScale = Vector3.one * baseScale * (0.6f + 0.5f * Mathf.Sin(i * 3.1f) * 0.5f + 0.4f) * (1f - 0.4f * t);
+            float k = Mathf.Sin(t * Mathf.PI);
+            m.color = new Color(0.45f, 1f, 0.35f, 0.85f * k);
+        }
+    }
+    private static readonly Vector2[] BoxSparklePos = { new Vector2(-0.32f, 0.36f), new Vector2(0.34f, 0.12f), new Vector2(-0.12f, -0.34f) };
+    private static Sprite s_sparkle;
+
+    /// <summary>Destello de 4 puntas (blanco, bordes suaves) generado por código.</summary>
+    private static Sprite SparkleSprite()
+    {
+        if (s_sparkle != null) return s_sparkle;
+        const int N = 64;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var px = new Color32[N * N];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float dx = Mathf.Abs((x + 0.5f) / N * 2f - 1f), dy = Mathf.Abs((y + 0.5f) / N * 2f - 1f);
+                float star = Mathf.Clamp01(1f - (Mathf.Sqrt(dx) + Mathf.Sqrt(dy)) / 1.0f); // astroide: 4 puntas finas
+                float core = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy) / 0.35f);
+                float a = Mathf.Clamp01(star * 2.2f + core * 0.8f);
+                px[y * N + x] = new Color32(255, 255, (byte)(230 + 25 * core), (byte)(a * 255f));
+            }
+        tex.SetPixels32(px); tex.Apply();
+        s_sparkle = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        return s_sparkle;
+    }
+
+    /// <summary>Box!: los destellos sobre el reverso dorado titilan (cada uno con su fase).</summary>
+    private void AnimateBoxSparkles()
+    {
+        if (_boxBadge == null || _boxSparkles == null || !_boxBadge.gameObject.activeInHierarchy || _boxBadge.sprite == null) return;
+        var sb = _boxBadge.sprite.bounds.size;
+        float baseScale = sb.y * 0.32f / Mathf.Max(0.0001f, SparkleSprite().bounds.size.y);
+        for (int i = 0; i < _boxSparkles.Length; i++)
+        {
+            var s = _boxSparkles[i];
+            if (s == null) continue;
+            float t = Mathf.Repeat(Time.time * 0.8f + i * 0.37f, 1f);
+            float k = Mathf.Sin(t * Mathf.PI); // aparece y desaparece
+            s.transform.localPosition = new Vector3(BoxSparklePos[i].x * sb.x, BoxSparklePos[i].y * sb.y, 0f);
+            s.transform.localScale = Vector3.one * baseScale * (0.25f + 0.9f * k);
+            s.transform.localRotation = Quaternion.Euler(0f, 0f, t * 45f);
+            s.color = new Color(1f, 1f, 0.85f, k);
+        }
+    }
+    private TextMeshPro _tempHpText;
     [Tooltip("Altura en mundo de los indicadores junto al nombre")]
     public float statusBadgeHeight = 0.45f;
     [Tooltip("Separación entre indicadores (mundo)")]
@@ -331,6 +428,32 @@ public class PlayerBoardDisplay : MonoBehaviour
     }
 
     /// <summary>Muestra/oculta los indicadores. Todos van en la misma fila, al lado del nombre y hacia el interior de la pantalla.</summary>
+    /// <summary>+N al dado de la próxima tirada de ataque que ofrecen los objetos aún sin gastar (Bum-Bo! nivel 1+).</summary>
+    private static int AvailableRollDiceBonus(PlayerData p, System.Collections.Generic.List<string> parts = null)
+    {
+        int total = 0;
+        foreach (var list in new[] { p.passiveItems, p.activeItems })
+        {
+            if (list == null) continue;
+            foreach (var item in list)
+            {
+                if (item == null) continue;
+                if (item.attackRollBonusIfBroke > 0 && p.coins == 0) { total += item.attackRollBonusIfBroke; parts?.Add($"{item.cardName}: +{item.attackRollBonusIfBroke} a tus tiradas de ataque (con 0¢)"); } // Empty Vessel
+                if (item.attackRollBonus > 0) { total += item.attackRollBonus; parts?.Add($"{item.cardName}: +{item.attackRollBonus} a tus tiradas de ataque"); } // Meat!
+                if (item.triggerSpent || item.passiveTriggers == null) continue;
+                foreach (var t in item.passiveTriggers)
+                {
+                    if (t == null || !GameManager.IsInstantRollBuff(t) || (t.minCounters > 0 && item.counters < t.minCounters)) continue;
+                    int d = 0;
+                    foreach (var e in t.effects) if (e is AddToRollEffect a) d += a.delta;
+                    total += d;
+                    if (d != 0) parts?.Add($"{item.cardName}: {(d > 0 ? "+" : "")}{d} a tu primera tirada de ataque del turno");
+                }
+            }
+        }
+        return total;
+    }
+
     /// <summary>+ataque para la próxima tirada de ataque que ofrecen los objetos aún sin gastar (Curved Horn).</summary>
     private static int AvailableRollAttackBonus(PlayerData p)
     {
@@ -362,10 +485,15 @@ public class PlayerBoardDisplay : MonoBehaviour
         bool isTurn = current != null && current.playerId == boundPlayer.playerId;
         bool showLoot = isTurn && boundPlayer.hasChosenCharacter && boundPlayer.health > 0 && boundPlayer.lootPlaysRemaining > 0 && gm.GetCurrentPhase() != GamePhase.End;
         int rollBonus = boundPlayer.tempRollBonus;
+        var rollParts = new System.Collections.Generic.List<string>();
+        int tempRoll = rollBonus; // lo que ya había antes de sumar los objetos (The Empress, etc.: hasta el final del turno)
+        int firstRollDice = isTurn ? AvailableRollDiceBonus(boundPlayer, rollParts) : 0; // Bum-Bo! disponible: su +2 se ve hasta que se gaste
+        rollBonus += firstRollDice;
         int atkBonus = boundPlayer.tempAttackBonus;
         if (isTurn) atkBonus += AvailableRollAttackBonus(boundPlayer); // Curved Horn disponible: se muestra su +1 hasta que se gaste
         bool shield = boundPlayer.damageShield;
         int prevent = boundPlayer.damagePrevention + boundPlayer.damageInstanceCap; // Dagaz (puntos) + Guppy's Paw (instancia de hasta N)
+        bool braOn = boundPlayer.damageReduceTo1; // Mom's Bra
         var curses = CurseCards(boundPlayer);
         _curseCards = curses;
         _hoverEntries.Clear();
@@ -376,7 +504,18 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (_atkBuffSword != null) _atkBuffSword.gameObject.SetActive(false);
         if (_shieldHeartA != null) { _shieldHeartA.gameObject.SetActive(false); _shieldHeartB.gameObject.SetActive(false); }
         if (_preventHeart != null) _preventHeart.gameObject.SetActive(false);
-        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && curses.Count == 0) { HideCursePanel(); return; }
+        if (_tempHpHeart != null) _tempHpHeart.gameObject.SetActive(false);
+        if (_extraTurnSun != null) _extraTurnSun.gameObject.SetActive(false);
+        if (_boxBadge != null) _boxBadge.gameObject.SetActive(false);
+        if (_blankCardBadge != null) _blankCardBadge.gameObject.SetActive(false);
+        if (_compostBadge != null) _compostBadge.gameObject.SetActive(false);
+        if (_crystalBadge != null) _crystalBadge.gameObject.SetActive(false);
+        bool compostOn = boundPlayer.compostPending > 0;
+        int crystalN = boundPlayer.crystalBallNumber;
+        int tempHp = boundPlayer.tempHealthBonus;
+        int extraTurns = boundPlayer.extraTurns;
+        bool boxOn = boundPlayer.unlimitedLootPlays, blankOn = boundPlayer.blankCardPending;
+        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && curses.Count == 0) { HideCursePanel(); return; }
 
         var b = nameR.bounds;
         bool left = currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft;
@@ -404,7 +543,11 @@ public class PlayerBoardDisplay : MonoBehaviour
             {
                 _rollBuffText.text = rollBonus > 0 ? $"+{rollBonus}" : rollBonus.ToString();
                 PlaceInRow(_rollBuffDie, ref cursor, dir, y, z, h);
-                AddHover(new[] { _rollBuffDie }, "Bonificación de tirada", $"{(rollBonus > 0 ? "+" : "")}{rollBonus} a todas tus tiradas de dado hasta el final del turno.", new Color(0.35f, 1f, 0.4f));
+                // Detalle por fuente: solo se nombran las cartas que realmente dan la bonificación
+                var lines = new System.Collections.Generic.List<string>();
+                if (tempRoll != 0) lines.Add($"{(tempRoll > 0 ? "+" : "")}{tempRoll} a tus tiradas de dado hasta el final del turno");
+                lines.AddRange(rollParts);
+                AddHover(new[] { _rollBuffDie }, "Bonificación de tirada", string.Join("\n", lines), new Color(0.35f, 1f, 0.4f));
             }
         }
         if (atkBonus != 0)
@@ -422,9 +565,105 @@ public class PlayerBoardDisplay : MonoBehaviour
                 AddHover(new[] { _atkBuffSword }, "Bonificación de ataque", $"{(atkBonus > 0 ? "+" : "")}{atkBonus} de ataque" + (isTurn && AvailableRollAttackBonus(boundPlayer) > 0 ? " (Curved Horn: +1 en tu primera tirada de ataque del turno)." : " hasta el final del turno."), new Color(1f, 0.3f, 0.3f));
             }
         }
-        if (prevent > 0)
+        if (tempHp > 0)
         {
-            // "Previene el próximo N de daño": corazón azul con +N
+            // "+N♥ hasta el final del turno" (The Lovers, The Chariot): corazón rosa con +N
+            if (_tempHpHeart == null)
+            {
+                _tempHpHeart = NewBadgeSprite(transform, "TempHpHeart", Resources.Load<Sprite>("Elementos/Icon_Large_HeartFull_WhiteOutline_Pink"), nameR, 2);
+                _tempHpText = NewBadgeText(_tempHpHeart, attackText3D, nameR, 3);
+            }
+            if (_tempHpHeart.sprite != null)
+            {
+                _tempHpText.text = $"+{tempHp}";
+                PlaceInRow(_tempHpHeart, ref cursor, dir, y, z, h);
+                float hs = Mathf.Max(0.0001f, _tempHpHeart.transform.lossyScale.y);
+                _tempHpText.transform.localScale = Vector3.one * (h * 1.6f / hs);
+                _tempHpText.transform.localPosition = Vector3.zero;
+                AddHover(new[] { _tempHpHeart }, "Vida temporal", $"+{tempHp} de vida hasta el final del turno.", new Color(1f, 0.45f, 0.75f));
+            }
+        }
+        if (extraTurns > 0)
+        {
+            // The Sun: sol pequeño = jugarás un turno extra después de este
+            if (_extraTurnSun == null) _extraTurnSun = NewBadgeSprite(transform, "ExtraTurnSun", Resources.Load<Sprite>("Elementos/icon_sun"), nameR, 2);
+            if (_extraTurnSun.sprite != null)
+            {
+                PlaceInRow(_extraTurnSun, ref cursor, dir, y, z, h);
+                AddHover(new[] { _extraTurnSun }, "Turno extra", extraTurns > 1 ? $"Jugarás {extraTurns} turnos extra después de este." : "Jugarás un turno extra después de este.", new Color(1f, 0.8f, 0.2f));
+            }
+        }
+        if (boxOn)
+        {
+            // Box!: reverso de Loot dorado con destellos = cartas de Loot ilimitadas este turno
+            if (_boxBadge == null)
+            {
+                _boxBadge = NewBadgeSprite(transform, "BoxUnlimitedLoot", Resources.Load<Sprite>("Elementos/icon_loot_back_gold"), nameR, 2);
+                _boxSparkles = new SpriteRenderer[BoxSparklePos.Length];
+                for (int i = 0; i < _boxSparkles.Length; i++)
+                {
+                    _boxSparkles[i] = NewBadgeSprite(_boxBadge.transform, "Sparkle" + i, SparkleSprite(), nameR, 3);
+                    _boxSparkles[i].transform.localPosition = Vector3.zero;
+                }
+            }
+            if (_boxBadge.sprite != null)
+            {
+                PlaceInRow(_boxBadge, ref cursor, dir, y, z, h * 1.5f);
+                AddHover(new[] { _boxBadge }, "Box!", "Puedes jugar cualquier cantidad de cartas de Loot hasta el final del turno.", new Color(1f, 0.78f, 0.2f));
+            }
+        }
+        if (blankOn)
+        {
+            // Blank Card: la próxima carta de Loot que juegues este turno se copia
+            if (_blankCardBadge == null) _blankCardBadge = NewBadgeSprite(transform, "BlankCardPending", Resources.Load<Sprite>("Elementos/icon_blank_card"), nameR, 2);
+            if (_blankCardBadge.sprite != null)
+            {
+                PlaceInRow(_blankCardBadge, ref cursor, dir, y, z, h * 1.3f);
+                AddHover(new[] { _blankCardBadge }, "Blank Card", "La próxima carta de Loot (no trinket) que juegues este turno se copia.", new Color(0.85f, 0.85f, 0.9f));
+            }
+        }
+        if (compostOn)
+        {
+            // Compost: mosca marrón con aura verde = el próximo looteo (de cualquier jugador) sale del descarte de Loot
+            if (_compostBadge == null)
+            {
+                _compostBadge = NewBadgeSprite(transform, "CompostPending", Resources.Load<Sprite>("Elementos/icon_compost_fly"), nameR, 2);
+                _compostMotes = new SpriteRenderer[CompostMoteCount];
+                for (int i = 0; i < CompostMoteCount; i++)
+                {
+                    // la mitad detrás de la mosca y la mitad delante, para que la envuelvan
+                    _compostMotes[i] = NewBadgeSprite(_compostBadge.transform, "Mote" + i, SoftDotSprite(), nameR, i % 2 == 0 ? 1 : 3);
+                    _compostMotes[i].transform.localPosition = Vector3.zero;
+                }
+            }
+            if (_compostBadge.sprite != null)
+            {
+                PlaceInRow(_compostBadge, ref cursor, dir, y, z, h * 1.4f);
+                AddHover(new[] { _compostBadge }, "Compost", "La próxima vez que un jugador fuera a lootear, lootea desde la cima del descarte de Loot en su lugar.", new Color(0.45f, 0.85f, 0.3f));
+            }
+        }
+        if (crystalN > 0)
+        {
+            // Crystal Ball: la bola de cristal con el número elegido para la próxima tirada
+            if (_crystalBadge == null)
+            {
+                _crystalBadge = NewBadgeSprite(transform, "CrystalBallPrediction", Resources.Load<Sprite>("Elementos/icon_crystal_ball"), nameR, 2);
+                _crystalText = NewBadgeText(_crystalBadge, attackText3D, nameR, 3);
+            }
+            if (_crystalBadge.sprite != null)
+            {
+                _crystalText.text = crystalN.ToString();
+                _crystalText.color = new Color(0.45f, 0.1f, 0.45f, 1f);
+                PlaceInRow(_crystalBadge, ref cursor, dir, y, z, h * 1.3f);
+                float cs = Mathf.Max(0.0001f, _crystalBadge.transform.lossyScale.y);
+                _crystalText.transform.localScale = Vector3.one * (h * 1.6f / cs);
+                _crystalText.transform.localPosition = Vector3.zero;
+                AddHover(new[] { _crystalBadge }, "Crystal Ball", $"Si la próxima tirada es un {crystalN}, lootea 3.", new Color(1f, 0.55f, 1f), new Color(0.32f, 0.06f, 0.34f));
+            }
+        }
+        if (prevent > 0 || braOn)
+        {
+            // "Previene el próximo N de daño": corazón azul con +N (Mom's Bra: "1")
             if (_preventHeart == null)
             {
                 _preventHeart = NewBadgeSprite(transform, "PreventHeart", Resources.Load<Sprite>("Elementos/Icon_Large_HeartFull_WhiteOutline_Blue"), nameR, 2);
@@ -432,7 +671,7 @@ public class PlayerBoardDisplay : MonoBehaviour
             }
             if (_preventHeart.sprite != null)
             {
-                _preventText.text = prevent.ToString();
+                _preventText.text = prevent > 0 ? prevent.ToString() : "1";
                 PlaceInRow(_preventHeart, ref cursor, dir, y, z, h);
                 // El corazón tiene una escala muy chica (sprite grande): el número se escala aparte para que se lea encima
                 float hs = Mathf.Max(0.0001f, _preventHeart.transform.lossyScale.y);
@@ -441,6 +680,7 @@ public class PlayerBoardDisplay : MonoBehaviour
                 var pt = new System.Text.StringBuilder();
                 if (boundPlayer.damagePrevention > 0) pt.Append($"Previene los próximos {boundPlayer.damagePrevention} de daño que recibas este turno.");
                 if (boundPlayer.damageInstanceCap > 0) { if (pt.Length > 0) pt.Append("\n"); pt.Append($"Previene la próxima instancia de hasta {boundPlayer.damageInstanceCap} de daño que recibas este turno."); }
+                if (braOn) { if (pt.Length > 0) pt.Append("\n"); pt.Append("Mom's Bra: la próxima instancia de daño que recibas se reduce a 1."); }
                 AddHover(new[] { _preventHeart }, "Prevención de daño", pt.ToString(), new Color(0.35f, 0.6f, 1f));
             }
         }
@@ -488,7 +728,8 @@ public class PlayerBoardDisplay : MonoBehaviour
                 var sb = new System.Text.StringBuilder();
                 foreach (var c in curses)
                 {
-                    string txt = !string.IsNullOrEmpty(c.description) ? c.description : (c.passiveTriggers != null && c.passiveTriggers.Count > 0 && !string.IsNullOrEmpty(c.passiveTriggers[0].description) ? c.passiveTriggers[0].description : "");
+                    string txt = c.hiddenCurse && c.monsterDiceOnOwnerTurn > 0 ? $"Los monstruos tienen +{c.monsterDiceOnOwnerTurn} al dado en tu turno." // Baby Haunt: solo el debufo
+                        : !string.IsNullOrEmpty(c.description) ? c.description : (c.passiveTriggers != null && c.passiveTriggers.Count > 0 && !string.IsNullOrEmpty(c.passiveTriggers[0].description) ? c.passiveTriggers[0].description : "");
                     if (sb.Length > 0) sb.Append("\n\n");
                     sb.Append("<color=#C58AF0><b>").Append(c.cardName).Append("</b></color>");
                     if (!string.IsNullOrEmpty(txt)) sb.Append("\n").Append(txt);
@@ -512,6 +753,9 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (p == null) return list;
         if (p.passiveItems != null) foreach (var c in p.passiveItems) if (GameManager.IsCurse(c)) list.Add(c);
         if (p.activeItems != null) foreach (var c in p.activeItems) if (GameManager.IsCurse(c)) list.Add(c);
+        // Maldiciones ocultas (Baby Haunt): no son maldiciones de verdad, pero se avisan en la calavera
+        if (p.passiveItems != null) foreach (var c in p.passiveItems) if (c != null && c.hiddenCurse && !list.Contains(c)) list.Add(c);
+        if (p.activeItems != null) foreach (var c in p.activeItems) if (c != null && c.hiddenCurse && !list.Contains(c)) list.Add(c);
         return list;
     }
 
@@ -562,13 +806,13 @@ public class PlayerBoardDisplay : MonoBehaviour
     private void HideCursePanel() { if (_cursePanel != null) _cursePanel.SetActive(false); }
 
     // ---- Globo con la descripción de cada indicador (bufos, escudos, maldiciones) al pasar el mouse ----
-    private struct HoverEntry { public SpriteRenderer[] renderers; public string text; public Color accent; }
+    private struct HoverEntry { public SpriteRenderer[] renderers; public string text; public Color accent; public Color? bg; }
     private readonly List<HoverEntry> _hoverEntries = new List<HoverEntry>();
 
-    private void AddHover(SpriteRenderer[] rs, string title, string body, Color accent)
+    private void AddHover(SpriteRenderer[] rs, string title, string body, Color accent, Color? bg = null)
     {
         string hex = ColorUtility.ToHtmlStringRGB(Color.Lerp(accent, Color.white, 0.25f));
-        _hoverEntries.Add(new HoverEntry { renderers = rs, text = $"<color=#{hex}><b>{title}</b></color>\n{body}", accent = accent });
+        _hoverEntries.Add(new HoverEntry { renderers = rs, text = $"<color=#{hex}><b>{title}</b></color>\n{body}", accent = accent, bg = bg });
     }
 
     private void UpdateCurseHover()
@@ -598,7 +842,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         {
             if (_cursePanel != null) Destroy(_cursePanel);
             _cursePanelSignature = sig; _cursePanelBelow = below;
-            BuildCursePanel(below, e.text, e.accent, e.renderers[0]);
+            BuildCursePanel(below, e.text, e.accent, e.renderers[0], e.bg);
         }
         _cursePanel.SetActive(true);
         // El globo queda centrado sobre (o bajo) el icono; la punta apunta a él
@@ -646,13 +890,14 @@ public class PlayerBoardDisplay : MonoBehaviour
     }
 
     /// <summary>Globo cuadrado oscuro con punta hacia la calavera y el texto del efecto de cada maldición.</summary>
-    private void BuildCursePanel(bool below, string text, Color accent, SpriteRenderer like)
+    private void BuildCursePanel(bool below, string text, Color accent, SpriteRenderer like, Color? bgOverride = null)
     {
         _cursePanel = new GameObject("BadgeHoverPanel");
         _cursePanel.transform.SetParent(transform, true);
         int layer = like.sortingLayerID, order = like.sortingOrder + 200;
         var sb = new System.Text.StringBuilder(text ?? "");
         Color bg = Color.Lerp(new Color(0.05f, 0.05f, 0.07f, 0.96f), accent * 0.35f, 0.35f); bg.a = 0.96f; // fondo oscuro teñido del color del indicador
+        if (bgOverride.HasValue) { bg = bgOverride.Value; bg.a = 0.96f; } // fondo propio (Crystal Ball: magenta oscuro)
 
         var tgo = new GameObject("Text");
         tgo.transform.SetParent(_cursePanel.transform, false);
@@ -825,6 +1070,23 @@ public class PlayerBoardDisplay : MonoBehaviour
     }
 
     /// <summary>Tesoros (no eternos) y Trinkets (Loot que se volvió objeto) se muestran en la fila de objetos.</summary>
+    // Orden de llegada de los objetos al tablero: los nuevos se agregan al final (activos y pasivos mezclados),
+    // así las animaciones de robar/ganar/comprar terminan donde realmente aparece la carta.
+    private readonly List<CardData> _itemOrder = new List<CardData>();
+
+    public List<CardData> OrderedBoardItems()
+    {
+        var current = new List<CardData>();
+        if (boundPlayer != null)
+        {
+            if (boundPlayer.activeItems != null) foreach (var it in boundPlayer.activeItems) if (it != null && IsBoardItem(it) && !current.Contains(it)) current.Add(it);
+            if (boundPlayer.passiveItems != null) foreach (var it in boundPlayer.passiveItems) if (it != null && IsBoardItem(it) && !current.Contains(it)) current.Add(it);
+        }
+        _itemOrder.RemoveAll(c => c == null || !current.Contains(c));
+        foreach (var c in current) if (!_itemOrder.Contains(c)) _itemOrder.Add(c);
+        return new List<CardData>(_itemOrder);
+    }
+
     private static bool IsBoardItem(CardData item)
     {
         if (item == null || item.isEternal) return false;
@@ -1010,7 +1272,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (itemGO == null) return;
         var existing = itemGO.transform.Find("CounterBadge");
 
-        if (item == null || item.counters <= 0)
+        if (item == null || !item.ShowsCounterBadge)
         {
             if (existing != null) existing.gameObject.SetActive(false);
             return;
@@ -1350,38 +1612,8 @@ private void UpdateStats()
         return;
     }
 
-    // Mostrar tesoros (activos + pasivos)
-    List<CardData> treasures = new List<CardData>();
-    if (boundPlayer.activeItems != null)
-    {
-    // Active items iteration
-        foreach (var item in boundPlayer.activeItems)
-        {
-            if (item == null)
-            {
-                Debug.LogWarning($"[PlayerBoardDisplay] Item activo NULL encontrado");
-                continue;
-            }
-            // Filtering active treasure
-            if (IsBoardItem(item))
-                treasures.Add(item);
-        }
-    }
-    if (boundPlayer.passiveItems != null)
-    {
-    // Passive items iteration
-        foreach (var item in boundPlayer.passiveItems)
-        {
-            if (item == null)
-            {
-                Debug.LogWarning($"[PlayerBoardDisplay] Item pasivo NULL encontrado");
-                continue;
-            }
-            // Filtering passive treasure
-            if (IsBoardItem(item))
-                treasures.Add(item);
-        }
-    }
+    // Mostrar tesoros (activos + pasivos) en el orden en que se consiguieron
+    List<CardData> treasures = OrderedBoardItems();
 
 
     int count = treasures.Count;
@@ -1402,36 +1634,38 @@ private void UpdateStats()
     // Dirección vertical: bottom va hacia arriba (+), top va hacia abajo (-)
     float yDir = isTopSide ? -1f : 1f;
     
-    int totalRows = Mathf.CeilToInt(count / (float)maxItemsPerRow);
-    
     // Medir tamaño del prefab en unidades locales del container
     Vector2 cardSizeLocal = GetPrefabCardLocalSize();
+    // Con muchos objetos se achican para caber en el espacio de una fila completa (no invaden el tablero)
+    ComputeItemLayout(count, cardSizeLocal, out int perRow, out float fit);
+    int totalRows = Mathf.CeilToInt(count / (float)perRow);
 
     float accumulatedY = 0f;
     int globalIndex = 0;
     for (int row = 0; row < totalRows; row++)
     {
-        int itemsInRow = Mathf.Min(maxItemsPerRow, count - globalIndex);
+        int itemsInRow = Mathf.Min(perRow, count - globalIndex);
         if (itemsInRow <= 0) break;
 
-        float horizStep = cardSizeLocal.x + itemSpacing;
-        float rowHeight = cardSizeLocal.y;
-        float scaledRowSpacing = rowSpacing;
+        float horizStep = (cardSizeLocal.x + itemSpacing) * fit;
+        float rowHeight = cardSizeLocal.y * fit;
+        float scaledRowSpacing = rowSpacing * fit;
 
         for (int col = 0; col < itemsInRow; col++)
         {
             var treasure = treasures[globalIndex++];
             
             // Primera carta a itemsStartGap del eterno, siguientes se alejan según xDir
-            float x = (itemsStartGap + col * horizStep) * xDir;
-            float y = accumulatedY * yDir;
+            // (el primer tesoro se corre la mitad de lo que se achica, para que siga pegado al eterno)
+            float x = (itemsStartGap - cardSizeLocal.x * (1f - fit) * 0.5f + col * horizStep) * xDir;
+            float y = (accumulatedY - cardSizeLocal.y * (1f - fit) * 0.5f) * yDir;
 
             
             var go = Instantiate(itemCardPrefab, itemsContainer);
             go.transform.localPosition = new Vector3(x, y, 0f);
 
             // Aplicar escala configurada
-            go.transform.localScale = Vector3.one * itemCardScale;
+            go.transform.localScale = Vector3.one * itemCardScale * fit;
 
             // Objetos activos "gastados" (isReady == false) se muestran volteados 90° hasta
             // que se recarguen (inicio del turno del dueño, o antes por algún efecto).
@@ -1440,7 +1674,7 @@ private void UpdateStats()
             var sr = go.GetComponent<SpriteRenderer>();
             if (sr == null) sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = treasure.frontSprite;
-            sr.color = Color.white;
+            sr.color = GameManager.BoardItemColor(treasure); // Modeling Clay: sus copias se ven con tono marrón
             
             // Verificar sorting layer para asegurar visibilidad
             if (characterCardRenderer != null)
@@ -1469,7 +1703,57 @@ private void UpdateStats()
     // Un refresh en medio de la selección de descarte por muerte (p.ej. otro evento cualquiera
     // forzando ForceRefreshItems) recrea los sprites en blanco — reaplicar el resaltado si seguía activo.
     if (itemsHighlightedForDiscard) SetItemsHighlighted(true);
+    // Selección de objetos en curso: las cartas recreadas vuelven a ser elegibles (al frame siguiente, cuando las viejas ya se destruyeron)
+    if (isActiveAndEnabled) StartCoroutine(ReapplyItemPickerNextFrame());
 }
+
+    /// <summary>Transform de la carta de 'item' en este tablero (null si no está a la vista).</summary>
+    public Transform GetItemTransform(CardData item)
+    {
+        if (item == null) return null;
+        foreach (var pv in GetComponentsInChildren<PlayerItemPreview>(false))
+            if (pv != null && ReferenceEquals(pv.Card, item)) return pv.transform;
+        return null;
+    }
+
+    /// <summary>Saltito ligero de la carta de 'item' (Bum-Bo! recibe una moneda).</summary>
+    public void HopItem(CardData item)
+    {
+        var t = GetItemTransform(item);
+        if (t == null) return;
+        string id = "hop_" + t.GetInstanceID();
+        DOTween.Complete(id); // el salto anterior termina en su sitio: la carta no se desplaza con saltos seguidos
+        float worldH = 0.12f;
+        var sr = t.GetComponentInChildren<SpriteRenderer>();
+        if (sr != null) worldH = sr.bounds.size.y * 0.08f;
+        Vector3 localUp = t.parent != null ? t.parent.InverseTransformVector(Vector3.up * worldH) : Vector3.up * worldH;
+        t.DOPunchPosition(localUp, 0.2f, 1, 0f).SetId(id).SetLink(t.gameObject);
+    }
+
+    private System.Collections.IEnumerator ReapplyItemPickerNextFrame()
+    {
+        yield return null;
+        ItemBoardPicker.ReapplyIfActive();
+    }
+
+    /// <summary>
+    /// Distribución de 'count' tesoros dentro del espacio de UNA fila de maxItemsPerRow a tamaño completo: elige cuántas filas usar
+    /// para que las cartas queden lo más grandes posible ('fit' = escala relativa, 1 = tamaño normal).
+    /// </summary>
+    private void ComputeItemLayout(int count, Vector2 card, out int perRow, out float fit)
+    {
+        int full = Mathf.Max(1, maxItemsPerRow);
+        perRow = full; fit = 1f;
+        if (count <= full || card.x <= 0f || card.y <= 0f) return;
+        float maxW = full * card.x + (full - 1) * itemSpacing;
+        // Hasta 2 filas completas (10 objetos): 2 filas de 'full' a tamaño normal. Con más, se agregan columnas
+        // (siguen siendo 2 filas) y solo entonces se achican para caber a lo ancho.
+        const int rows = 2;
+        int cols = count <= full * rows ? full : Mathf.CeilToInt(count / (float)rows);
+        perRow = cols;
+        float sw = maxW / (cols * card.x + (cols - 1) * itemSpacing);
+        fit = Mathf.Max(0.3f, Mathf.Min(1f, sw));
+    }
 
     /// <summary>
     /// Calcula la posición world-space donde aparecerá el próximo item a agregar
@@ -1488,24 +1772,8 @@ private void UpdateStats()
         if (itemsContainer == null || boundPlayer == null)
             return itemsContainer != null ? itemsContainer.position : Vector3.zero;
 
-        // Contar cuántos items actuales hay
-        List<CardData> treasures = new List<CardData>();
-        if (boundPlayer.activeItems != null)
-        {
-            foreach (var item in boundPlayer.activeItems)
-            {
-                if (item != null && IsBoardItem(item))
-                    treasures.Add(item);
-            }
-        }
-        if (boundPlayer.passiveItems != null)
-        {
-            foreach (var item in boundPlayer.passiveItems)
-            {
-                if (item != null && IsBoardItem(item))
-                    treasures.Add(item);
-            }
-        }
+        // Contar cuántos items actuales hay (mismo orden que RefreshItems)
+        List<CardData> treasures = OrderedBoardItems();
 
         // Si index es -1, usar el próximo índice (conteo actual)
         // Si index >= 0, usar ese índice
@@ -1513,9 +1781,12 @@ private void UpdateStats()
         
         if (maxItemsPerRow <= 0) maxItemsPerRow = 5;
 
+        Vector2 cardSizeLocal = GetPrefabCardLocalSize();
+        ComputeItemLayout(Mathf.Max(treasures.Count, targetIndex + 1), cardSizeLocal, out int perRow, out float fit);
+
         // Calcular fila y columna
-        int row = targetIndex / maxItemsPerRow;
-        int col = targetIndex % maxItemsPerRow;
+        int row = targetIndex / perRow;
+        int col = targetIndex % perRow;
 
         // Direcciones según corner
         bool isLeftSide = (currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft);
@@ -1524,13 +1795,12 @@ private void UpdateStats()
         float yDir = isTopSide ? -1f : 1f;
 
         // Calcular posición local
-        Vector2 cardSizeLocal = GetPrefabCardLocalSize();
-        float horizStep = cardSizeLocal.x + itemSpacing;
-        float rowHeight = cardSizeLocal.y;
-        float scaledRowSpacing = rowSpacing;
+        float horizStep = (cardSizeLocal.x + itemSpacing) * fit;
+        float rowHeight = cardSizeLocal.y * fit;
+        float scaledRowSpacing = rowSpacing * fit;
 
-        float x = (itemsStartGap + col * horizStep) * xDir;
-        float y = row * (rowHeight + scaledRowSpacing) * yDir;
+        float x = (itemsStartGap - cardSizeLocal.x * (1f - fit) * 0.5f + col * horizStep) * xDir;
+        float y = (row * (rowHeight + scaledRowSpacing) - cardSizeLocal.y * (1f - fit) * 0.5f) * yDir;
 
         // Convertir a world position
         Vector3 localPos = new Vector3(x, y, 0f);
@@ -1548,23 +1818,7 @@ private void UpdateStats()
             return itemsContainer != null ? itemsContainer.position : Vector3.zero;
 
         // Contar items actuales en el MISMO ORDEN que RefreshItems
-        int itemCount = 0;
-        if (boundPlayer.activeItems != null)
-        {
-            foreach (var item in boundPlayer.activeItems)
-            {
-                if (item != null && IsBoardItem(item))
-                    itemCount++;
-            }
-        }
-        if (boundPlayer.passiveItems != null)
-        {
-            foreach (var item in boundPlayer.passiveItems)
-            {
-                if (item != null && IsBoardItem(item))
-                    itemCount++;
-            }
-        }
+        int itemCount = OrderedBoardItems().Count;
 
         // El último item está en el índice (itemCount - 1)
         int lastIndex = Mathf.Max(0, itemCount - 1);
@@ -1627,7 +1881,8 @@ private void UpdateStats()
             }
             else
             {
-                if (sr != null) sr.color = Color.white;
+                var ip = go.GetComponent<PlayerItemPreview>();
+                if (sr != null) sr.color = GameManager.BoardItemColor(ip != null ? ip.Card : null);
             }
         }
     }

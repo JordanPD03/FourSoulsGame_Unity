@@ -28,6 +28,10 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
     private Camera canvasCamera;
     private int boundPlayerId = -1; // Jugador cuya mano mostramos actualmente (simulación)
 
+    // Orden de dibujo actual del canvas de la mano: los paneles grandes se ponen siempre por encima (AboveHandCanvas)
+    private static Canvas s_handCanvas;
+    public static int HandSortingOrder => s_handCanvas != null ? s_handCanvas.sortingOrder : 10000;
+
     // Exponer el estado de hover para otras clases (solo lectura)
     public bool IsHovering => isHovering;
 
@@ -50,6 +54,7 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
                 canvas.sortingLayerName = "UI";
             }
             catch { }
+            s_handCanvas = canvas;
             int desiredOrder = 10000;
             if (canvas.sortingOrder < desiredOrder)
             {
@@ -153,6 +158,22 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         return cards.Count < before;
     }
 
+    /// <summary>¿El abanico muestra más copias de 'cardId' que las que tiene la mano real del jugador? (= una ya salió de la mano)</summary>
+    private bool VisualOutnumbersHand(int cardId)
+    {
+        var p = GameManager.Instance != null ? GameManager.Instance.GetPlayer(boundPlayerId) : null;
+        if (p == null || p.hand == null) return true;
+        int inHand = 0, shown = 0;
+        foreach (var c in p.hand) if (c != null && c.cardId == cardId) inHand++;
+        foreach (var rect in cards)
+        {
+            var ui = rect != null ? rect.GetComponent<CardUI>() : null;
+            var cd = ui != null ? ui.GetCardData() : null;
+            if (cd != null && cd.cardId == cardId) shown++;
+        }
+        return shown > inHand;
+    }
+
     private void TryRemoveCardFromHandUI(CardData cardData, bool forceDiscardFlight = false)
     {
         if (cardData == null) return;
@@ -170,7 +191,10 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         }
 
         // En un cliente remoto la carta del evento es otra instancia (ResolveCard): si es un descarte, buscar por cardId
-        if (toRemove == null && GameManager.Instance != null && (GameManager.Instance.DiscardingFromHand || forceDiscardFlight))
+        // Solo si la carta YA salió de la mano real: al JUGAR una carta, el servidor avisa primero "descartada" (con la carta aún en
+        // la mano del cliente) y luego "jugada en el índice X". Con dos copias iguales, este fallback sacaba OTRA copia del abanico
+        // y luego la jugada sacaba la correcta: desaparecían dos cartas y el abanico quedaba desfasado de la mano real.
+        if (toRemove == null && GameManager.Instance != null && (GameManager.Instance.DiscardingFromHand || forceDiscardFlight) && (forceDiscardFlight || VisualOutnumbersHand(cardData.cardId)))
         {
             foreach (var rect in cards)
             {
@@ -299,7 +323,9 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
                 tracker.baseHoverPosition = new Vector2(basePos.x, basePos.y + baseHoverLiftY);
             }
 
-            // Cancelar animaciones previas
+            // Cancelar animaciones previas (una carta en hover pierde su agrandado: si no, quedaba grande tapando a sus vecinas)
+            var ch = card.GetComponent<CardHover>();
+            if (ch != null) ch.ForceUnhover();
             card.DOKill();
 
             // Aplicar posición y rotación
@@ -324,6 +350,7 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
     private void LateUpdate()
     {
         var gm = GameManager.Instance;
+        LootDiscardFinishButton.Sync(); // botón "Listo" del descarte libre (Goat Head)
         bool marks = gm != null && gm.IsAwaitingLootDiscardSelection() && gm.HasLootDiscardPicks;
         if (!marks && !_discardMarksShown) return;
         _discardMarksShown = marks;

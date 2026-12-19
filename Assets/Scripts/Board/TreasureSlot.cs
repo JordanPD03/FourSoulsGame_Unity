@@ -197,6 +197,7 @@ public class TreasureSlot : MonoBehaviour
     private void OnMouseDown()
     {
         if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
+        if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting) return; // eligiendo un objetivo (The Devil): el clic lo toma la selección, no la compra
         if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
             return;
 

@@ -450,6 +450,16 @@ public class WorldTargetable : MonoBehaviour
         isRegistered = true;
     }
 
+    /// <summary>Usa 'sr' como la carta de este objetivo (resaltado y collider). Para objetos con varios sprites hijos (slot de la tienda).</summary>
+    public void UseRenderer(SpriteRenderer sr)
+    {
+        if (sr == null) return;
+        spriteRenderer = sr;
+        originalColor = sr.color;
+        if (boxCollider == null) boxCollider = GetComponent<BoxCollider2D>();
+        FitColliderToSprite();
+    }
+
     private void FitColliderToSprite()
     {
         if (spriteRenderer == null || boxCollider == null) return;

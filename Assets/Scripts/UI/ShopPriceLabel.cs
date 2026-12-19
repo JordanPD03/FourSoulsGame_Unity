@@ -94,7 +94,7 @@ public class ShopPriceLabel : MonoBehaviour
         var mr = _text.GetComponent<MeshRenderer>();
         if (mr != null) mr.sortingOrder = _icon != null ? _icon.sortingOrder + 1 : 51;
 
-        int price = gm.GetTreasurePrice(gm.GetCurrentPlayer());
+        int price = gm.GetTreasurePrice(gm.GetCurrentPlayer(), fromDeck: _slot == null);
         if (price != _lastPrice)
         {
             _lastPrice = price;

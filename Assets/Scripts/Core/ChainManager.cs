@@ -31,6 +31,10 @@ public class ChainLink
     public TargetSelection target;
     public string label = "";
     public ChainLinkState state = ChainLinkState.Pending;
+    /// <summary>Si resolve() devuelve false, se muestra como CANCELADO (X roja y temblor) en vez de "sin efecto": tirada de ataque contra un monstruo ya muerto.</summary>
+    public bool fizzleAsCancelled;
+    /// <summary>Tiradas: color en la cadena. 0 = efecto positivo (verde), 1 = ataque (rojo), 2 = efecto negativo (morado), 3 = recompensa (amarillo).</summary>
+    public int rollCategory;
 
     /// <summary>Ejecuta el efecto al resolver. Devuelve false si no pudo (objetivo inválido => Fizzled). Solo servidor.</summary>
     public Func<bool> resolve;
@@ -90,6 +94,10 @@ public class ChainManager
     public Func<bool> IsSomeoneBusy = () => false;
     /// <summary>Si devuelve true tras resolver un eslabón, la resolución espera (p.ej. un efecto que necesita que el jugador elija algo, como Sleight of Hand).</summary>
     public Func<bool> ResolutionHold = null;
+    /// <summary>Animación de pantalla en curso (revelado de un tesoro ganado): la ventana de respuesta no se abre hasta que termine.</summary>
+    public Func<bool> VisualHold = null;
+    /// <summary>Mientras devuelva true no se abren ventanas de respuesta: lo apilado se resuelve directamente (efectos de fin de turno).</summary>
+    public Func<bool> SuppressWindows = null;
 
     public IReadOnlyList<ChainLink> Links => _links;
     public bool IsWindowOpen { get; private set; }
@@ -193,6 +201,7 @@ public class ChainManager
     }
 
     private bool _reopenWindow;
+    private float _lastHoldSeconds; // cuánto retuvo la cadena el último eslabón al resolverse (ResolutionHold)
     /// <summary>
     /// Pide volver a abrir la ventana de respuesta cuando termine de resolverse el eslabón actual
     /// (p.ej. tras un reroll o un +1/-1 a la tirada, para poder responder al NUEVO valor antes de
@@ -205,6 +214,7 @@ public class ChainManager
     {
         _passed.Clear();
         CurrentLink = null;
+        if (SuppressWindows != null && SuppressWindows()) yield break; // el turno ya terminó: nadie puede responder
 
         // Se abre "tentativamente" para que CanActivate*/CanPlayLoot de los otros jugadores vean que
         // hay una ventana al calcular quién puede responder.
@@ -246,6 +256,7 @@ public class ChainManager
     public IEnumerator Run()
     {
         IsRunning = true;
+        while (VisualHold != null && VisualHold()) yield return null;
 
         // Ventana de respuesta inicial (si alguien puede responder)
         var window = WindowPhase();
@@ -270,11 +281,15 @@ public class ChainManager
                 link.state = ChainLinkState.Resolving;
                 OnLinkResolving?.Invoke(link);
                 bool ok = true;
+                float resolveStart = Now();
                 try { ok = link.resolve == null || link.resolve(); }
                 catch (Exception ex) { Debug.LogError($"[Chain] Error resolviendo '{link.label}': {ex}"); }
-                result = ok ? ChainLinkState.Resolved : ChainLinkState.Fizzled;
+                result = ok ? ChainLinkState.Resolved : (link.fizzleAsCancelled ? ChainLinkState.Cancelled : ChainLinkState.Fizzled);
                 // Un efecto puede pedir que la cadena espere (interacción del jugador): el eslabón sigue "resolviéndose" a la vista de todos hasta que termine
                 while (ResolutionHold != null && ResolutionHold()) yield return null;
+                yield return null; // el revelado de un tesoro ganado al resolver arranca en este frame
+                while (VisualHold != null && VisualHold()) yield return null; // se ve el tesoro completo antes de seguir / responder
+                _lastHoldSeconds = Now() - resolveStart;
             }
             link.state = result;
             OnLinkResolved?.Invoke(link, result);
@@ -283,7 +298,11 @@ public class ChainManager
             if (_links.Count > 0)
             {
                 // Pausa corta entre eslabones para que la resolución se pueda seguir en pantalla
-                float end = Now() + PauseBetweenLinks + _extraResolutionDelay;
+                // Si el eslabón ya retuvo la cadena un buen rato (animación del dado, una elección), no se suma la pausa completa encima:
+                // así el botón de pasar aparece apenas termina la tirada
+                float pause = Mathf.Max(0.6f, PauseBetweenLinks - _lastHoldSeconds);
+                _lastHoldSeconds = 0f;
+                float end = Now() + pause + _extraResolutionDelay;
                 _extraResolutionDelay = 0f;
                 while (Now() < end) yield return null;
 

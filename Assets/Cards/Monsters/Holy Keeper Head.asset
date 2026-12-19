@@ -56,3 +56,4 @@ MonoBehaviour:
     effects:
     - {fileID: 11400000, guid: b2e0c0de0000000000000000000000d9, type: 2}
     description: "Holy Keeper Head: +2\xA2"
+  monsterAura: 2

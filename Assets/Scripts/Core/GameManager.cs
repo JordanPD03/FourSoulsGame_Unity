@@ -240,6 +240,7 @@ public partial class GameManager : MonoBehaviour
         if (_lootPromptKind == 1) return "Elige una carta de tu mano: va sobre el mazo de Loot";
         if (_lootPromptKind == 2) return "Elige una carta de Loot de tu mano para descartarla";
         if (_lootPromptKind == 3) return "Guppy's Head: elige la carta de Loot de tu mano que das";
+        if (_lootPromptKind == 4) return _lootDiscardPicked.Count > 0 ? $"Goat Head: elige las cartas a descartar ({_lootDiscardPicked.Count} elegidas)" : "Goat Head: elige las cartas a descartar y pulsa Listo";
         if (more) return needed > 1 ? $"Descarta {needed} cartas más" : "Descarta 1 carta más";
         return needed > 1 ? $"Descarta {needed} cartas" : "Descarta una carta";
     }
@@ -391,7 +392,7 @@ public partial class GameManager : MonoBehaviour
 
     private void Update()
     {
-        if (NetworkManager.Singleton == null || NetworkManager.Singleton.IsServer) { UpdateDeckRearrangeTimeout(); UpdateRoomPromptTimeout(); UpdateCardDecisionTimeout(); }
+        if (NetworkManager.Singleton == null || NetworkManager.Singleton.IsServer) { UpdateDeckRearrangeTimeout(); UpdateRoomPromptTimeout(); UpdateCardDecisionTimeout(); ReconcileExtraLootPlays(); ReconcileExtraAttacks(); CheckShopHiddenCurses(); }
         ReconcilePassiveMaxHealth();
         ReconcilePassiveAttack();
         // Watchdog: si una pila de descarte lleva suprimida (esperando que un vuelo la
@@ -443,9 +444,20 @@ public partial class GameManager : MonoBehaviour
             {
                 turnTimerActive = false;
                 OnTurnTimerExpired?.Invoke();
-                // Keep behavior, drop log
+                _turnTimeExpired = true; // si el turno no puede terminar ya (combate, cadena, consulta de habitación...), se reintenta al quedar todo resuelto
+                _expiredIdleSince = -1f;
                 EndCurrentTurn();
                 return;
+            }
+        }
+        // Tiempo agotado con el fin de turno bloqueado: en cuanto la pelea, la habitación y los eventos/maldiciones se resuelven, el turno pasa solo
+        if (_turnTimeExpired && isAuthoritative)
+        {
+            if (TurnBusyForExpiredEnd()) _expiredIdleSince = -1f;
+            else
+            {
+                if (_expiredIdleSince < 0f) _expiredIdleSince = Time.unscaledTime;
+                else if (Time.unscaledTime - _expiredIdleSince >= 0.75f) { _expiredIdleSince = -1f; EndCurrentTurn(); }
             }
         }
 
@@ -804,6 +816,10 @@ public partial class GameManager : MonoBehaviour
         {
             reason = "No hay carta en ese slot"; return false;
         }
+        if (card.hiddenCurse)
+        {
+            reason = "Esta carta solo se obtiene comprando la cima del mazo"; return false; // Baby Haunt: vuelve al mazo
+        }
         int price = GetTreasurePrice(player);
         if (player.coins < price)
         {
@@ -813,7 +829,8 @@ public partial class GameManager : MonoBehaviour
         // Cobrar el precio actual (10, o 5 con Blessing of Steam)
         if (price > 0) ChangePlayerCoins(player, -price);
 
-        // Entregar carta al jugador (tesoro activo o pasivo)
+        // Entregar carta al jugador (tesoro activo o pasivo), siempre cargada
+        ResetItemForPlay(card);
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
 
         // Notificar como si se jugara/obtuvo el tesoro para refrescar UIs
@@ -837,7 +854,7 @@ public partial class GameManager : MonoBehaviour
         bought = null; reason = null;
         if (player == null) { reason = "Jugador inválido"; return false; }
         if (!CanPerformAction(player, "Buy")) { reason = "No puedes comprar ahora"; return false; }
-        int deckPrice = GetTreasurePrice(player);
+        int deckPrice = GetTreasurePrice(player, fromDeck: true);
         if (player.coins < deckPrice) { reason = "No tienes suficientes monedas"; return false; }
 
         var card = DrawTopTreasure();
@@ -867,11 +884,14 @@ public partial class GameManager : MonoBehaviour
         if (player == null) return null;
         var card = DrawTopTreasure();
         if (card == null) return null;
+        // Misma animación que comprar la cima del mazo de Tesoros: revelado grande en el centro y vuelo al tablero
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var gainBoard) && gainBoard != null) gainBoard.SuppressItemRefresh(true);
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
         OnCardPlayed?.Invoke(player, card);
-        OnTreasurePurchased?.Invoke(player, card, -2); // -2: ganado del mazo por un efecto (vuelo simple); -1 = compra de la cima (revelado)
+        OnTreasurePurchased?.Invoke(player, card, -1);
+        AnimateTreasurePurchaseObserved(card, player, -1);
         // Dentro de la cadena: el siguiente eslabón espera a que termine la animación de la carta que llega
-        if (Chain.IsResolving) Chain.AddResolutionDelay(2.5f);
+        if (Chain.IsResolving) Chain.AddResolutionDelay(3.5f);
         return card;
     }
 
@@ -916,7 +936,13 @@ public partial class GameManager : MonoBehaviour
     /// <summary>Un objeto que sale del mazo entra "nuevo": contadores iniciales de su carta (The Dead Cat vuelve a 9 si se descartó y se recupera).</summary>
     internal static void ResetItemForPlay(CardData c)
     {
-        if (c == null || c.sourceScriptableObject == null) return;
+        if (c == null) return;
+        if (c.copyOriginal != null) c.RevertCopy(); // Modeling Clay destruida: vuelve a ser ella misma
+        // Un tesoro que vuelve a salir (usado y destruido antes: Chaos Card) entra cargado; antes conservaba el "gastado"
+        // solo en el servidor, y su dueño lo veía descargado mientras los demás lo veían cargado
+        c.isReady = !c.entersDeactivated; // Mom's Shovel: entra en juego desactivado
+        c.triggerSpent = false;
+        if (c.sourceScriptableObject == null) return;
         c.counters = c.sourceScriptableObject.counters;
     }
 
@@ -1210,6 +1236,9 @@ public partial class GameManager : MonoBehaviour
         // Iniciar animación hacia la mano del jugador actual (o hacia su tablero, si no es
         // el jugador local — ver el chequeo dentro de DrawCardAnimationRoutine).
         StartCoroutine(DrawCardAnimationRoutine(drawnCard, currentPlayer));
+        // Mom's Purse / Mom's Coin Purse: lootea +N durante el paso de looteo
+        int extraLoot = NetworkPrototypeHelper.IsRemoteClient ? 0 : ExtraLootStepDraws(currentPlayer);
+        if (extraLoot > 0) StartCoroutine(ExtraLootStepRoutine(currentPlayer, extraLoot));
 
         // Cambiar a fase de acción después de robar
         ChangePhase(GamePhase.Action);
@@ -1308,6 +1337,37 @@ public partial class GameManager : MonoBehaviour
         return Vector2.zero;
     }
 
+    // Compost: el próximo vuelo de Loot sale de la cima del DESCARTE (boca arriba), no del mazo
+    private readonly Queue<KeyValuePair<CardData, float>> _lootFlightFromDiscard = new Queue<KeyValuePair<CardData, float>>();
+    internal void QueueLootFlightFromDiscard(CardData card) { if (card != null) _lootFlightFromDiscard.Enqueue(new KeyValuePair<CardData, float>(card, Time.unscaledTime)); }
+
+    private void ApplyLootFlightOrigin(RectTransform layer, RectTransform rt, Image img)
+    {
+        // Un aviso viejo (en esta pantalla no hubo vuelo para ese looteo) no debe desviar vuelos posteriores
+        while (_lootFlightFromDiscard.Count > 0 && Time.unscaledTime - _lootFlightFromDiscard.Peek().Value > 3f) _lootFlightFromDiscard.Dequeue();
+        if (_lootFlightFromDiscard.Count == 0 || layer == null || rt == null) return;
+        var card = _lootFlightFromDiscard.Dequeue().Key;
+        var screen = TryGetDiscardPileScreenCenter(CardType.Loot);
+        if (screen.HasValue)
+        {
+            var canvas = layer.GetComponentInParent<Canvas>();
+            Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, screen.Value, cam, out var local)) rt.anchoredPosition = local;
+        }
+        if (img != null && card != null && !string.IsNullOrEmpty(card.frontSpritePath))
+        {
+            var front = card.frontSprite != null ? card.frontSprite : Resources.Load<Sprite>(card.frontSpritePath);
+            if (front != null)
+            {
+                img.sprite = front; // la carta del descarte es pública: vuela boca arriba (en todas las pantallas)
+                img.preserveAspect = true;
+                // El frente tiene otra proporción que el dorso: mismo alto, ancho según su sprite (si no, salía estirado)
+                float aspect = front.rect.width / Mathf.Max(1f, front.rect.height);
+                rt.sizeDelta = new Vector2(rt.sizeDelta.y * aspect, rt.sizeDelta.y);
+            }
+        }
+    }
+
     /// <summary>Solo visual: una carta de Loot (dorso) vuela del mazo al tablero de 'target'. No toca manos ni 'isDrawing' (se puede repartir a varios a la vez).</summary>
     internal void FlyLootCardVisual(PlayerData target)
     {
@@ -1350,6 +1410,7 @@ public partial class GameManager : MonoBehaviour
         var img = temp.GetComponent<Image>();
         img.sprite = cardBackSprite;
         img.raycastTarget = false;
+        ApplyLootFlightOrigin(layer, rt, img);
 
         var cv = layer.GetComponentInParent<Canvas>();
         Camera cam = cv != null && cv.renderMode != RenderMode.ScreenSpaceOverlay ? cv.worldCamera : null;
@@ -1409,6 +1470,7 @@ public partial class GameManager : MonoBehaviour
         Image tempImg = temp.GetComponent<Image>();
         tempImg.sprite = cardBackSprite;
         tempImg.raycastTarget = false;
+        ApplyLootFlightOrigin(layer, tempRect, tempImg);
 
         // Intentar obtener la posición de la mano del jugador en el board
         Vector2? handScreenPos = TryGetPlayerHandScreenPosition(targetPlayer);
@@ -1754,14 +1816,10 @@ public partial class GameManager : MonoBehaviour
         dimGO.transform.localScale = new Vector3(viewH * cam.aspect * 1.2f, viewH * 1.2f, 1f);
         dim.DOFade(0.65f, 0.35f);
 
-        // Brillo dorado detrás de la carta
-        var glowGO = new GameObject("Glow");
-        glowGO.transform.SetParent(root.transform, false);
-        var glow = glowGO.AddComponent<SpriteRenderer>();
-        glow.sprite = PlainWhiteSprite();
-        glow.sortingOrder = 2998;
-        glow.color = new Color(1f, 0.85f, 0.35f, 0f);
-        glowGO.transform.localScale = new Vector3(cardSize.x * 1.04f, cardSize.y * 1.04f, 1f);
+        // Resplandor dorado suave detrás de la carta (sin bordes)
+        var glow = RevealFx.CreateGlow(root.transform, cardSize, new Color(1f, 0.82f, 0.3f), 2998);
+        var glowGO = glow.gameObject;
+        Vector3 glowBase = glowGO.transform.localScale;
 
         var cardGO = new GameObject("Card");
         cardGO.transform.SetParent(root.transform, false);
@@ -1770,14 +1828,8 @@ public partial class GameManager : MonoBehaviour
         sr.sortingOrder = 3000;
         cardGO.transform.localScale = Vector3.one * backScale;
 
-        // Capa blanca encima del dorso: la carta se va "encendiendo" hasta quedar blanca
-        var whiteGO = new GameObject("WhiteOut");
-        whiteGO.transform.SetParent(root.transform, false);
-        var white = whiteGO.AddComponent<SpriteRenderer>();
-        white.sprite = PlainWhiteSprite();
-        white.sortingOrder = 3001;
-        white.color = new Color(1f, 1f, 1f, 0f);
-        whiteGO.transform.localScale = new Vector3(cardSize.x * 0.96f, cardSize.y * 0.97f, 1f);
+        // Capa blanca con la silueta de la carta: se va "encendiendo" hasta quedar blanca
+        var white = RevealFx.CreateWhiteOut(root.transform, back, backScale, cardSize, 3001);
 
         // Partículas: chispas que salen de la carta, cada vez más
         var sparks = CreateRevealSparks(root.transform, cardSize);
@@ -1794,7 +1846,7 @@ public partial class GameManager : MonoBehaviour
         float rate = 8f;
         DOTween.To(() => rate, v => { rate = v; if (sparks != null) { var e2 = sparks.emission; e2.rateOverTime = v; } }, 90f, 1.3f).SetEase(Ease.InQuad);
         glow.DOFade(0.85f, 1.3f).SetEase(Ease.InQuad);
-        glowGO.transform.DOScale(new Vector3(cardSize.x * 1.22f, cardSize.y * 1.15f, 1f), 1.3f).SetEase(Ease.InQuad);
+        glowGO.transform.DOScale(glowBase * 1.2f, 1.3f).SetEase(Ease.InQuad);
         white.DOFade(0.95f, 1.3f).SetEase(Ease.InQuad);
         yield return AcceleratingTremble(root.transform, 1.3f, cardSize.x * 0.035f, 8f).WaitForCompletion(); // temblor que empieza lento y se acelera
         root.transform.localRotation = Quaternion.identity;
@@ -1804,18 +1856,24 @@ public partial class GameManager : MonoBehaviour
         sr.sprite = front;
         cardGO.transform.localScale = Vector3.one * frontScale;
         Vector2 frontSize = front != null ? (Vector2)front.bounds.size * frontScale : cardSize;
-        whiteGO.transform.localScale = new Vector3(frontSize.x * 0.96f, frontSize.y * 0.97f, 1f);
+        RevealFx.SetWhiteOutSprite(white, front, frontScale, frontSize);
         em.rateOverTime = 0f;
         sparks.Emit(70);
         yield return root.transform.DOScaleX(1f, 0.12f).SetEase(Ease.OutQuad).WaitForCompletion();
         white.DOFade(0f, 0.45f);
-        glow.DOFade(0f, 0.9f);
+        // Queda brillando detrás, latiendo, como la carta del ganador
+        glowGO.transform.DOKill();
+        glowGO.transform.localScale = glowBase;
+        glow.DOFade(0.6f, 0.6f);
+        RevealFx.Pulse(glow);
         root.transform.DOPunchScale(Vector3.one * 0.08f, 0.3f, 6, 0.6f);
         root.transform.DOShakePosition(0.35f, new Vector3(cardSize.x * 0.03f, cardSize.y * 0.02f, 0f), 28, 90f, false, true); // pequeño temblor al revelarse
         yield return new WaitForSeconds(1.4f); // se lee qué tesoro salió
 
         // 4) Vuela al tablero del comprador, achicándose al tamaño de los objetos del tablero (el fondo se aclara)
         dim.DOFade(0f, 0.5f);
+        glow.DOKill();
+        glow.DOFade(0f, 0.4f);
         Vector3 targetPos = board.GetLastItemWorldPosition();
         float itemH = 0f;
         if (board.itemsContainer != null)
@@ -2324,7 +2382,8 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public void StartPlayerTurn(int playerIndex)
     {
-        _endTurnTriggersFired = false;
+        _endTurnTriggersFired = false; _endOfTurnResolving = false;
+        ClearForcedAttack(); // Monster Manual: solo dura el turno en que se usó
         _turnSerial++;
         deckOnlyAttacks.Clear();
         // Debug.Log($"[GameManager] ===== INICIANDO TURNO DEL JUGADOR {playerIndex} =====");
@@ -2371,6 +2430,7 @@ public partial class GameManager : MonoBehaviour
         {
             turnTimeRemaining = Mathf.Max(0f, turnDurationSeconds);
             turnTimerActive = true;
+            _turnTimeExpired = false; _expiredIdleSince = -1f;
             OnTurnTimerUpdated?.Invoke(turnTimeRemaining, turnDurationSeconds);
             // Debug.Log($"[GameManager] Timer iniciado: {turnTimeRemaining}s");
         }
@@ -2403,6 +2463,8 @@ public partial class GameManager : MonoBehaviour
         // Resetear ataques disponibles del jugador activo
         EnsureAttackBudgetForAllPlayers(1);
         remainingAttacksByPlayer[currentPlayerIndex] = 1;
+        if (currentPlayerIndex >= 0 && currentPlayerIndex < players.Count && players[currentPlayerIndex] != null)
+            players[currentPlayerIndex].extraAttacksGranted = 0; // Champion Belt / Bum-Bo!: ReconcileExtraAttacks los vuelve a sumar
 
         // Sanear estado de combate por si quedó residual
         isInCombat = false;
@@ -2451,10 +2513,21 @@ public partial class GameManager : MonoBehaviour
     internal Sprite DiceFaceSprite(int value) => diceRollerUI != null ? diceRollerUI.GetFaceSprite(value) : null;
 
     /// <summary>¿Hay cadena, decisión de carta o animación de loot en curso? El jugador no puede pasar de turno hasta que acabe.</summary>
+    private bool _endTurnAfterRefill;
+    private System.Collections.IEnumerator EndTurnAfterRefillRoutine(PlayerData ending)
+    {
+        while (MonsterRefillPending) yield return null;
+        yield return new WaitForSeconds(0.3f);
+        _endTurnAfterRefill = false;
+        if (GetCurrentPlayer() == ending) EndCurrentTurn();
+    }
+
     public bool IsTurnEndBlockedByActivity()
     {
         if (Chain != null && Chain.IsRunning) return true;
         if (IsCardDecisionOpen) return true;
+        if (MonsterRefillPending || RollGlobalsPending) return true;
+        if (ForcedAttackBlocks(GetCurrentPlayer())) return true; // Monster Manual: primero hay que atacar a ese monstruo // reponiendo un espacio (puede salir un evento) / efectos de una tirada por salir
         if (currentPhase == GamePhase.Start || currentPhase == GamePhase.Draw) return true; // primero hay que lootear
         if (CharacterSelectionUI.Instance != null && CharacterSelectionUI.Instance.IsPanelOpen) return true; // eligiendo personajes
         foreach (var kv in _lootInFlight) if (kv.Value > 0) return true;
@@ -2505,6 +2578,13 @@ public partial class GameManager : MonoBehaviour
         if (_deckRearrange != null) return;
         // Consulta "¿pasar de habitación?" abierta: esperar la respuesta
         if (IsRoomPromptOpen) return;
+        // Se está reponiendo un espacio de monstruo o resolviendo un evento/maldición revelado: esperar a que termine
+        if (MonsterRefillPending)
+        {
+            // Se reintenta solo al terminar: quien pidió terminar el turno (una muerte, fin de tiempo, el botón) no vuelve a pedirlo
+            if (!_endTurnAfterRefill) { _endTurnAfterRefill = true; StartCoroutine(EndTurnAfterRefillRoutine(GetCurrentPlayer())); }
+            return;
+        }
         // Ya se está eligiendo qué descartar por exceso de mano: esperar a que termine
         if (_endTurnDiscardRunning) return;
 
@@ -2525,7 +2605,7 @@ public partial class GameManager : MonoBehaviour
         ProcessEndTurnEffects();
 
         // Pasar al siguiente jugador
-        int nextPlayer = (currentPlayerIndex + 1) % players.Count;
+        int nextPlayer = NextTurnIndex(); // The Sun: puede repetir el turno del mismo jugador
         StartPlayerTurn(nextPlayer);
     }
 
@@ -2651,6 +2731,8 @@ public partial class GameManager : MonoBehaviour
         _chain.GetResponders = GetChainResponders;
         _chain.GetPassers = GetChainPassers;
         _chain.ResolutionHold = () => _deckRearrange != null || _cardDecision != null || _rollsInFlight > 0 || _charEffectBusy > 0 || awaitingLootDiscardSelection;
+        _chain.VisualHold = () => TreasureRevealActive;
+        _chain.SuppressWindows = () => _endOfTurnResolving; // efectos de fin de turno: se resuelven sin ventana de respuesta // Wheel of Fortune da un tesoro: la ventana (Cheese Grater...) espera su animación
         _chain.IsSomeoneBusy = () => (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
             || (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.HasPendingSelection);
         _chain.OnLinkAdded += (l, i) => OnChainLinkAdded?.Invoke(l, i);
@@ -2799,15 +2881,17 @@ public partial class GameManager : MonoBehaviour
         if (current == p)
         {
             if (currentPhase != GamePhase.Action) return false;
-            return !enforceLootPlayLimit || p.lootPlaysRemaining > 0 || p.characterAbilityReady;
+            if (_turnTimeExpired && !isInCombat && !Chain.IsWindowOpen) return false; // tiempo agotado: ya no se juegan cartas nuevas (sí respuestas)
+            return !enforceLootPlayLimit || p.lootPlaysRemaining > 0 || p.characterAbilityReady || p.unlimitedLootPlays;
         }
-        return Chain.IsWindowOpen && p.characterAbilityReady;
+        return Chain.IsWindowOpen && (p.characterAbilityReady || p.unlimitedLootPlays);
     }
 
     /// <summary>Gasta la jugada gratis del turno y, si no queda, la habilidad del personaje.</summary>
     private void SpendLootPlay(PlayerData p)
     {
         bool isCurrent = GetCurrentPlayer() == p;
+        if (p.unlimitedLootPlays && (!isCurrent || p.lootPlaysRemaining <= 0)) { OnPlayerLootStateChanged?.Invoke(p); return; } // Box!: no gasta nada
         if (isCurrent)
         {
             if (!enforceLootPlayLimit) return;
@@ -2825,7 +2909,8 @@ public partial class GameManager : MonoBehaviour
     private void ResetLootStateForTurn(PlayerData p)
     {
         if (p == null) return;
-        p.lootPlaysRemaining = 1;
+        p.extraLootPlaysGranted = ExtraLootPlays(p);
+        p.lootPlaysRemaining = 1 + p.extraLootPlaysGranted; // Belly Button: +1
         p.characterAbilityReady = true;
         OnPlayerLootStateChanged?.Invoke(p);
     }
@@ -2836,9 +2921,16 @@ public partial class GameManager : MonoBehaviour
         CoinGainAnimator.Instance.PlayCoinLoss(p, amount, TryGetDiscardPileScreenCenter(CardType.Loot));
     }
 
-    internal void Network_MirrorLootState(PlayerData p, int plays, bool abilityReady, int rollBonus = 0, int attackBuff = 0, int damagePrevent = 0, int instanceCap = 0)
+    internal void Network_MirrorLootState(PlayerData p, int plays, bool abilityReady, int rollBonus = 0, int attackBuff = 0, int damagePrevent = 0, int instanceCap = 0, int tempHealth = 0, int extraTurns = 0, int flags = 0)
     {
         if (p == null) return;
+        p.tempHealthBonus = tempHealth;
+        p.unlimitedLootPlays = (flags & 1) != 0;
+        p.blankCardPending = (flags & 2) != 0;
+        p.compostPending = (flags & 4) != 0 ? 1 : 0;
+        p.crystalBallNumber = (flags >> 4) & 7;
+        p.damageReduceTo1 = (flags & 128) != 0;
+        p.extraTurns = extraTurns;
         p.damagePrevention = damagePrevent;
         p.damageInstanceCap = instanceCap;
         p.tempRollBonus = rollBonus;
@@ -2886,6 +2978,9 @@ public partial class GameManager : MonoBehaviour
         bool isTrinket = !card.isSingleUse && card.passiveTriggers != null && card.passiveTriggers.Count > 0; // sus efectos son disparadores pasivos, no efectos al jugarla
         if (!fizzled && !isTrinket && card.sourceScriptableObject != null)
         {
+            // Blank Card: la copia se apila ANTES de ejecutar la original, así lo que la original dispare (Poker Chip en su ganancia)
+            // queda encima y resuelve primero; la copia resuelve después (Poker Chip ya gastado: no la afecta)
+            TryBlankCardCopy(player, card, selection);
             card.sourceScriptableObject.ExecuteEffects(player, this, selection);
         }
 
@@ -2940,14 +3035,33 @@ public partial class GameManager : MonoBehaviour
     {
         bool isAttackRoll = _nextRollIsAttack; // lo marca quien lanza la tirada de ATAQUE (combate o jugador); cualquier otra tirada no cuenta
         _nextRollIsAttack = false;
-        RollDiceInternal(sides, onResult, roller, isAttackRoll);
+        int category = NextRollCategory;
+        NextRollCategory = -1;
+        RollDiceInternal(sides, onResult, roller, isAttackRoll, category);
+    }
+
+    /// <summary>Color de la próxima tirada en la cadena (lo fija un efecto justo antes de RollDice; -1 = deducirlo de la carta que la origina).</summary>
+    internal int NextRollCategory = -1;
+    public const int RollCatPositive = 0, RollCatAttack = 1, RollCatNegative = 2, RollCatReward = 3;
+
+    /// <summary>
+    /// Tipo de una tirada que no es de ataque, según la carta que la origina: maldiciones y monstruos en juego (efectos de monstruo,
+    /// eventos) = negativo; un monstruo que ya no está en juego (sus efectos al morir: recompensas) = recompensa; lo demás = positivo.
+    /// </summary>
+    private int InferRollCategory(CardData source)
+    {
+        if (source == null) return RollCatPositive;
+        if (IsCurse(source) || source.hiddenCurse) return RollCatNegative;
+        if (source.cardType == CardType.Monster || source.cardType == CardType.Boss)
+            return IsMonsterInPlay(source) ? RollCatNegative : RollCatReward;
+        return RollCatPositive;
     }
 
     // Tiradas lanzadas cuya animación aún no termina (su eslabón de tirada todavía no existe): la cadena espera para poder responder al resultado.
     private int _rollsInFlight;
     private int _turnSerial; // cuenta los turnos: los efectos "hasta el final del turno" no deben pasar al turno siguiente
 
-    private void RollDiceInternal(int sides, Action<int> onResult, PlayerData roller, bool isAttackRoll)
+    private void RollDiceInternal(int sides, Action<int> onResult, PlayerData roller, bool isAttackRoll, int category = -1)
     {
         sides = Mathf.Max(2, sides);
         int value = UnityEngine.Random.Range(1, sides + 1);
@@ -2966,29 +3080,41 @@ public partial class GameManager : MonoBehaviour
             diceRollerUI.RollDice(sides, (_) =>
             {
                 ResumeTurnTimer();
-                try { PushRollLink(sides, value, roller, onResult, isAttackRoll, rollSource); }
+                try { PushRollLink(sides, value, roller, onResult, isAttackRoll, rollSource, category); }
                 finally { _rollsInFlight = Mathf.Max(0, _rollsInFlight - 1); }
             }, value);
         }
         else
         {
-            PushRollLink(sides, value, roller, onResult, isAttackRoll, rollSource);
+            PushRollLink(sides, value, roller, onResult, isAttackRoll, rollSource, category);
         }
     }
 
-    private void PushRollLink(int sides, int value, PlayerData roller, Action<int> onResult, bool attackRoll = false, CardData rollSource = null)
+    private void PushRollLink(int sides, int value, PlayerData roller, Action<int> onResult, bool attackRoll = false, CardData rollSource = null, int category = -1)
     {
         var link = new ChainLink { kind = ChainLinkKind.Roll, owner = roller, sides = sides, rollValue = value };
         link.label = $"Tirada: {value}";
+        int rollSerial = ++_rollSerial; // Crystal Ball: solo cuentan las tiradas hechas después de elegir el número
         // ¿Para qué es la tirada? Ataque en combate = el monstruo; si no, la carta cuyo eslabón se está resolviendo (objeto, loot, habitación...)
         if (attackRoll && isInCombat && combatSlot != null && combatSlot.CurrentMonster != null) link.sourceCard = combatSlot.CurrentMonster;
         else if (rollSource != null) link.sourceCard = rollSource;
         else if (Chain.CurrentLink != null) link.sourceCard = Chain.CurrentLink.kind == ChainLinkKind.Roll ? Chain.CurrentLink.sourceCard : Chain.CurrentLink.card;
+        link.rollCategory = attackRoll ? RollCatAttack : category >= 0 ? category : InferRollCategory(link.sourceCard);
+        // Tirada de ataque contra un monstruo: si ese monstruo muere ANTES de resolverse la tirada, el resultado se anula (no hace nada)
+        var attackTarget = attackRoll && isInCombat && combatSlot != null ? combatSlot.CurrentMonster : null;
         link.resolve = () =>
         {
+            if (attackTarget != null && (combatSlot == null || !combatSlot.HasMonster() || combatSlot.CurrentMonster != attackTarget))
+            {
+                link.label = "Tirada anulada (el monstruo ya murió)";
+                link.fizzleAsCancelled = true; // se ve como cancelada (X roja y temblor), igual que con Butter Bean
+                onResult?.Invoke(link.rollValue); // el combate ve que el monstruo ya no está y termina sin aplicar el resultado
+                return false; // anulada: no dispara efectos de "cada vez que un jugador tire..."
+            }
             // Los monstruos visibles AL TIRAR son los que reaccionan, aunque esta misma tirada mate a alguno (p.ej. Holy Keeper Head muere con un 4)
             var visibleAtRoll = NetworkPrototypeHelper.IsRemoteClient ? null : VisibleMonsters();
             onResult?.Invoke(link.rollValue);
+            if (!NetworkPrototypeHelper.IsRemoteClient) CheckCrystalBall(rollSerial, link.rollValue);
             // Monstruos con efecto global (Holy Keeper Head, Cursed Gaper, Daddy Long Legs): reaccionan al resultado FINAL de la tirada,
             // pero DESPUÉS de resolverla (en combate, tras aplicar el daño)
             if (!NetworkPrototypeHelper.IsRemoteClient) StartCoroutine(FireRollGlobalsAfterResolution(roller, link.rollValue, attackRoll, visibleAtRoll));
@@ -2998,23 +3124,38 @@ public partial class GameManager : MonoBehaviour
         BeginChainBatch();
         try
         {
+            // Bufos que ya tenía ANTES de tirar (The Empress "+1 a las tiradas", Bum-Bo! "+2 a tu primera tirada de ataque"):
+            // no se pueden cancelar, así que se suman al instante (sin eslabón propio). Lo que se juegue DURANTE la tirada sí va por la cadena.
+            int preBuff = 0;
+            if (roller != null && roller.tempRollBuffs != null) foreach (var buff in roller.tempRollBuffs) preBuff += buff.Value;
+            if (attackRoll) preBuff += TakeInstantAttackRollBuffs(roller);
+            if (attackRoll) preBuff += BrokeAttackRollBonus(roller); // Empty Vessel con 0¢
+            if (preBuff != 0)
+            {
+                link.rollValue = Mathf.Clamp(link.rollValue + preBuff, 1, Mathf.Max(1, sides));
+                link.label = $"Tirada: {link.rollValue} ({value}{(preBuff > 0 ? "+" : "")}{preBuff} de bufos)";
+            }
             PushChainLink(link);
             if (Chain.IsResolving) Chain.RequestWindowReopen(); // tirada lanzada en plena resolución: se puede responder al resultado antes de seguir
             if (attackRoll) FireTrigger(TriggerEvent.OnAttackRoll, roller);
-            // The Empress (y similares): cada bufo de "+N a las tiradas" sale como su propio eslabón (no cancelable) justo tras tirar
-            if (roller != null && roller.tempRollBuffs != null)
-            {
-                foreach (var buff in roller.tempRollBuffs)
-                {
-                    int amt = buff.Value;
-                    var src = buff.Key;
-                    var bl = new ChainLink { kind = ChainLinkKind.Trigger, owner = roller, card = src, label = $"+{amt} a la tirada" };
-                    bl.resolve = () => { ModifyCurrentRoll(amt); return true; };
-                    PushChainLink(bl);
-                }
-            }
+            // "Cada vez que un jugador fuera a tirar un N" (Dad's Lost Coin): entra encima de la tirada, antes de que se resuelva
+            if (!NetworkPrototypeHelper.IsRemoteClient)
+                foreach (var p in PlayersInTurnOrder())
+                    if (p != null) FireTrigger(TriggerEvent.OnRollMade, p, new TriggerContext { amount = value, roller = roller, isAttackRoll = attackRoll });
         }
         finally { EndChainBatch(); }
+    }
+
+    /// <summary>
+    /// Una tirada pendiente cambió de valor (The Magician, +/-N, re-tirada): si ahora es un número que dispara "fuera a tirar un N"
+    /// (Dad's Lost Coin), esos efectos entran en la cadena encima de lo que se esté resolviendo.
+    /// </summary>
+    internal void FireRollValueChanged(ChainLink l)
+    {
+        if (l == null || NetworkPrototypeHelper.IsRemoteClient || l.state != ChainLinkState.Pending) return;
+        var roller = l.owner ?? GetCurrentPlayer();
+        foreach (var p in PlayersInTurnOrder())
+            if (p != null) FireTrigger(TriggerEvent.OnRollMade, p, new TriggerContext { amount = l.rollValue, roller = roller });
     }
 
     /// <summary>Suma/resta 'delta' a la tirada en curso (efecto de un objeto, al resolver).</summary>
@@ -3025,6 +3166,7 @@ public partial class GameManager : MonoBehaviour
         l.rollValue = Mathf.Clamp(l.rollValue + delta, 1, Mathf.Max(1, l.sides)); // una tirada nunca pasa del máximo del dado (ni baja de 1)
         l.label = $"Tirada: {l.rollValue}";
         OnChainRollChanged?.Invoke(l.id, l.rollValue, false);
+        FireRollValueChanged(l);
         return true;
     }
 
@@ -3037,13 +3179,16 @@ public partial class GameManager : MonoBehaviour
     }
 
     /// <summary>Vuelve a tirar la tirada en curso (D6, al resolver).</summary>
-    public bool RerollCurrentRoll()
+    public bool RerollCurrentRoll() => RerollRollLink(Chain.FindRollLinkBelow(Chain.CurrentLink));
+
+    /// <summary>Vuelve a tirar una tirada concreta que aún no se resolvió (Dad's Lost Coin la captura antes de preguntar).</summary>
+    public bool RerollRollLink(ChainLink l)
     {
-        var l = Chain.FindRollLinkBelow(Chain.CurrentLink);
-        if (l == null) return false;
+        if (l == null || l.state != ChainLinkState.Pending) return false;
         l.rollValue = UnityEngine.Random.Range(1, l.sides + 1);
         l.label = $"Tirada: {l.rollValue}";
         OnChainRollChanged?.Invoke(l.id, l.rollValue, true);
+        FireRollValueChanged(l);
         // Esperar la animación del dado antes de resolver el siguiente eslabón (si no, la tirada se aplicaba
         // -daño al monstruo incluido- antes de que se viera el nuevo resultado)
         Chain.AddResolutionDelay(diceRollerUI != null ? diceRollerUI.EstimatedDuration : 0f);
@@ -3126,6 +3271,7 @@ public partial class GameManager : MonoBehaviour
             Debug.LogWarning("[GameManager] Ya estás colocando un monstruo del mazo");
             return false;
         }
+        if (ForcedAttackBlocks(player) && DeckOnlyAttacks(player) <= 0) { ShowLocalHint(ForcedAttackHint); return false; } // Monster Manual
 
         // Revelar y tomar la carta superior del mazo de Monstruos
         CardData top = DrawRawMonster(); // puede ser un evento/maldición: se coloca sobre un espacio, hace su efecto y se va
@@ -3279,6 +3425,7 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public CardData DrawCard(DeckType deckType, PlayerData player = null)
     {
+        if (deckType == DeckType.Loot && player != null) TryCompostSwap(); // Compost: este looteo sale de la cima del descarte de Loot
         List<CardData> deck = GetDeck(deckType);
         
         if (deck.Count == 0)
@@ -3564,9 +3711,21 @@ public partial class GameManager : MonoBehaviour
     /// <summary>Comprar/atacar: no con algo en la cadena, una ventana de respuesta abierta, una decisión, tirada o evento pendiente.</summary>
     public bool ActionsBlockedByChain => Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsCardDecisionOpen || _rollsInFlight > 0 || _specialsInProgress > 0;
 
+    // El temporizador llegó a 0 pero el turno aún no pudo terminar: no se permiten acciones nuevas del jugador activo
+    private bool _turnTimeExpired;
+    private float _expiredIdleSince = -1f;
+    internal bool TurnTimeExpired => _turnTimeExpired;
+
+    /// <summary>¿Queda algo en curso que impide cerrar un turno cuyo tiempo se agotó?</summary>
+    private bool TurnBusyForExpiredEnd() =>
+        isInCombat || pvpInProgress || MonsterRefillPending || RollGlobalsPending || Chain.IsRunning || IsCardDecisionOpen || IsRoomPromptOpen || CharEffectBusy || _rollsInFlight > 0
+        || _pendingDamageReplacements > 0 || awaitingDeckOverlayPlacement || awaitingLootDiscardSelection || awaitingItemDiscardSelection
+        || _deckRearrange != null || _endTurnDiscardRunning || (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting);
+
     public bool CanPerformAction(PlayerData player, string actionType)
     {
         if (SetupIntroRunning || IsGameOver) return false; // presentación de almas globales en curso / partida terminada
+        if (_turnTimeExpired && !isInCombat && actionType != "EndTurn") return false; // se acabó el tiempo: solo se termina lo que estaba en curso
         // No es el turno del jugador
         if (players[currentPlayerIndex] != player)
             return false;
@@ -3706,7 +3865,8 @@ public partial class GameManager : MonoBehaviour
         // del turno") — sin importar de quién era el turno cuando se aplicaron.
         RevertTemporaryAttackBuffs();
         RevertTempDiceBuffs();
-        foreach (var pl in players) if (pl != null && (pl.tempRollBonus != 0 || pl.damagePrevention != 0 || pl.damageInstanceCap != 0 || (pl.tempRollBuffs != null && pl.tempRollBuffs.Count > 0))) { pl.tempRollBonus = 0; pl.damagePrevention = 0; pl.damageInstanceCap = 0; if (pl.tempRollBuffs != null) pl.tempRollBuffs.Clear(); OnPlayerLootStateChanged?.Invoke(pl); }
+        RevertItemCopies(); // Diplopia: deja de ser copia al final del turno
+        foreach (var pl in players) if (pl != null && (pl.tempRollBonus != 0 || pl.damagePrevention != 0 || pl.damageInstanceCap != 0 || pl.tempHealthBonus != 0 || pl.unlimitedLootPlays || pl.blankCardPending || (pl.tempRollBuffs != null && pl.tempRollBuffs.Count > 0))) { pl.tempRollBonus = 0; pl.damagePrevention = 0; pl.damageInstanceCap = 0; pl.tempHealthBonus = 0; pl.unlimitedLootPlays = false; pl.blankCardPending = false; if (pl.tempRollBuffs != null) pl.tempRollBuffs.Clear(); OnPlayerLootStateChanged?.Invoke(pl); }
         ClearAllDamageShields();
 
         // Recargar acá (no en ProcessStartTurnEffects) los objetos activos del jugador que
@@ -3936,6 +4096,23 @@ public partial class GameManager : MonoBehaviour
             }
         }
 
+        // Muerte: la carta tiembla y se tiñe de rojo oscuro un momento en su sitio, y recién entonces vuela al descarte.
+        // Eventos y maldiciones no "mueren": van directo al descarte
+        bool dies = monsterCard.monsterKind != MonsterKind.Event && monsterCard.monsterKind != MonsterKind.Curse;
+        if (dies)
+        {
+            const float dieTime = 0.5f;
+            temp.transform.DOShakePosition(dieTime, new Vector3(0.12f, 0.08f, 0f), 30, 90f, false, true).SetLink(temp);
+            temp.transform.DOShakeRotation(dieTime, new Vector3(0f, 0f, 6f), 20, 90f, true).SetLink(temp);
+            sr.DOColor(new Color(0.45f, 0.04f, 0.04f, 1f), dieTime * 0.6f).SetLink(temp);
+            yield return new WaitForSeconds(dieTime);
+        }
+        if (temp == null) { ResumeDiscardVisuals(CardType.Monster, refreshNow: true); yield break; }
+        temp.transform.DOKill();
+        temp.transform.position = startPos;
+        temp.transform.rotation = Quaternion.identity;
+        sr.DOColor(Color.white, slideDuration * 0.8f).SetLink(temp); // recupera su color mientras vuela
+
         Vector3 midPoint = (startPos + targetWorldPos) * 0.5f;
         midPoint.y += 2f;
         Vector3[] path = new Vector3[] { startPos, midPoint, targetWorldPos };
@@ -4163,7 +4340,8 @@ public partial class GameManager : MonoBehaviour
         // en un cliente, un objeto propio salía volando desde el tablero del rival. Se recalcula con el tablero local.
         if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out var localBoard) && localBoard != null)
         {
-            var localPos = GetItemWorldPositionBeforeRemoval(localBoard, c);
+            var owned = p.activeItems.Find(x => x != null && x.cardId == c.cardId) ?? p.passiveItems.Find(x => x != null && x.cardId == c.cardId);
+            var localPos = GetItemWorldPositionBeforeRemoval(localBoard, owned ?? c); // la instancia del tablero (una copia de Modeling Clay se ve con otro sprite)
             if (localPos != Vector3.zero) startWorldPos = localPos;
         }
         // cardId identifica el DISEÑO de la carta, no una copia física única (ResolveCard(id)
@@ -4248,7 +4426,11 @@ public partial class GameManager : MonoBehaviour
         Debug.Log($"[GameManager][DIAG] Network_MirrorCoinsChanged: {p.playerName} delta={delta}, CoinGainAnimator.Instance={(CoinGainAnimator.Instance == null ? "NULL" : "ok")}, UIRegistry={(UIRegistry.Instance == null ? "NULL" : "ok")}");
         if (delta > 0 && CoinGainAnimator.Instance != null)
         {
-            CoinGainAnimator.Instance.PlayCoinGain(p, delta);
+            // Robo (Jawbone...): las monedas salen del contador de la víctima
+            Vector2? from = null;
+            if (_coinGainFrom.TryGetValue(p.playerId, out var fromIdx)) { _coinGainFrom.Remove(p.playerId); from = PlayerCoinsScreenPos(GetPlayer(fromIdx)); }
+            if (from.HasValue) CoinGainAnimator.Instance.PlayCoinGain(p, delta, from.Value);
+            else CoinGainAnimator.Instance.PlayCoinGain(p, delta);
         }
     }
     internal void Network_MirrorPlayerAttackChanged(PlayerData p, int newAttack)
@@ -4772,7 +4954,23 @@ public partial class GameManager : MonoBehaviour
     private void DeclareAbility(PlayerData owner, CardData item, int abilityIndex, TargetSelection selection)
     {
         var ability = item.abilities[abilityIndex];
+        // Costo que se paga eligiendo ANTES de entrar en la cadena (Contract from Below: destruir 2 objetos): si lo cancelan
+        // con Butter Bean, el costo ya se pagó y el efecto no ocurre
+        if (ability.effects != null && ability.effects.Exists(e => e is ContractFromBelowEffect))
+        {
+            BeginContractCost(owner, () =>
+            {
+                if (!owner.activeItems.Contains(item) && !owner.passiveItems.Contains(item)) return;
+                PushAbilityLink(owner, item, abilityIndex, ability, selection);
+            });
+            return;
+        }
         PayAbilityCost(owner, item, ability);
+        PushAbilityLink(owner, item, abilityIndex, ability, selection);
+    }
+
+    private void PushAbilityLink(PlayerData owner, CardData item, int abilityIndex, ItemAbility ability, TargetSelection selection)
+    {
         if (ability.activationType == ItemActivationType.Active)
         {
             item.isReady = false;
@@ -4994,6 +5192,7 @@ public partial class GameManager : MonoBehaviour
     /// <summary>Al final del turno se pierden todos los escudos sin consumir ("en este turno").</summary>
     private void ClearAllDamageShields()
     {
+        ClearHostHatShields(); // Host Hat: "este turno"
         foreach (var p in players)
         {
             if (p != null && p.damageShield)
@@ -5008,6 +5207,7 @@ public partial class GameManager : MonoBehaviour
             {
                 if (slot == null || !slot.HasMonster()) continue;
                 var m = slot.GetMonsterData();
+                if (m != null) m.damageInstanceCap = 0; // The Hierophant: dura solo este turno
                 if (m != null && m.damageShield)
                 {
                     m.damageShield = false;
@@ -5117,12 +5317,27 @@ public partial class GameManager : MonoBehaviour
     {
         if (player == null) return;
         if (_roundOneDead.Contains(player.playerId)) return; // primera ronda: aún no "revivió", nada lo afecta
+        // Daddy Haunt (+1) / Dry Baby (se reduce a 1): cambian cada instancia de daño (no los costos de vida)
+        if (amount < 0 && preventable && countsAsDamage) amount = -ModifiedDamageTaken(player, -amount);
+        // Mom's Bra: la próxima instancia de daño se reduce a 1
+        if (amount < -1 && preventable && countsAsDamage && player.damageReduceTo1 && !NetworkPrototypeHelper.IsRemoteClient)
+        {
+            amount = -1;
+            player.damageReduceTo1 = false;
+            OnPlayerLootStateChanged?.Invoke(player);
+        }
+        else if (amount < 0 && preventable && countsAsDamage && player.damageReduceTo1 && !NetworkPrototypeHelper.IsRemoteClient)
+        {
+            player.damageReduceTo1 = false; // instancia de 1: se gasta igual
+            OnPlayerLootStateChanged?.Invoke(player);
+        }
         // Dagaz: previene los próximos N puntos de daño (solo esa cantidad, no la instancia entera)
         if (amount < 0 && preventable && player.damagePrevention > 0)
         {
             int absorb = Mathf.Min(-amount, player.damagePrevention);
             player.damagePrevention -= absorb;
             amount += absorb;
+            OnDamagePreventionAbsorbed(player, absorb); // Host Hat: al prevenir, 1 de daño a otro jugador
             OnPlayerLootStateChanged?.Invoke(player);
             if (amount >= 0) return;
         }
@@ -5182,6 +5397,9 @@ public partial class GameManager : MonoBehaviour
         // "Cada vez que recibas daño..." (Fanny Pack): cuenta también pagar vida como costo (decisión del usuario), con el jugador aún vivo
         if (countsAsDamage && amount < 0 && player.health > 0 && player.health < oldHealth && !NetworkPrototypeHelper.IsRemoteClient)
             FireTrigger(TriggerEvent.OnTakeDamage, player, new TriggerContext { amount = oldHealth - player.health });
+        // Daño letal: solo los efectos que se disparan con CUALQUIER instancia de daño (Curse of the Tower) entran igual en la cadena
+        else if (countsAsDamage && amount < 0 && player.health <= 0 && oldHealth > 0 && !NetworkPrototypeHelper.IsRemoteClient)
+            FireTrigger(TriggerEvent.OnTakeDamage, player, new TriggerContext { amount = Mathf.Max(oldHealth, -amount), lethal = true }); // el daño completo del golpe (Cambion Conception)
 
         // Verificar muerte. Solo en la TRANSICIÓN vivo -> muerto (oldHealth > 0): un jugador que
         // ya está muerto (0 de vida hasta el final del turno) y recibe más daño NO vuelve a
@@ -5191,6 +5409,7 @@ public partial class GameManager : MonoBehaviour
         {
             OnPlayerDied?.Invoke(player);
             FireOtherPlayerDeathTriggers(player); // The Left Hand...
+            FireTrigger(TriggerEvent.OnOwnerDeath, player); // Baby Haunt: se da a otro jugador antes de las penalizaciones
             FireAnyPlayerDeathTriggers();         // Bloody Penny...
             if (_deckRearrange != null && _deckRearrange.player == player) EndDeckRearrange(); // murió mirando el mazo: se cancela sin cambios
             // Al morir, la habilidad del personaje queda gastada hasta que vuelva a ser SU turno
@@ -5206,6 +5425,27 @@ public partial class GameManager : MonoBehaviour
                 StartCoroutine(DeathOutsideCombatRoutine(player));
             }
         }
+    }
+
+    /// <summary>Daño que recibe 'player' tras sus objetos: primero los "+N" (Daddy Haunt) y luego los "se reduce a N" (Dry Baby).</summary>
+    private int ModifiedDamageTaken(PlayerData player, int dmg)
+    {
+        if (player == null || dmg <= 0) return dmg;
+        int result = dmg;
+        CardData bonusItem = null, capItem = null;
+        foreach (var it in OwnedItems(player))
+            if (it.damageTakenBonus != 0) { result += it.damageTakenBonus; bonusItem = it; }
+        int cap = 0;
+        foreach (var it in OwnedItems(player))
+            if (it.damageTakenSetTo > 0 && (cap == 0 || it.damageTakenSetTo < cap)) { cap = it.damageTakenSetTo; capItem = it; }
+        if (cap > 0 && result > cap) result = cap; else capItem = null;
+        result = Mathf.Max(0, result);
+        if (!NetworkPrototypeHelper.IsRemoteClient)
+        {
+            if (bonusItem != null) OnPassiveItemTriggered?.Invoke(player, bonusItem);
+            if (capItem != null) OnPassiveItemTriggered?.Invoke(player, capItem);
+        }
+        return result;
     }
 
     // Regla: en la PRIMERA ronda todos empiezan muertos (sin vida, objetos descargados) y reviven al empezar su turno,
@@ -5315,6 +5555,7 @@ public partial class GameManager : MonoBehaviour
     {
         if (player == null) return;
         if (amount > 0 && TryBeginCoinReplacement(player, amount)) return; // Poker Chip: la ganancia se retiene hasta decidir la cantidad final
+        if (amount > 0 && TryCoinsToCounters(player, amount)) return;     // Bum-Bo!: sube de nivel en vez de ganar monedas
 
         int oldCoins = player.coins;
         player.coins += amount;
@@ -5619,6 +5860,7 @@ public partial class GameManager : MonoBehaviour
         }
         if (Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsCardDecisionOpen) return false; // hay algo en la cadena: no se puede atacar hasta que se resuelva
         bool deckAttack = _combatIsDeckAttack;
+        if (!deckAttack && ForcedAttackBlocksSlot(player, slot)) { ShowLocalHint(ForcedAttackHint); return false; } // Monster Manual
         if (deckAttack ? GetRemainingAttacks(player) <= 0 : GetRemainingFreeAttacks(player) <= 0)
         {
             Debug.LogWarning("[GameManager] No tienes ataques restantes este turno (los extra de Big Spider solo valen contra el mazo)");
@@ -5636,7 +5878,9 @@ public partial class GameManager : MonoBehaviour
         combatRollRequested = false;
         PauseTurnTimer();
         Debug.Log($"[GameManager][DIAG] BeginCombat: isInCombat=true, jugador={player.playerName}, slot={slot.name}, turnTimerPauseCount={turnTimerPauseCount}");
+        if (_forcedAttackMonster != null && slot.GetMonsterData() == _forcedAttackMonster) ClearForcedAttack(); // Monster Manual: ya lo atacó
         OnCombatStarted?.Invoke(player, slot);
+        FireTrigger(TriggerEvent.OnDeclareAttack, player); // Bob's Brain: entra en la cadena antes de la primera tirada
 
         // Resaltar visualmente el monstruo en combate
         if (combatSlot != null)
@@ -5661,7 +5905,7 @@ public partial class GameManager : MonoBehaviour
             // Esperar a que el jugador pida tirar (permite jugar Loot/activar objetos antes de la tirada)
             // También despierta si el monstruo desaparece mientras se espera la tirada (una bomba/efecto lo mató entre tiradas):
             // antes el combate se quedaba abierto para siempre y bloqueaba el fin de turno.
-            yield return new WaitUntil(() => (combatRollRequested && !combatIsRolling)
+            yield return new WaitUntil(() => (combatRollRequested && !combatIsRolling && !Chain.IsRunning && !IsCardDecisionOpen && _rollGlobalsPending == 0) // primero se resuelve lo que haya en la cadena (Bob's Brain, Cheese Grater)
                 || combatSlot == null || !combatSlot.HasMonster() || combatSlot.CurrentMonster != monsterBefore
                 || combatPlayer == null || combatPlayer.health <= 0 || _turnAbortRequested);
             if (_turnAbortRequested || !isInCombat) yield break; // Broken Ankh: el turno se cancela y termina por otra vía
@@ -5697,6 +5941,20 @@ public partial class GameManager : MonoBehaviour
             int rollValue = roll.Value;
             // Debug.Log($"[Combat] {combatPlayer.playerName} tiró {rollValue} contra {monsterBefore.cardName} (req {monsterBefore.diceRequirement}+)");
 
+            // Primero se resuelven los efectos que dispara la tirada ("cada vez que un jugador saque un X": monstruos,
+            // objetos...) y recién después se aplica el golpe / el daño del combate
+            yield return null;
+            while (_rollGlobalsPending > 0 || Chain.IsRunning || IsCardDecisionOpen || _pendingDamageReplacements > 0 || _charEffectBusy > 0) yield return null;
+            if (_turnAbortRequested || !isInCombat) yield break;
+            // Disparador de combate propio del monstruo (tirada exacta: daña al atacante / se cura), también antes del golpe
+            if (combatSlot != null && combatSlot.HasMonster() && combatSlot.CurrentMonster == monsterBefore && combatPlayer != null && combatPlayer.health > 0)
+            {
+                MonsterSlotManager.Instance.ProcessCombatRoll(combatSlot, combatPlayer, rollValue);
+                yield return null;
+                while (Chain.IsRunning || IsCardDecisionOpen || _pendingDamageReplacements > 0) yield return null;
+                if (_turnAbortRequested || !isInCombat) yield break;
+            }
+
             // La cadena de respuestas pudo matar al monstruo (p.ej. una bomba) o al propio jugador
             // ANTES de aplicar la tirada: el resultado ya no se aplica (sin daño al jugador).
             {
@@ -5719,7 +5977,7 @@ public partial class GameManager : MonoBehaviour
                 }
             }
 
-            if (rollValue >= monsterBefore.diceRequirement)
+            if (rollValue >= monsterBefore.diceRequirement + MonsterDiceBonus()) // Baby Haunt: +1 al dado de los monstruos en el turno de su dueño
             {
                 // Hit al monstruo - la animación se maneja en DamageMonster()
                 int hitDamage = combatPlayer.attackDamage + combatRollAttackBonus; // +ataque de esta tirada (Curved Horn...)
@@ -5734,7 +5992,10 @@ public partial class GameManager : MonoBehaviour
                 // Si el monstruo murió, el slot se vaciará/rellenará en DefeatMonster()
                 if (!combatSlot.HasMonster() || combatSlot.CurrentMonster != monsterBefore)
                 {
+                    var killer = combatPlayer;
                     EndCombat(monsterDefeated: true, playerDefeated: false);
+                    // Su muerte lo mató también (Boom Fly: 1 de daño a cada jugador): la muerte ocurrió "en combate" y nadie la aplicaba
+                    if (killer != null && killer.health <= 0) StartCoroutine(DeathOutsideCombatRoutine(killer));
                     yield break;
                 }
             }
@@ -5761,8 +6022,7 @@ public partial class GameManager : MonoBehaviour
                 }
             }
 
-            // Triggers de combate (curas/daño adicional)
-            MonsterSlotManager.Instance.ProcessCombatRoll(combatSlot, combatPlayer, rollValue);
+            // (El disparador de combate del monstruo ya se resolvió antes del golpe)
 
             // Verificar muertes post-trigger
             if (combatPlayer.health <= 0)
@@ -5852,6 +6112,8 @@ public partial class GameManager : MonoBehaviour
             yield return null;
         }
         _deathPenaltyInProgress = true;
+        OnDeathPenaltyStatus?.Invoke(player, true); // los demás ven "X está pagando sus penalidades"
+        ShowDeathPenaltyStatusLocal(player, true);
         yield return StartCoroutine(ApplyDeathPenaltiesRoutineLocked(player));
         // Al morir, todos los objetos activos del jugador se descargan hasta el inicio de su turno
         // También los de "recarga al final del turno": no se recargan al final del turno en que morió el dueño (ver ProcessEndTurnEffects),
@@ -5873,6 +6135,8 @@ public partial class GameManager : MonoBehaviour
         // Dejar que el aviso del trigger (p.ej. Lazarus' Rags) se vea unos segundos antes de que el
         // turno pase al siguiente (StartPlayerTurn oculta la preview).
         if (deathTriggerFired) yield return new WaitForSeconds(3f);
+        OnDeathPenaltyStatus?.Invoke(player, false);
+        ShowDeathPenaltyStatusLocal(player, false);
         _deathPenaltyInProgress = false;
     }
 
@@ -6025,11 +6289,11 @@ public partial class GameManager : MonoBehaviour
         var validItems = new System.Collections.Generic.List<CardData>();
         foreach (var c in player.activeItems)
         {
-            if (c != null && !c.isEternal && c.cardType != CardType.Soul) validItems.Add(c);
+            if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul) validItems.Add(c);
         }
         foreach (var c in player.passiveItems)
         {
-            if (c != null && !c.isEternal && c.cardType != CardType.Soul) validItems.Add(c);
+            if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul) validItems.Add(c);
         }
         if (validItems.Count == 1)
         {
@@ -6103,7 +6367,7 @@ public partial class GameManager : MonoBehaviour
                 for (int i = player.activeItems.Count - 1; i >= 0 && itemToDiscard == null; i--)
                 {
                     var c = player.activeItems[i];
-                    if (c != null && !c.isEternal && c.cardType != CardType.Soul)
+                    if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul)
                     {
                         itemToDiscard = c;
                         player.activeItems.RemoveAt(i);
@@ -6112,7 +6376,7 @@ public partial class GameManager : MonoBehaviour
                 for (int i = player.passiveItems.Count - 1; i >= 0 && itemToDiscard == null; i--)
                 {
                     var c = player.passiveItems[i];
-                    if (c != null && !c.isEternal && c.cardType != CardType.Soul)
+                    if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul)
                     {
                         itemToDiscard = c;
                         player.passiveItems.RemoveAt(i);
@@ -6483,7 +6747,7 @@ public partial class GameManager : MonoBehaviour
         // Por ahora no hacemos nada para evitar confirmar sin preview.
         if (!awaitingItemDiscardSelection || clicked == null) return;
         if (itemSelectionPlayer == null) return;
-        if (clicked.isEternal || clicked.cardType == CardType.Soul) return;
+        if (clicked.isEternal || clicked.hiddenCurse || clicked.cardType == CardType.Soul) return;
         // La confirmación se hará en ConfirmItemDiscardSelection.
     }
 
@@ -6535,7 +6799,7 @@ public partial class GameManager : MonoBehaviour
     {
         if (!awaitingItemDiscardSelection || item == null) return;
         if (itemSelectionPlayer == null) return;
-        if (item.isEternal || item.cardType == CardType.Soul) return;
+        if (item.isEternal || item.hiddenCurse || item.cardType == CardType.Soul) return;
         // Verificar que el item pertenezca al jugador (activo o pasivo)
         bool owned = itemSelectionPlayer.activeItems.Contains(item) || itemSelectionPlayer.passiveItems.Contains(item);
         if (!owned) return;
@@ -6559,7 +6823,7 @@ public partial class GameManager : MonoBehaviour
     public bool IsValidItemDiscardCandidate(CardData item)
     {
         if (!awaitingItemDiscardSelection || itemSelectionPlayer == null || item == null) return false;
-        if (item.isEternal || item.cardType == CardType.Soul) return false;
+        if (item.isEternal || item.hiddenCurse || item.cardType == CardType.Soul) return false;
         return itemSelectionPlayer.activeItems.Contains(item) || itemSelectionPlayer.passiveItems.Contains(item);
     }
 

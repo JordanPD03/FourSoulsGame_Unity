@@ -80,6 +80,34 @@ public class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
         rectTransform.SetAsLastSibling();
     }
 
+    // Vigilante: si el puntero ya no está sobre la carta pero sigue "en hover" (se perdió el OnPointerExit porque la mano se
+    // reorganizó o un panel la tapó), la carta quedaba agrandada encima de sus vecinas y tapaba la del medio.
+    private float _offSince = -1f;
+    private Camera _uiCam; private bool _camResolved;
+    void Update()
+    {
+        if (!isHoveringCard || isSelected) { _offSince = -1f; return; }
+        if (!_camResolved)
+        {
+            var cv = GetComponentInParent<Canvas>();
+            _uiCam = cv != null && cv.renderMode != RenderMode.ScreenSpaceOverlay ? cv.worldCamera : null;
+            _camResolved = true;
+        }
+        bool over = RectTransformUtility.RectangleContainsScreenPoint(rectTransform, Input.mousePosition, _uiCam);
+        if (over) { _offSince = -1f; return; }
+        if (_offSince < 0f) { _offSince = Time.unscaledTime; return; }
+        if (Time.unscaledTime - _offSince > 0.15f) { _offSince = -1f; OnPointerExit(null); }
+    }
+
+    /// <summary>La mano se reorganizó: la carta vuelve en el acto a su tamaño normal (sin hover individual).</summary>
+    public void ForceUnhover()
+    {
+        if (!isHoveringCard || isSelected) return;
+        isHoveringCard = false;
+        rectTransform.DOKill();
+        rectTransform.localScale = originalScale;
+    }
+
     // Método público para forzar hover (usado por PlayerHandUI)
     public void ForceHover()
     {

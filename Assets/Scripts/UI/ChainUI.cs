@@ -57,6 +57,7 @@ public class ChainUI : MonoBehaviour
         public string ownerName;
         public int sides;
         public int rollValue;
+        public int rollCategory;        // tiradas: 0 positivo (verde), 1 ataque (rojo), 2 negativo (morado), 3 recompensa (amarillo)
         public float resolvingAt = -1f;
         public float outroAt = -1f;     // cuándo debe empezar a irse (-1 = todavía no se resolvió)
         public bool outroDone;
@@ -151,9 +152,11 @@ public class ChainUI : MonoBehaviour
         var e = new Entry
         {
             id = l.id, kind = l.kind, state = ChainLinkState.Pending, card = l.card, sourceCard = l.sourceCard,
-            ownerName = l.owner != null ? l.owner.playerName : "", sides = l.sides, rollValue = l.rollValue,
+            ownerName = l.owner != null ? l.owner.playerName : "", sides = l.sides, rollValue = l.rollValue, rollCategory = l.rollCategory,
         };
-        int idx = Mathf.Clamp(position, 0, _entries.Count);
+        // Siempre a la derecha: la cadena resuelve de derecha a izquierda y solo se apila encima. La posición del servidor
+        // no sirve aquí: la tira aún muestra eslabones ya resueltos (desvaneciéndose) y quedaba insertado a su izquierda.
+        int idx = _entries.Count;
         _entries.Insert(idx, e);
         for (int i = 0; i < _entries.Count; i++) _entries[i].number = i + 1;
         if (_strip != null)
@@ -421,7 +424,9 @@ public class ChainUI : MonoBehaviour
             }
         }
         // Mientras alguien ordena la cima de un mazo (Sleight of Hand) la cadena se oculta: se ve el aviso y la preview
-        bool otherHidden = hideForTarget || diceBusy || CardDecisionPromptUI.IsOpen || _gm.DeckPeekInProgress || _gm.IsDeckRearrangeActive;
+        bool otherHidden = hideForTarget || diceBusy || CardDecisionPromptUI.IsOpen || _gm.DeckPeekInProgress || _gm.IsDeckRearrangeActive
+            || GameManager.TreasureRevealActive // revelado de un tesoro ganado: la cadena no lo tapa
+            || _gm.IsLocalLootSelector; // eligiendo cartas de la mano (descartar...): la cadena no tapa el aviso ni el abanico
         if (_selecting) _minimized = false;
         bool hidden = otherHidden || _minimized;
         _rootGroup.alpha = Mathf.MoveTowards(_rootGroup.alpha, hidden ? 0f : 1f, Time.unscaledDeltaTime / 0.2f);
@@ -710,6 +715,29 @@ public class ChainUI : MonoBehaviour
         }
     }
 
+    // Colores de las tiradas por tipo: ataque rojo, efecto positivo verde, efecto negativo morado, recompensa amarillo
+    private static Color RollDiceColor(int cat)
+    {
+        switch (cat)
+        {
+            case 1: return new Color(1f, 0.35f, 0.35f);
+            case 2: return new Color(0.78f, 0.5f, 1f);
+            case 3: return new Color(1f, 0.85f, 0.25f);
+            default: return new Color(0.4f, 1f, 0.45f);
+        }
+    }
+
+    private static Color RollBackColor(int cat)
+    {
+        switch (cat)
+        {
+            case 1: return new Color(0.42f, 0.07f, 0.07f, 0.96f);
+            case 2: return new Color(0.26f, 0.09f, 0.4f, 0.96f);
+            case 3: return new Color(0.42f, 0.33f, 0.04f, 0.96f);
+            default: return new Color(0.07f, 0.33f, 0.1f, 0.96f);
+        }
+    }
+
     private void RefreshRollText(Entry e, CardView view = null)
     {
         var cv = view ?? e.view;
@@ -974,6 +1002,10 @@ public class ChainUI : MonoBehaviour
             cv.cardImage.preserveAspect = true;
             cv.cardImage.color = Color.white;
         }
+        else if (e.kind == ChainLinkKind.Roll)
+        {
+            cv.cardImage.color = RollBackColor(e.rollCategory); // fondo del color del tipo de tirada
+        }
         else
         {
             cv.cardImage.color = new Color(0.12f, 0.12f, 0.18f, 0.96f);
@@ -1012,6 +1044,7 @@ public class ChainUI : MonoBehaviour
                     diceRt.sizeDelta = new Vector2(76f, 76f);
                     var di = diceRt.GetComponent<Image>();
                     di.sprite = diceSprite; di.preserveAspect = true; di.raycastTarget = false;
+                    di.color = RollDiceColor(e.rollCategory);
                 }
                 cv.rollText = NewText(cv.body, "Roll", 34f, Color.white);
                 cv.rollText.rectTransform.offsetMax = new Vector2(0f, -110f);

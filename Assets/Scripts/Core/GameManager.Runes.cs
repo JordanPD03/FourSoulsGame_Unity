@@ -21,6 +21,7 @@ public partial class GameManager
             l.rollValue = Mathf.Clamp(idx + 1, 1, l.sides);
             l.label = $"Tirada: {l.rollValue}";
             OnChainRollChanged?.Invoke(l.id, l.rollValue, false);
+            FireRollValueChanged(l); // p.ej. cambiada a 1: Dad's Lost Coin
         });
     }
 

@@ -18,7 +18,7 @@ MonoBehaviour:
   - card: {fileID: 11400000, guid: d768b1e91a321494dafeaf683193b7a6, type: 2}
     quantity: 1
   - card: {fileID: 11400000, guid: 6403f950cc9c6b145af3b4356403ed42, type: 2}
-    quantity: 3
+    quantity: 1
   - card: {fileID: 11400000, guid: b2e0c0de0000000000000000000000e0, type: 2}
     quantity: 1
   - card: {fileID: 11400000, guid: b2e0c0de0000000000000000000000e1, type: 2}
@@ -37,4 +37,4 @@ MonoBehaviour:
     quantity: 1
   - card: {fileID: 11400000, guid: b2e0c0de0000000000000000000000e8, type: 2}
     quantity: 1
-  totalCards: 13
+  totalCards: 11

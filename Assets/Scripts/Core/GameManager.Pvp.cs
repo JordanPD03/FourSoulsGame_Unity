@@ -22,6 +22,36 @@ public partial class GameManager
     public bool IsPvpInProgress => pvpInProgress;
     public int PvpTargetId => _pvpTarget != null ? _pvpTarget.playerId : -1;
     public bool IsInCombatNow => isInCombat;
+
+    // ---------------------------------------------------------------- Aviso local (solo en esta pantalla)
+    private string _localHint;
+    private float _localHintUntil;
+
+    /// <summary>Muestra un aviso corto centrado solo en esta pantalla (p.ej. "termina el combate antes de pasar el turno").</summary>
+    public void ShowLocalHint(string message, float seconds = 2f)
+    {
+        _localHint = message;
+        _localHintUntil = Time.unscaledTime + seconds;
+    }
+
+    private void OnGUI()
+    {
+        if (string.IsNullOrEmpty(_localHint) || Time.unscaledTime > _localHintUntil) return;
+        NetworkGameBridge.DrawCenterMessage(_localHint);
+    }
+
+    /// <summary>¿Hay un ataque en curso que impide terminar el turno? Muestra el aviso si es así.</summary>
+    public bool WarnIfAttackBlocksEndTurn()
+    {
+        if (!isInCombat && !pvpInProgress)
+        {
+            if (!ForcedAttackBlocks(GetCurrentPlayer())) return false;
+            ShowLocalHint(ForcedAttackHint + " antes de pasar el turno"); // Monster Manual
+            return true;
+        }
+        ShowLocalHint(isInCombat ? "Estás atacando a un monstruo: termina el combate antes de pasar el turno" : "Estás atacando a un jugador: termina el ataque antes de pasar el turno");
+        return true;
+    }
     public int PlayerEvasion(PlayerData p) => BattleRoyaleHitRequirement;
 
     /// <summary>Acción de UI (doble clic o botón "Atacar" de la preview): ataca a 'target' o pide la siguiente tirada. En red remota lo valida el servidor.</summary>
@@ -39,6 +69,7 @@ public partial class GameManager
     {
         if (!IsBattleRoyaleActive || attacker == null || target == null || attacker == target) return false;
         if (target.health <= 0) return false;
+        if (ForcedAttackBlocks(attacker)) return false; // Monster Manual: debe atacar a ese monstruo
         return CanPerformAction(attacker, "Attack") && GetRemainingFreeAttacks(attacker) > 0; // los ataques extra de Big Spider solo valen contra el mazo
     }
 
@@ -311,6 +342,7 @@ public partial class GameManager
         foreach (var owner in players)
         {
             if (owner == null || (ownItemsOnly && owner != player)) continue;
+            if (owner.health <= 0 || IsRoundOneDead(owner)) continue; // jugador muerto (o que aún no jugó su primer turno): sus objetos no se recargan
             foreach (var item in owner.activeItems)
                 if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) options.Add(new KeyValuePair<PlayerData, CardData>(owner, item));
         }
@@ -329,12 +361,15 @@ public partial class GameManager
 
     // ---------------------------------------------------------------- Ataque pasivo (+N de ataque de objetos: Brimstone)
 
-    private static int AttackBonusOf(CardData item)
+    private static int AttackBonusOf(CardData item, PlayerData owner = null)
     {
-        if (item == null || item.passiveModifiers == null) return 0;
+        if (item == null) return 0;
         int n = 0;
-        foreach (var m in item.passiveModifiers)
-            if (m != null && m.modifierType == PassiveModifierType.StatModifier && m.statType == StatType.AttackDamage) n += m.modifierValue;
+        if (item.attackBonusIfEmptyHand > 0 && owner != null && LootInHand(owner).Count == 0) n += item.attackBonusIfEmptyHand; // Empty Vessel
+        if (item.passiveModifiers != null)
+            foreach (var m in item.passiveModifiers)
+                if (m != null && m.modifierType == PassiveModifierType.StatModifier && m.statType == StatType.AttackDamage) n += m.modifierValue;
+        if (item.attackBonusAtCounters > 0 && item.counters >= item.attackBonusAtCounters) n += 1; // Bum-Bo! nivel 10+
         return n;
     }
 
@@ -349,8 +384,8 @@ public partial class GameManager
         {
             if (p == null) continue;
             int bonus = 0;
-            foreach (var it in p.passiveItems) bonus += AttackBonusOf(it);
-            foreach (var it in p.activeItems) bonus += AttackBonusOf(it);
+            foreach (var it in p.passiveItems) bonus += AttackBonusOf(it, p);
+            foreach (var it in p.activeItems) bonus += AttackBonusOf(it, p);
             int delta = bonus - p.attackBonusApplied;
             if (delta == 0) continue;
             p.attackBonusApplied = bonus;

@@ -46,6 +46,8 @@ public abstract class CardEffect : ScriptableObject
 
     /// <summary>Disparadores de objetos: false si el efecto no tendría sobre qué actuar (no entra en la cadena). Ej: Brimstone sin otro jugador vivo.</summary>
     public virtual bool CanTrigger(GameManager gameManager, PlayerData owner) { return true; }
+    /// <summary>Igual que CanTrigger, pero conociendo el suceso (p.ej. quién tiró el dado: Dead Bird). Por defecto usa CanTrigger.</summary>
+    public virtual bool CanTriggerWith(GameManager gameManager, PlayerData owner, TriggerContext ctx) { return CanTrigger(gameManager, owner); }
 
     public virtual bool CanExecute(PlayerData player, CardData card, GameManager gameManager)
     {

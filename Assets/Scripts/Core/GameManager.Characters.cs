@@ -153,6 +153,7 @@ public partial class GameManager
             int i = pile.FindLastIndex(c => c != null && c.cardId == card.cardId);
             if (i >= 0) pile.RemoveAt(i);
         }
+        if (mode == 2) { QueueLootFlightFromDiscard(card); RefreshDiscardPileTop(type); return; } // Compost: el vuelo lo hace el looteo
         StartCoroutine(PileMoveVisualRoutine(mode, card));
     }
 
@@ -164,8 +165,8 @@ public partial class GameManager
     /// <summary>Solo visual: una carta boca abajo vuela de la mano de 'from' a la de 'to' (mismo tamaño que las cartas de reparto).</summary>
     internal void PlayHandToHandFlight(int fromIdx, int toIdx)
     {
-        var a = GetPlayer(fromIdx); var b = GetPlayer(toIdx);
-        if (a == null || b == null) return;
+        var a = GetPlayer(fromIdx); var b = toIdx >= 0 ? GetPlayer(toIdx) : null;
+        if (a == null || (b == null && toIdx != -1)) return; // toIdx -1 = a la cima del mazo de Loot (Bum Friend, Incubus)
         StartCoroutine(HandToHandFlightRoutine(a, b));
     }
 
@@ -178,7 +179,7 @@ public partial class GameManager
             if (canvas != null) layer = canvas.transform as RectTransform;
         }
         var s = TryGetPlayerHandScreenPosition(from);
-        var e = TryGetPlayerHandScreenPosition(to);
+        var e = to != null ? TryGetPlayerHandScreenPosition(to) : TryGetLootDeckScreenPosition();
         if (layer == null || !s.HasValue || !e.HasValue || cardBackSprite == null) yield break;
         Vector2 size = animCardSize;
         var prefabRect = cardPrefab != null ? cardPrefab.GetComponent<RectTransform>() : null;
@@ -196,7 +197,8 @@ public partial class GameManager
             && RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, e.Value, cam, out var p1))
         {
             rt.anchoredPosition = p0;
-            yield return rt.DOAnchorPos(p1, slideDuration).SetEase(Ease.InOutQuad).SetLink(temp).WaitForCompletion();
+            rt.DOLocalRotate(new Vector3(0f, 0f, UnityEngine.Random.Range(-25f, 25f)), slideDuration).SetLink(temp);
+            yield return rt.DOJumpAnchorPos(p1, 60f, 1, slideDuration).SetEase(Ease.InOutQuad).SetLink(temp).WaitForCompletion();
         }
         Destroy(temp);
     }
@@ -293,6 +295,9 @@ public partial class GameManager
         yield return PickHandCardRoutine(player, 1, c => pick = c);
         if (pick == null || !player.hand.Contains(pick)) pick = mine[mine.Count - 1]; // obligatorio: sin respuesta, la última
         RemoveFromHand(player, pick);
+        OnHandToHandFlight?.Invoke(player.playerId, -1); // la carta vuela boca abajo de la mano a la cima del mazo de Loot
+        PlayHandToHandFlight(player.playerId, -1);
+        yield return new WaitForSeconds(HandFlightWait);
         lootDeck.Insert(0, pick);
     }
 
@@ -311,9 +316,34 @@ public partial class GameManager
             var t = others[ti];
             int n = Mathf.Min(amount, t.coins);
             if (n <= 0) return;
-            ChangePlayerCoins(t, -n);
-            ChangePlayerCoins(player, n);
+            TransferCoins(t, player, n); // las monedas vuelan de las monedas de la víctima a las del que roba
         }, 7);
+    }
+
+    /// <summary>Servidor: avisa a los clientes que la próxima ganancia de monedas de 'to' sale de las monedas de 'from'.</summary>
+    public event System.Action<PlayerData, PlayerData> OnCoinTransfer;
+    private readonly Dictionary<int, int> _coinGainFrom = new Dictionary<int, int>(); // cliente: jugador que gana → jugador de cuyas monedas salen
+
+    /// <summary>Mueve 'n' monedas de 'from' a 'to': la animación sale del contador de monedas de 'from' y llega al de 'to'.</summary>
+    internal void TransferCoins(PlayerData from, PlayerData to, int n)
+    {
+        if (from == null || to == null || n <= 0) return;
+        OnCoinTransfer?.Invoke(from, to); // antes que los cambios de monedas (los RPC llegan en orden)
+        ChangePlayerCoins(from, -n);
+        pendingCoinAnimStartScreenPos = PlayerCoinsScreenPos(from);
+        ChangePlayerCoins(to, n);
+    }
+
+    private Vector2? PlayerCoinsScreenPos(PlayerData p)
+    {
+        if (p == null || UIRegistry.Instance == null || !UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out var board) || board == null) return null;
+        var t = board.GetCoinsWorldTransform();
+        return t != null ? WorldToScreenPoint(t.position) : (Vector2?)null;
+    }
+
+    internal void Network_MirrorCoinTransfer(PlayerData from, PlayerData to)
+    {
+        if (from != null && to != null) _coinGainFrom[to.playerId] = from.playerId;
     }
 
     /// <summary>Forever Alone (2): mira la carta de la cima de un mazo.</summary>
@@ -367,7 +397,7 @@ public partial class GameManager
         if (players == null) return false;
         foreach (var p in players)
         {
-            if (p == null) continue;
+            if (p == null || p.health <= 0 || IsRoundOneDead(p)) continue; // los objetos de un jugador muerto no se recargan
             foreach (var item in p.activeItems)
                 if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) return true;
         }

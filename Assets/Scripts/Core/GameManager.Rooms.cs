@@ -152,10 +152,11 @@ public partial class GameManager
     public const int BaseTreasurePrice = 10;
 
     /// <summary>Precio que paga 'buyer' por un tesoro (tienda o mazo): 10, o 5 si el jugador activo compra con Blessing of Steam.</summary>
-    public int GetTreasurePrice(PlayerData buyer)
+    /// <summary>Precio de un tesoro. fromDeck = comprar la cima del mazo a ciegas: Blessing of Steam solo rebaja los objetos de la tienda.</summary>
+    public int GetTreasurePrice(PlayerData buyer, bool fromDeck = false)
     {
         int price = BaseTreasurePrice;
-        if (currentRoom != null && currentRoom.roomPassive == RoomPassive.ShopDiscount5 && (buyer == null || buyer == GetCurrentPlayer()))
+        if (!fromDeck && currentRoom != null && currentRoom.roomPassive == RoomPassive.ShopDiscount5 && (buyer == null || buyer == GetCurrentPlayer()))
             price -= 5;
         return Mathf.Max(0, price);
     }
@@ -267,6 +268,7 @@ public partial class GameManager
     {
         if (NetworkPrototypeHelper.IsRemoteClient) return;
         if (rewardPlayer == null || currentRoom == null) return;
+        if (rewardPlayer.health <= 0) return; // ya está muerto: se mantiene la habitación actual
         if (currentRoom.roomDiscardAtEndOfTurn) return; // las habitaciones que se descartan al final del turno no se pueden cambiar
         if (_roomPrompt != null) return; // ya hay una consulta abierta: cubre esta muerte también
         var prompt = new RoomPrompt { player = rewardPlayer, deadline = float.MaxValue };
@@ -279,14 +281,16 @@ public partial class GameManager
         yield return new WaitForSeconds(1.3f); // deja ver la recompensa
         // Esperar a que termine la cadena (y su panel) y cualquier tirada: la consulta no debe aparecer en medio de los efectos
         float waited = 0f;
-        while (waited < 20f && (Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsDiceRolling || (ChainUI.Instance != null && ChainUI.Instance.IsActive)))
+        while (waited < 20f && (Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsDiceRolling || (ChainUI.Instance != null && ChainUI.Instance.IsActive) || _deathPenaltyInProgress))
         {
+            // Murió mientras se resolvían los efectos (p.ej. el monstruo al morir le hizo daño): no se pregunta, se mantiene la habitación
+            if (prompt.player == null || prompt.player.health <= 0) { if (_roomPrompt == prompt) CloseRoomPrompt(); yield break; }
             waited += Time.unscaledDeltaTime;
             yield return null;
         }
         if (waited > 0f) yield return new WaitForSeconds(0.4f);
         if (_roomPrompt != prompt) yield break;
-        if (currentRoom == null) { CloseRoomPrompt(); yield break; }
+        if (currentRoom == null || prompt.player == null || prompt.player.health <= 0) { CloseRoomPrompt(); yield break; }
         PauseTurnTimer();
         prompt.timerPaused = true;
         prompt.shown = true;
@@ -328,6 +332,7 @@ public partial class GameManager
     private void UpdateRoomPromptTimeout()
     {
         var pr = _roomPrompt;
+        if (pr != null && pr.player != null && pr.player.health <= 0) { CloseRoomPrompt(); return; } // murió con la consulta abierta: se mantiene la habitación
         if (pr != null && pr.shown && Time.unscaledTime > pr.deadline) AnswerRoomChange(pr.player, false);
     }
 
@@ -424,6 +429,7 @@ public partial class GameManager
             int bonus = 0;
             foreach (var it in p.passiveItems) bonus += MaxHealthBonusOf(it);
             foreach (var it in p.activeItems) bonus += MaxHealthBonusOf(it);
+            bonus += p.tempHealthBonus; // The Lovers / The Chariot: +N♥ hasta el final del turno
             int delta = bonus - p.maxHealthBonusApplied;
             if (delta == 0) continue;
             p.maxHealthBonusApplied = bonus;
@@ -556,8 +562,8 @@ public partial class GameManager
     {
         if (p == null) return;
         var candidates = new List<CardData>();
-        foreach (var c in p.activeItems) if (c != null && !c.isEternal && c.cardType != CardType.Soul) candidates.Add(c);
-        foreach (var c in p.passiveItems) if (c != null && !c.isEternal && c.cardType != CardType.Soul) candidates.Add(c);
+        foreach (var c in p.activeItems) if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul) candidates.Add(c);
+        foreach (var c in p.passiveItems) if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul) candidates.Add(c);
         if (candidates.Count == 0) return;
         var item = candidates[UnityEngine.Random.Range(0, candidates.Count)];
 

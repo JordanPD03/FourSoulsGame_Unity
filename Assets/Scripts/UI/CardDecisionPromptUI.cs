@@ -68,6 +68,23 @@ public class CardDecisionPromptUI : MonoBehaviour
         _root.SetAsLastSibling();
     }
 
+    /// <summary>Para los demás jugadores: una carta revelada a todos (Cheese Grater), sin botones.</summary>
+    public void ShowReveal(CardData card, string message)
+    {
+        if (!EnsureUI()) return;
+        _answered = true;
+        _onAnswer = null;
+        SetCompact(false);
+        _title.text = message;
+        _rootImage.raycastTarget = false;
+        _waitDeadline = Time.unscaledTime + 40f;
+        SetCard(card);
+        if (_pickRow != null) _pickRow.SetActive(false);
+        if (_buttonsRow != null) _buttonsRow.SetActive(false);
+        _root.gameObject.SetActive(true);
+        _root.SetAsLastSibling();
+    }
+
     /// <summary>Para los demás jugadores: solo el aviso (y la carta no se muestra).</summary>
     public void ShowWaiting(string message)
     {
@@ -325,7 +342,7 @@ public class CardDecisionPromptUI : MonoBehaviour
     }
 
     /// <summary>Opciones de texto (botones); las que tienen enabled=false salen en gris y no se pueden pulsar. Sin cancelar: si se agota el tiempo el servidor responde -1.</summary>
-    public void ShowChoice(string title, string[] labels, bool[] enabled, Action<int> onPick, Sprite[] icons = null)
+    public void ShowChoice(string title, string[] labels, bool[] enabled, Action<int> onPick, Sprite[] icons = null, int columns = 0, Color[] colors = null)
     {
         if (!EnsureUI() || labels == null) return;
         _answered = false;
@@ -338,11 +355,39 @@ public class CardDecisionPromptUI : MonoBehaviour
         if (_yesButton != null) _yesButton.SetActive(false);
         if (_buttonsRow != null) _buttonsRow.SetActive(false);
         foreach (Transform child in _pickRow.transform) Destroy(child.gameObject);
+        // columns > 0 (Chaos Card: 2): las opciones van en una cuadrícula de filas en vez de una sola fila
+        Transform gridCol = null; Transform curRow = null;
+        if (columns > 0 && labels.Length > columns)
+        {
+            var colGO = new GameObject("Grid", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            colGO.transform.SetParent(_pickRow.transform, false);
+            var vg = colGO.GetComponent<VerticalLayoutGroup>();
+            vg.spacing = 24f; vg.childAlignment = TextAnchor.MiddleCenter;
+            vg.childControlWidth = true; vg.childControlHeight = true;
+            vg.childForceExpandWidth = false; vg.childForceExpandHeight = false;
+            gridCol = colGO.transform;
+        }
         for (int i = 0; i < labels.Length; i++)
         {
             int index = i;
             bool on = enabled == null || i >= enabled.Length || enabled[i];
-            var label = AddButton(_pickRow.transform, labels[i], on ? new Color(0.2f, 0.45f, 0.75f, 1f) : new Color(0.38f, 0.38f, 0.4f, 1f), () => AnswerPick(index, onPick));
+            Transform parent = _pickRow.transform;
+            if (gridCol != null)
+            {
+                if (i % columns == 0)
+                {
+                    var rowGO = new GameObject("Row", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+                    rowGO.transform.SetParent(gridCol, false);
+                    var hg = rowGO.GetComponent<HorizontalLayoutGroup>();
+                    hg.spacing = 30f; hg.childAlignment = TextAnchor.MiddleCenter;
+                    hg.childControlWidth = true; hg.childControlHeight = true;
+                    hg.childForceExpandWidth = false; hg.childForceExpandHeight = false;
+                    curRow = rowGO.transform;
+                }
+                parent = curRow;
+            }
+            Color baseColor = colors != null && i < colors.Length ? colors[i] : new Color(0.2f, 0.45f, 0.75f, 1f); // color propio por opción (Flush!: monstruos rojo, tienda amarillo)
+            var label = AddButton(parent, labels[i], on ? baseColor : new Color(0.38f, 0.38f, 0.4f, 1f), () => AnswerPick(index, onPick));
             var btn = label.transform.parent.GetComponent<Button>();
             btn.interactable = on;
             label.fontSize = labels.Length > 4 ? 44f : 36f;
@@ -431,12 +476,8 @@ public class CardDecisionPromptUI : MonoBehaviour
         _root = rootGO.GetComponent<RectTransform>();
         _root.SetParent(canvas.transform, false);
         // Por encima del panel de la cadena y demás paneles: nunca queda tapado ni mezclado con otro texto
-        var ocv = rootGO.AddComponent<Canvas>();
-        ocv.overrideSorting = true;
-        // También por encima de la mano del jugador (canvas en la capa "UI", orden 10000): si no, las cartas tapaban los botones
-        try { ocv.sortingLayerName = "UI"; } catch { }
-        ocv.sortingOrder = 10100;
-        rootGO.AddComponent<GraphicRaycaster>();
+        // También por encima de la mano del jugador (sigue su orden aunque cambie): si no, las cartas tapaban los botones
+        AboveHandCanvas.Apply(rootGO, 100);
         _root.anchorMin = _root.anchorMax = new Vector2(0.5f, 0.5f);
         _root.pivot = new Vector2(0.5f, 0.5f);
         _root.anchoredPosition = Vector2.zero;

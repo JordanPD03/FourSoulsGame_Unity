@@ -249,6 +249,7 @@ public class DiscardBrowserUI : MonoBehaviour
         var rootGO = new GameObject("DiscardBrowser", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         _root = rootGO.GetComponent<RectTransform>();
         _root.SetParent(canvas.transform, false);
+        AboveHandCanvas.Apply(rootGO, 80); // por encima de la mano: las cartas no tapan sus botones
         _root.anchorMin = new Vector2(0f, 0.1f);
         _root.anchorMax = new Vector2(0f, 0.9f);
         _root.pivot = new Vector2(0f, 0.5f);

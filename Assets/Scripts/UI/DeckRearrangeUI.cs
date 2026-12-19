@@ -254,6 +254,7 @@ public class DeckRearrangeUI : MonoBehaviour
             typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
         _root = rootGO.GetComponent<RectTransform>();
         _root.SetParent(canvas.transform, false);
+        AboveHandCanvas.Apply(rootGO, 80); // por encima de la mano: las cartas no tapan sus botones
         _root.anchorMin = _root.anchorMax = new Vector2(0.5f, 0.5f);
         _root.pivot = new Vector2(0.5f, 0.5f);
         _root.anchoredPosition = Vector2.zero;

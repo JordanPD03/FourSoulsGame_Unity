@@ -15,6 +15,8 @@ public class RechargeItemPromptEffect : CardEffect
 
     /// <summary>Jugada desde la mano (Lil Battery): solo si hay algún objeto gastado que recargar.</summary>
     public override bool CanPlayNow(GameManager gameManager) => gameManager == null || gameManager.HasRechargeableItem();
+    /// <summary>Como disparador (Charged Baby, The Left Hand): no entra en la cadena si no hay nada gastado que recargar.</summary>
+    public override bool CanTrigger(GameManager gameManager, PlayerData owner) => gameManager == null || gameManager.HasRechargeableItem();
 
     public override string GetDescription() => ownItemsOnly ? "Recarga uno de los objetos que controles" : "Recarga un objeto";
 }

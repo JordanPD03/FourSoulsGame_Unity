@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
 
 /// <summary>
@@ -58,6 +59,8 @@ public partial class GameManager
         {
             link.resolve = () =>
             {
+                // El jugador activo murió: el evento no hace nada y va al descarte (PlacedSpecialRoutine lo descarta)
+                if (active == null || active.health <= 0) return true;
                 if (c.onRevealEffects != null)
                     foreach (var fx in c.onRevealEffects) fx?.Execute(active, c, this, null);
                 return true;
@@ -67,6 +70,8 @@ public partial class GameManager
         {
             link.resolve = () =>
             {
+                // El jugador activo murió (p.ej. revelada al morir en combate): nadie la entrega, se descarta (PlacedSpecialRoutine la manda al descarte)
+                if (active == null || active.health <= 0) return true;
                 var options = new List<PlayerData>();
                 foreach (var p in players) if (p != null && p.health > 0) options.Add(p);
                 if (options.Count == 0) options.Add(active);
@@ -140,18 +145,28 @@ public partial class GameManager
         StartCoroutine(RunWhenChainIdleRoutine(then));
     }
 
+    // Reposiciones de espacios de monstruo pendientes (puede salir un evento/maldición): el turno no termina hasta que se coloquen
+    private int _idleActionsPending;
+    internal bool MonsterRefillPending => _idleActionsPending > 0 || _specialsInProgress > 0;
+
     private IEnumerator RunWhenChainIdleRoutine(Action then)
     {
-        yield return null;
-        int idleFrames = 0;
-        while (idleFrames < 3) // sin límite de tiempo (pruebas)
+        _idleActionsPending++;
+        try
         {
-            bool busy = Chain.IsRunning || Chain.IsResolving || IsCardDecisionOpen || _rollsInFlight > 0 || _specialsInProgress > 0 || _roomPrompt != null; // _roomPrompt: la pregunta de pasar de habitación se responde antes de reponer
-            idleFrames = busy ? 0 : idleFrames + 1;
             yield return null;
+            int idleFrames = 0;
+            while (idleFrames < 3) // sin límite de tiempo (pruebas)
+            {
+                bool busy = Chain.IsRunning || Chain.IsResolving || IsCardDecisionOpen || _rollsInFlight > 0 || _specialsInProgress > 0 || _roomPrompt != null; // _roomPrompt: la pregunta de pasar de habitación se responde antes de reponer
+                idleFrames = busy ? 0 : idleFrames + 1;
+                yield return null;
+            }
+            yield return new WaitForSeconds(0.4f); // pausa para ver el resultado antes de revelar la siguiente
+            try { then?.Invoke(); }
+            catch (Exception ex) { Debug.LogError($"[GameManager] RunWhenChainIdle: {ex}"); }
         }
-        yield return new WaitForSeconds(0.4f); // pausa para ver el resultado antes de revelar la siguiente
-        then?.Invoke();
+        finally { _idleActionsPending = Mathf.Max(0, _idleActionsPending - 1); }
     }
 
     // Eventos/maldiciones reveladas al llenar los espacios iniciales: se apartan y se devuelven al mazo (en posiciones al azar) al terminar
@@ -175,7 +190,78 @@ public partial class GameManager
         if (target == null || curse == null) return;
         curse.isPassive = true;
         curse.isEternal = true;
+        // Sale del espacio de monstruos y vuela a la carta de personaje de quien la recibe; al llegar queda en su tablero
+        MonsterSlot from = null;
+        if (MonsterSlotManager.Instance != null)
+            foreach (var s in MonsterSlotManager.Instance.GetAllSlots())
+                if (s != null && s.CurrentMonster == curse) { from = s; break; }
+        if (from == null) { GrantLootAsItem(target, curse); return; }
+        Vector3 start = from.transform.position;
+        if (from.HasOverlay()) from.RemoveTopMonsterOnly(); else from.ClearMonster();
+        NotifyMonsterSlotContentChanged(from);
+        OnCurseFlight?.Invoke(target, curse, start);
+        StartCoroutine(Busy(GiveCurseFlightRoutine(target, curse, start)));
+    }
+
+    /// <summary>Servidor: una maldición vuela de un espacio de monstruos a un jugador (para animarlo en los clientes).</summary>
+    public event Action<PlayerData, CardData, Vector3> OnCurseFlight;
+
+    private IEnumerator GiveCurseFlightRoutine(PlayerData target, CardData curse, Vector3 start)
+    {
+        yield return StartCoroutine(CurseFlightVisual(target, curse, start));
         GrantLootAsItem(target, curse);
+    }
+
+    internal void Network_MirrorCurseFlight(PlayerData target, CardData curse, Vector3 start)
+    {
+        if (target == null || curse == null) return;
+        StartCoroutine(CurseFlightVisual(target, curse, start));
+    }
+
+    private IEnumerator CurseFlightVisual(PlayerData target, CardData curse, Vector3 start)
+    {
+        var cam = Camera.main;
+        Sprite front = curse.frontSprite;
+        if (front == null && !string.IsNullOrEmpty(curse.frontSpritePath)) front = Resources.Load<Sprite>(curse.frontSpritePath);
+        if (cam == null || front == null) yield break;
+        start.z = 0f;
+        Vector3 end = start;
+        PlayerBoardDisplay board = null;
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(target.playerId, out board) && board != null)
+            end = board.characterCardRenderer != null ? board.characterCardRenderer.transform.position : board.transform.position;
+        end.z = 0f;
+
+        var go = new GameObject("CurseFlight");
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = front;
+        sr.sortingLayerID = TopSortingLayerId();
+        sr.sortingOrder = 2500;
+        float worldH = cam.orthographic ? cam.orthographicSize * 2f : 10f;
+        float spriteH = Mathf.Max(0.01f, front.bounds.size.y);
+        float baseScale = worldH * 0.17f / spriteH; // tamaño aproximado de una carta en un espacio de monstruos
+        go.transform.position = start;
+        go.transform.localScale = Vector3.one * baseScale;
+        try
+        {
+            Vector3 mid = (start + end) * 0.5f;
+            mid.y += worldH * 0.1f;
+            var seq = DOTween.Sequence().SetUpdate(true);
+            seq.Append(go.transform.DOScale(baseScale * 1.15f, 0.2f).SetEase(Ease.OutBack));            // se levanta del espacio
+            seq.Append(go.transform.DOPath(new[] { start, mid, end }, 0.7f, PathType.CatmullRom, PathMode.Full3D).SetEase(Ease.InOutQuad));
+            seq.Join(go.transform.DOScale(baseScale * 0.6f, 0.7f).SetEase(Ease.InQuad));
+            seq.Join(go.transform.DORotate(new Vector3(0f, 0f, -12f), 0.7f).SetEase(Ease.InOutQuad));
+            seq.Append(sr.DOFade(0f, 0.15f));
+            yield return seq.WaitForCompletion();
+            if (board != null && board.characterCardRenderer != null)
+            {
+                var ch = board.characterCardRenderer.transform;
+                ch.DOPunchScale(Vector3.one * 0.12f, 0.35f, 6, 0.6f).SetUpdate(true); // golpe en la carta de personaje al recibirla
+            }
+        }
+        finally
+        {
+            if (go != null) Destroy(go);
+        }
     }
 
     internal bool AnyCurseInPlay()
@@ -324,19 +410,34 @@ public partial class GameManager
     }
 
     /// <summary>La tirada ya se resolvió (y, si era de ataque, su daño ya se aplicó): ahora reaccionan los monstruos con efecto global.</summary>
+    // Disparadores de "cada vez que un jugador tire un N" aún por salir: el combate no aplica el golpe ni deja volver a tirar hasta que salgan
+    private int _rollGlobalsPending;
+    internal bool RollGlobalsPending => _rollGlobalsPending > 0;
+
     private IEnumerator FireRollGlobalsAfterResolution(PlayerData roller, int value, bool attackRoll, List<CardData> monsters = null)
     {
-        int serial = _turnSerial;
-        yield return null;
-        yield return null;
-        // Esperar a que la cadena y cualquier interacción pendiente terminen, y a que el combate aplique el resultado
-        while (((_chain != null && _chain.ResolutionHold != null && _chain.ResolutionHold()) || (attackRoll && (combatIsRolling || _pvpRolling))))
+        _rollGlobalsPending++;
+        try
         {
+            int serial = _turnSerial;
             yield return null;
+            yield return null;
+            // Esperar a que la cadena termine las interacciones pendientes. En combate contra un monstruo estos efectos van ANTES
+            // del golpe (el combate los espera); en un ataque a un jugador, después de aplicar su resultado
+            while ((_chain != null && _chain.ResolutionHold != null && _chain.ResolutionHold()) || (attackRoll && _pvpRolling))
+                yield return null;
+            if (serial != _turnSerial) yield break; // el turno ya terminó (p.ej. murió y pagó penalizaciones): el efecto "hasta el final del turno" no pasa al siguiente
+            FireRollGlobalsNow(roller, value, attackRoll, monsters);
         }
-        if (attackRoll) yield return new WaitForSeconds(0.9f); // el daño al monstruo/jugador se anima antes de que reaccione el siguiente efecto
-        if (serial != _turnSerial) yield break; // el turno ya terminó (p.ej. murió y pagó penalizaciones): el efecto "hasta el final del turno" no pasa al siguiente
-        FireMonsterGlobalTriggers(TriggerEvent.OnAnyRoll, roller, new TriggerContext { amount = value, isAttackRoll = attackRoll }, monsters);
+        finally { _rollGlobalsPending = Mathf.Max(0, _rollGlobalsPending - 1); }
+    }
+
+    private void FireRollGlobalsNow(PlayerData roller, int value, bool attackRoll, List<CardData> monsters)
+    {
+        FireMonsterGlobalTriggers(TriggerEvent.OnAnyRoll, roller, new TriggerContext { amount = value, isAttackRoll = attackRoll, roller = roller }, monsters);
+        // Objetos con "cada vez que un jugador tire un N" (Cheese Grater, Charged Baby): de cada jugador, en orden de turno
+        foreach (var p in PlayersInTurnOrder())
+            if (p != null) FireTrigger(TriggerEvent.OnAnyRoll, p, new TriggerContext { amount = value, isAttackRoll = attackRoll, roller = roller });
     }
 
     // ---------------------------------------------------------------- Efectos al morir
@@ -350,7 +451,9 @@ public partial class GameManager
         link.resolve = () =>
         {
             OnPassiveItemTriggered?.Invoke(owner, monster);
-            foreach (var fx in monster.onDeathEffects) fx?.Execute(owner, monster, this, null);
+            NextRollCategory = RollCatReward; // las tiradas de "al morir" son recompensas (amarillo en la cadena)
+            try { foreach (var fx in monster.onDeathEffects) fx?.Execute(owner, monster, this, null); }
+            finally { NextRollCategory = -1; }
             return true;
         };
         PushChainLink(link);
@@ -406,13 +509,15 @@ public partial class GameManager
     // ---------------------------------------------------------------- Fin de turno (maldiciones)
 
     private bool _endTurnTriggersFired;
+    private bool _endOfTurnResolving; // efectos de "al final de tu turno" resolviéndose: sin ventana de respuesta
 
     /// <summary>Al terminar el turno: los efectos de "al final de tu turno" entran en la cadena y el turno espera a que se resuelvan. Devuelve true si hay que esperar.</summary>
     private bool FireEndOfTurnTriggersAndWait(PlayerData ending)
     {
         if (_endTurnTriggersFired || NetworkPrototypeHelper.IsRemoteClient || ending == null) return false;
         _endTurnTriggersFired = true;
-        if (!FireTrigger(TriggerEvent.OnEndOfTurn, ending)) return false;
+        _endOfTurnResolving = true; // antes de apilar: la cadena que arranca ya no abre ventana
+        if (!FireTrigger(TriggerEvent.OnEndOfTurn, ending)) { _endOfTurnResolving = false; return false; }
         StartCoroutine(EndTurnWhenChainIdle());
         return true;
     }
@@ -424,6 +529,7 @@ public partial class GameManager
         {
             yield return null;
         }
+        _endOfTurnResolving = false;
         yield return new WaitForSeconds(0.2f);
         EndCurrentTurn();
     }

@@ -37,6 +37,9 @@ public class RoomUI : MonoBehaviour
     {
         if (!_subscribed) TrySubscribe();
         if (_previewRoot != null && _previewRoot.gameObject.activeSelf && Input.GetKeyDown(KeyCode.Escape)) HidePreview();
+        // Cualquier clic la cierra (aunque otra capa, como una selección de objetivo, tape el botón del fondo)
+        if (_previewRoot != null && _previewRoot.gameObject.activeSelf && Time.unscaledTime - _previewOpenedAt > 0.15f
+            && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1))) HidePreview();
         UpdateButtons();
         if (_cardGO != null && _cardGO.activeSelf) SwapDeckTargetable();
         if (_cardGO != null)
@@ -188,11 +191,25 @@ public class RoomUI : MonoBehaviour
     private bool EnsureButtonsRoot()
     {
         if (_buttonsRoot != null) return true;
-        if (!EnsureOverlay()) return false;
+        // Los botones van en el canvas principal del juego (no en el overlay de la vista previa de la habitación): un
+        // canvas Overlay se dibuja SIEMPRE encima de todo, y tapaba los paneles (almas globales, descarte...). Como
+        // primer hijo del canvas principal, cualquier panel que se abra queda por encima.
+        Transform parent = null;
+        if (CardPreviewUI.Instance != null && CardPreviewUI.Instance.previewContainer != null)
+        {
+            var c = CardPreviewUI.Instance.previewContainer.GetComponentInParent<Canvas>(true);
+            if (c != null) parent = c.rootCanvas.transform;
+        }
+        if (parent == null)
+        {
+            if (!EnsureOverlay()) return false;
+            parent = _overlay.transform;
+        }
 
         var go = new GameObject("RoomAbilityButtons", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
         _buttonsRoot = go.GetComponent<RectTransform>();
-        _buttonsRoot.SetParent(_overlay.transform, false);
+        _buttonsRoot.SetParent(parent, false);
+        _buttonsRoot.SetAsFirstSibling();
         _buttonsRoot.anchorMin = _buttonsRoot.anchorMax = new Vector2(0.5f, 0.5f);
         _buttonsRoot.pivot = new Vector2(0f, 0.5f);
         var v = go.GetComponent<VerticalLayoutGroup>();
