@@ -155,10 +155,15 @@ public partial class GameManager
     /// <summary>Precio de un tesoro. fromDeck = comprar la cima del mazo a ciegas: Blessing of Steam solo rebaja los objetos de la tienda.</summary>
     public int GetTreasurePrice(PlayerData buyer, bool fromDeck = false)
     {
-        int price = BaseTreasurePrice;
+        // Cada descuento de "5¢ menos" (la habitación y cada Steamy Sale!) parte el precio ACTUAL a la mitad, redondeando
+        // hacia arriba: 10 -> 5 -> 3 -> 2 -> 1. Nunca llega a 0.
+        int discounts = 0;
         if (!fromDeck && currentRoom != null && currentRoom.roomPassive == RoomPassive.ShopDiscount5 && (buyer == null || buyer == GetCurrentPlayer()))
-            price -= 5;
-        return Mathf.Max(0, price);
+            discounts++;
+        if (!fromDeck) discounts += SteamySaleCount(buyer);
+        int price = BaseTreasurePrice;
+        for (int i = 0; i < discounts; i++) price = (price + 1) / 2;
+        return Mathf.Max(1, price);
     }
 
     // ---------------------------------------------------------------- Habilidades "$:" de la habitación
@@ -267,6 +272,7 @@ public partial class GameManager
     internal void OnMonsterKilled(PlayerData rewardPlayer)
     {
         if (NetworkPrototypeHelper.IsRemoteClient) return;
+        FireMonsterDiedTriggers(); // The Midas Touch
         if (rewardPlayer == null || currentRoom == null) return;
         if (rewardPlayer.health <= 0) return; // ya está muerto: se mantiene la habitación actual
         if (currentRoom.roomDiscardAtEndOfTurn) return; // las habitaciones que se descartan al final del turno no se pueden cambiar
@@ -399,10 +405,15 @@ public partial class GameManager
     private IEnumerator DealLootRoutine(List<PlayerData> targets, int count)
     {
         float interval = slideDuration + 0.12f;
-        for (int i = 0; i < count; i++)
+        // Two of Clubs: el jugador elegido lootea el doble (por cada copia)
+        var counts = new Dictionary<PlayerData, int>();
+        int rounds = 0;
+        foreach (var p in targets) { if (p == null) continue; int n = count * LootMultiplier(p); counts[p] = n; rounds = Mathf.Max(rounds, n); }
+        for (int i = 0; i < rounds; i++)
         {
             foreach (var p in targets)
             {
+                if (p == null || !counts.TryGetValue(p, out var need) || i >= need) continue;
                 var c = DrawCard(DeckType.Loot, p);
                 if (c == null) continue;
                 if (ShowsHandOf(p)) AddCardToCurrentHandUIWithAnimation(c, p); // mi mano: la carta vuela y se inserta
@@ -527,8 +538,18 @@ public partial class GameManager
         else
         {
             slot.ClearMonster();
-            mgr.DrawMonsterToSlot(slot);
+            NotifyMonsterSlotContentChanged(slot);
+            StartCoroutine(RefillSlotAfterDiscardRoutine(mgr, slot)); // el nuevo aparece cuando el viejo ya llegó al descarte
+            return;
         }
+        NotifyMonsterSlotContentChanged(slot);
+    }
+
+    private IEnumerator RefillSlotAfterDiscardRoutine(MonsterSlotManager mgr, MonsterSlot slot)
+    {
+        yield return new WaitForSeconds(0.75f);
+        if (slot == null || mgr == null || slot.HasMonster()) yield break;
+        mgr.DrawMonsterToSlot(slot);
         NotifyMonsterSlotContentChanged(slot);
     }
 
@@ -537,6 +558,7 @@ public partial class GameManager
     {
         if (p == null || item == null || NetworkPrototypeHelper.IsRemoteClient) return;
         if (!p.activeItems.Contains(item) && !p.passiveItems.Contains(item)) return; // ya no lo tiene (lo robaron/destruyeron)
+        if (TryChestInstead(p, item)) return; // The Chest: se vuelve un alma en vez de destruirse
         Vector3 itemWorldPos = Vector3.zero;
         PlayerBoardDisplay board = null;
         if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(p.playerId, out var b) && b != null)
@@ -566,6 +588,7 @@ public partial class GameManager
         foreach (var c in p.passiveItems) if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul) candidates.Add(c);
         if (candidates.Count == 0) return;
         var item = candidates[UnityEngine.Random.Range(0, candidates.Count)];
+        if (TryChestInstead(p, item)) { GrantTreasureToPlayer(p); return; } // The Chest: no se destruye (se vuelve alma); el tesoro nuevo llega igual
 
         Vector3 itemWorldPos = Vector3.zero;
         PlayerBoardDisplay board = null;

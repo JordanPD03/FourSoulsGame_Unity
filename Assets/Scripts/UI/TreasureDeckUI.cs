@@ -64,6 +64,7 @@ public class TreasureDeckUI : MonoBehaviour
         }
 
         _baseScale = transform.localScale;
+        if (_spriteRenderer != null) TreasurePeekEye.Attach(_spriteRenderer); // There's Options: ojo para mirar la cima
     }
 
     // Para world-space mode (SpriteRenderer)
@@ -89,6 +90,7 @@ public class TreasureDeckUI : MonoBehaviour
         // Verificar que no estemos sobre UI
         if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
             return;
+        if (TreasurePeekEye.HandleDeckClick(transform)) return; // There's Options: el ojo del centro solo muestra la carta
         TryBuyFromDeck();
     }
 

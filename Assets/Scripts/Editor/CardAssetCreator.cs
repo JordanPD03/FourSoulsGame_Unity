@@ -36,18 +36,6 @@ public class CardAssetCreator : MonoBehaviour
         heal1.respectMaxHealth = true;
         AssetDatabase.CreateAsset(heal1, $"{folderPath}/Heal1Heart.asset");
 
-        // Draw 1 Card
-        var draw1 = ScriptableObject.CreateInstance<DrawCardEffect>();
-        draw1.effectName = "Draw 1 Card";
-        draw1.cardCount = 1;
-        AssetDatabase.CreateAsset(draw1, $"{folderPath}/Draw1Card.asset");
-
-        // Draw 2 Cards
-        var draw2 = ScriptableObject.CreateInstance<DrawCardEffect>();
-        draw2.effectName = "Draw 2 Cards";
-        draw2.cardCount = 2;
-        AssetDatabase.CreateAsset(draw2, $"{folderPath}/Draw2Cards.asset");
-
         // Deal 1 Damage
         var damage1 = ScriptableObject.CreateInstance<DealDamageEffect>();
         damage1.effectName = "Deal 1 Damage";
@@ -87,7 +75,6 @@ public class CardAssetCreator : MonoBehaviour
         var gain1Coin = AssetDatabase.LoadAssetAtPath<GainCoinsEffect>("Assets/CardEffects/Gain1Coin.asset");
         var gain3Coins = AssetDatabase.LoadAssetAtPath<GainCoinsEffect>("Assets/CardEffects/Gain3Coins.asset");
         var heal1 = AssetDatabase.LoadAssetAtPath<HealEffect>("Assets/CardEffects/Heal1Heart.asset");
-        var draw1 = AssetDatabase.LoadAssetAtPath<DrawCardEffect>("Assets/CardEffects/Draw1Card.asset");
         var damage2 = AssetDatabase.LoadAssetAtPath<DealDamageEffect>("Assets/CardEffects/Deal2Damage.asset");
 
         if (gain1Coin == null)
@@ -145,7 +132,6 @@ public class CardAssetCreator : MonoBehaviour
         treasureMap.cardType = CardType.Loot;
         treasureMap.description = "Roba 1 carta";
         treasureMap.isSingleUse = true;
-        treasureMap.effects.Add(draw1);
         AssetDatabase.CreateAsset(treasureMap, "Assets/Cards/Loot/Treasure Map.asset");
 
         // === TREASURE CARDS ===

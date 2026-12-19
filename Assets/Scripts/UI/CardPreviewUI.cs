@@ -52,6 +52,16 @@ public partial class CardPreviewUI : MonoBehaviour
     /// Animaciones grandes en pantalla (presentación de almas globales, alma ganada, revelado de tesoro) o pantalla de victoria:
     /// las cartas de la mesa no muestran preview ni se pueden pulsar.
     /// </summary>
+    /// <summary>
+    /// Este jugador tiene abierto un panel en el que tiene que decidir algo (elección, ordenar mazo, descartes, Restock...):
+    /// los avisos automáticos (carta usada, habitación que entra) no se abren encima para no taparle los botones.
+    /// </summary>
+    public static bool LocalPanelOpen =>
+        CardDecisionPromptUI.IsOpen || ShopMultiPicker.IsActive
+        || (DiscardBrowserUI.Instance != null && DiscardBrowserUI.Instance.IsOpen)
+        || (RoomChangePromptUI.Instance != null && RoomChangePromptUI.Instance.IsOpen)
+        || (DeckRearrangeUI.Instance != null && DeckRearrangeUI.Instance.IsOpen);
+
     public static bool BoardInputLocked
     {
         get
@@ -549,7 +559,7 @@ public partial class CardPreviewUI : MonoBehaviour
     {
         _attackTargetPlayer = null;
         // Las habitaciones son horizontales: usan su propia vista previa (con su proporción real)
-        if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null) { RoomUI.Instance.ShowPreview(data); _roomPreviewRedirected = true; return; }
+        if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null) { RoomUI.Instance.ShowPreview(data, 4f); _roomPreviewRedirected = true; return; }
         if (data == null || previewImage == null) return;
         LastShownData = data;
 

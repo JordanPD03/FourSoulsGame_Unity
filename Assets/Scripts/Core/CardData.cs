@@ -98,7 +98,8 @@ public class CardData
     // Diplopia: mientras es copia de otro objeto pasivo, aquí se guarda su estado original (se restaura al final del turno)
     [System.NonSerialized] public CardData copyOriginal;
     [System.NonSerialized] public CardData copySource;
-    [System.NonSerialized] public bool copyPermanent; // Modeling Clay: la copia no termina al final del turno
+    [System.NonSerialized] public bool copyPermanent;
+    [System.NonSerialized] public bool copyOneShot; // Placebo: vuelve a ser él mismo al usar la habilidad copiada // Modeling Clay: la copia no termina al final del turno
     public bool IsTemporaryCopy => copyOriginal != null && !copyPermanent;
     public bool IsClayCopy => copyOriginal != null && copyPermanent;
 
@@ -160,6 +161,7 @@ public class CardData
         copyOriginal = null;
         copySource = null;
         copyPermanent = false;
+        copyOneShot = false;
     }
 
     private static void CopyItemBehaviour(CardData from, CardData to)

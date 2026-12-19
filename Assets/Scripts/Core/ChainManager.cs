@@ -107,7 +107,9 @@ public class ChainManager
 
     private float _extraResolutionDelay;
     /// <summary>Un efecto que reproduce una animación larga (reroll del dado) pide esperarla antes de resolver el siguiente eslabón.</summary>
-    public void AddResolutionDelay(float seconds) { _extraResolutionDelay = Mathf.Max(_extraResolutionDelay, seconds); }
+    // Solo cuenta mientras se resuelve: antes quedaba "guardada" (p. ej. tesoro ganado o dado en el ÚLTIMO eslabón, o fuera de la cadena)
+    // y la siguiente cadena se demoraba varios segundos de más entre dos eslabones
+    public void AddResolutionDelay(float seconds) { if (IsResolving) _extraResolutionDelay = Mathf.Max(_extraResolutionDelay, seconds); }
     public float WindowRemaining => Mathf.Max(0f, _deadline - Now());
 
     // Eventos (en el servidor los dispara el motor; en clientes, los métodos Mirror*)
@@ -256,6 +258,7 @@ public class ChainManager
     public IEnumerator Run()
     {
         IsRunning = true;
+        _extraResolutionDelay = 0f;
         while (VisualHold != null && VisualHold()) yield return null;
 
         // Ventana de respuesta inicial (si alguien puede responder)
@@ -319,6 +322,7 @@ public class ChainManager
             else
             {
                 _reopenWindow = false;
+                _extraResolutionDelay = 0f;
             }
         }
         CurrentLink = null;

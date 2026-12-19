@@ -805,7 +805,7 @@ public partial class GameManager : MonoBehaviour
         }
         if (!CanPerformAction(player, "Buy"))
         {
-            reason = "No puedes comprar ahora"; return false;
+            reason = _purchasesThisTurn >= MaxPurchasesPerTurn(player) ? "Ya compraste este turno" : "No puedes comprar ahora"; return false;
         }
         if (slotIndex < 0 || slotIndex >= shopRevealed.Count)
         {
@@ -834,6 +834,7 @@ public partial class GameManager : MonoBehaviour
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
 
         // Notificar como si se jugara/obtuvo el tesoro para refrescar UIs
+        RegisterPurchase();
         OnCardPlayed?.Invoke(player, card);
         OnTreasurePurchased?.Invoke(player, card, slotIndex);
 
@@ -853,7 +854,7 @@ public partial class GameManager : MonoBehaviour
     {
         bought = null; reason = null;
         if (player == null) { reason = "Jugador inválido"; return false; }
-        if (!CanPerformAction(player, "Buy")) { reason = "No puedes comprar ahora"; return false; }
+        if (!CanPerformAction(player, "Buy")) { reason = _purchasesThisTurn >= MaxPurchasesPerTurn(player) ? "Ya compraste este turno" : "No puedes comprar ahora"; return false; }
         int deckPrice = GetTreasurePrice(player, fromDeck: true);
         if (player.coins < deckPrice) { reason = "No tienes suficientes monedas"; return false; }
 
@@ -864,6 +865,7 @@ public partial class GameManager : MonoBehaviour
         // El tesoro no aparece en el tablero hasta que termina la animación de revelado (la rutina reanuda el refresh)
         if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var buyBoard) && buyBoard != null) buyBoard.SuppressItemRefresh(true);
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
+        RegisterPurchase();
         OnCardPlayed?.Invoke(player, card);
         OnTreasurePurchased?.Invoke(player, card, -1);
         AnimateTreasurePurchaseObserved(card, player, -1); // revelado grande en el centro (los clientes lo reproducen al recibir la compra)
@@ -2008,7 +2010,7 @@ public partial class GameManager : MonoBehaviour
 
     private IEnumerator AnimateItemToDiscardRoutine(CardData item, PlayerData owner, Vector3? startWorldPos = null, float? scaleOverride = null)
     {
-        // Un objeto del tablero va al descarte de SU mazo (un Trinket, aunque sea de Loot, va al de Tesoros); una carta de la mano (tamaño 0.2) va al de su tipo
+        // Un objeto del tablero va al descarte de SU mazo (un Trinket va al de Loot); una carta de la mano (tamaño 0.2) va al de su tipo
         CardType pileType = scaleOverride.HasValue ? item.cardType : ItemDiscardType(item);
         // Obtener el board del jugador para encontrar la posición world-space del item
         PlayerBoardDisplay board = null;
@@ -2382,7 +2384,9 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public void StartPlayerTurn(int playerIndex)
     {
-        _endTurnTriggersFired = false; _endOfTurnResolving = false;
+        _endTurnTriggersFired = false; _endOfTurnResolving = false; _endTurnHandChecked = false;
+        ResetPurchases(); ClearDoubleLoot(); // compras del turno; Two of Clubs dura hasta el final del turno
+        _activeDiedThisTurn = false;
         ClearForcedAttack(); // Monster Manual: solo dura el turno en que se usó
         _turnSerial++;
         deckOnlyAttacks.Clear();
@@ -2590,14 +2594,17 @@ public partial class GameManager : MonoBehaviour
 
         // Regla: al final del turno solo se pueden conservar maxHandSize cartas de Loot; hay que
         // descartar el exceso (el jugador elige) ANTES de pasar de turno.
+        // Orden: primero se descarta el exceso de mano y DESPUÉS se disparan los "al final de tu turno" (Starter Deck: descartas
+        // hasta 10 y luego looteas 2). Lo que se gane en ese momento ya no obliga a descartar otra vez.
         var endingPlayer = GetCurrentPlayer();
-        if (FireEndOfTurnTriggersAndWait(endingPlayer)) return; // maldiciones (Curse of Greed): su efecto se resuelve antes de pasar el turno
-        if (endingPlayer != null && endingPlayer.hand.Count > maxHandSize)
+        if (!_endTurnHandChecked && endingPlayer != null && endingPlayer.hand.Count > maxHandSize)
         {
             turnTimerActive = false;
             StartCoroutine(EndTurnDiscardRoutine(endingPlayer));
             return;
         }
+        _endTurnHandChecked = true;
+        if (FireEndOfTurnTriggersAndWait(endingPlayer)) return; // maldiciones (Curse of Greed): su efecto se resuelve antes de pasar el turno
 
         // Detener temporizador del turno actual
         turnTimerActive = false;
@@ -2610,6 +2617,7 @@ public partial class GameManager : MonoBehaviour
     }
 
     private bool _endTurnDiscardRunning;
+    private bool _endTurnHandChecked; // el exceso de mano de este fin de turno ya se descartó
 
     /// <summary>
     /// Fin de turno con más cartas de Loot que el máximo de mano: el jugador elige una por una cuál
@@ -2688,6 +2696,7 @@ public partial class GameManager : MonoBehaviour
             }
         }
         _endTurnDiscardRunning = false;
+        _endTurnHandChecked = true;
         EndCurrentTurn();
     }
 
@@ -2732,7 +2741,7 @@ public partial class GameManager : MonoBehaviour
         _chain.GetPassers = GetChainPassers;
         _chain.ResolutionHold = () => _deckRearrange != null || _cardDecision != null || _rollsInFlight > 0 || _charEffectBusy > 0 || awaitingLootDiscardSelection;
         _chain.VisualHold = () => TreasureRevealActive;
-        _chain.SuppressWindows = () => _endOfTurnResolving; // efectos de fin de turno: se resuelven sin ventana de respuesta // Wheel of Fortune da un tesoro: la ventana (Cheese Grater...) espera su animación
+        _chain.SuppressWindows = () => _endOfTurnResolving && _specialsInProgress == 0; // un evento revelado (Devil Deal...) siempre deja responder // efectos de fin de turno: se resuelven sin ventana de respuesta // Wheel of Fortune da un tesoro: la ventana (Cheese Grater...) espera su animación
         _chain.IsSomeoneBusy = () => (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
             || (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.HasPendingSelection);
         _chain.OnLinkAdded += (l, i) => OnChainLinkAdded?.Invoke(l, i);
@@ -2774,7 +2783,8 @@ public partial class GameManager : MonoBehaviour
     private List<PlayerData> GetChainPassers()
     {
         var result = new List<PlayerData>();
-        foreach (var p in players) if (p != null && p.health > 0) result.Add(p);
+        // Trinity Shield: quien no puede jugar Loot ni activar nada en este turno pasa solo (no se le pregunta)
+        foreach (var p in players) if (p != null && p.health > 0 && !TrinityShieldBlocks(p)) result.Add(p);
         return result;
     }
 
@@ -2819,6 +2829,21 @@ public partial class GameManager : MonoBehaviour
 
     /// <summary>¿Hay algún eslabón pendiente de uno de estos tipos (null/vacío = cualquiera) que una carta de cancelar pueda apuntar?</summary>
     public bool HasChainLinkTargets() { return HasCancellableLink(null); }
+
+    private ChainLinkKind[] _linkSelectionKinds;
+
+    /// <summary>La próxima selección de eslabón (BeginTargetSelection) solo admite los tipos que cancela la carta/habilidad 'source'.</summary>
+    public void SetLinkSelectionSource(CardData source, int abilityIndex = -1)
+    {
+        _linkSelectionKinds = null;
+        if (source == null) return;
+        IEnumerable<CardEffect> effects = null;
+        if (abilityIndex >= 0 && source.abilities != null && abilityIndex < source.abilities.Count) effects = source.abilities[abilityIndex]?.effects;
+        else if (source.sourceScriptableObject != null) effects = source.sourceScriptableObject.effects;
+        if (effects == null) return;
+        foreach (var e in effects)
+            if (e is CancelLinkEffect cl && cl.allowedKinds != null && cl.allowedKinds.Length > 0) { _linkSelectionKinds = cl.allowedKinds; return; }
+    }
 
     public bool HasCancellableLink(ChainLinkKind[] kinds)
     {
@@ -2876,6 +2901,7 @@ public partial class GameManager : MonoBehaviour
     public bool CanPlayLoot(PlayerData p)
     {
         if (p == null || p.health <= 0) return false;
+        if (TrinityShieldBlocks(p)) return false; // Trinity Shield: en el turno de su dueño nadie más juega Loot
         if (ChainBlocksPlays) return false;
         var current = GetCurrentPlayer();
         if (current == p)
@@ -2929,6 +2955,7 @@ public partial class GameManager : MonoBehaviour
         p.blankCardPending = (flags & 2) != 0;
         p.compostPending = (flags & 4) != 0 ? 1 : 0;
         p.crystalBallNumber = (flags >> 4) & 7;
+        p.doubleLootStacks = (flags >> 8) & 3;
         p.damageReduceTo1 = (flags & 128) != 0;
         p.extraTurns = extraTurns;
         p.damagePrevention = damagePrevent;
@@ -3234,10 +3261,12 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public bool BeginTargetSelection(HashSet<TargetType> allowed, Action<TargetSelection> onChosen)
     {
+        var kinds = _linkSelectionKinds; // No!: solo habilidades de objetos (las cartas de Loot no se resaltan ni se pueden elegir)
+        _linkSelectionKinds = null;
         if (allowed != null && allowed.Contains(TargetType.ChainLink))
         {
             if (ChainUI.Instance == null) return false;
-            ChainUI.Instance.BeginLinkSelection(linkId => onChosen?.Invoke(TargetSelection.ForChainLink(linkId)));
+            ChainUI.Instance.BeginLinkSelection(linkId => onChosen?.Invoke(TargetSelection.ForChainLink(linkId)), kinds);
             return true;
         }
         if (TargetingManager.Instance == null) return false;
@@ -3642,6 +3671,7 @@ public partial class GameManager : MonoBehaviour
 
         // Debug.Log("[GameManager] Esta carta requiere objetivo. Iniciando selección...");
         OnTargetingStarted?.Invoke(player, card);
+        SetLinkSelectionSource(card);
         BeginTargetSelection(allowed, (selection) =>
         {
             // Ejecutar efectos con el objetivo seleccionado y finalizar el juego de carta
@@ -3752,8 +3782,10 @@ public partial class GameManager : MonoBehaviour
                     return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress;
             
             case "Buy":
-                    // Prohibido durante combate y mientras haya algo en la cadena (o una decisión/tirada pendiente)
-                    return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress && !ActionsBlockedByChain;
+                    // Prohibido durante combate y mientras haya algo en la cadena (o una decisión/tirada pendiente).
+                    // Regla: 1 compra por turno (tienda o mazo); There's Options da una más.
+                    return currentPhase == GamePhase.Action && !isInCombat && !pvpInProgress && !ActionsBlockedByChain
+                        && _purchasesThisTurn < MaxPurchasesPerTurn(player);
             
             default:
                 return false;
@@ -3866,6 +3898,7 @@ public partial class GameManager : MonoBehaviour
         RevertTemporaryAttackBuffs();
         RevertTempDiceBuffs();
         RevertItemCopies(); // Diplopia: deja de ser copia al final del turno
+        ClearDoubleLoot(); // Two of Clubs: dura hasta el final del turno
         foreach (var pl in players) if (pl != null && (pl.tempRollBonus != 0 || pl.damagePrevention != 0 || pl.damageInstanceCap != 0 || pl.tempHealthBonus != 0 || pl.unlimitedLootPlays || pl.blankCardPending || (pl.tempRollBuffs != null && pl.tempRollBuffs.Count > 0))) { pl.tempRollBonus = 0; pl.damagePrevention = 0; pl.damageInstanceCap = 0; pl.tempHealthBonus = 0; pl.unlimitedLootPlays = false; pl.blankCardPending = false; if (pl.tempRollBuffs != null) pl.tempRollBuffs.Clear(); OnPlayerLootStateChanged?.Invoke(pl); }
         ClearAllDamageShields();
 
@@ -3978,10 +4011,10 @@ public partial class GameManager : MonoBehaviour
         };
     }
 
-    /// <summary>Pila de descarte de un OBJETO del tablero: los Trinkets (Loot que no se gasta) van al descarte de Tesoros.</summary>
+    /// <summary>Pila de descarte de un OBJETO del tablero: la de su tipo (los Trinkets van siempre al descarte de Loot, de la mano o del tablero).</summary>
     internal static CardType ItemDiscardType(CardData c)
     {
-        return c != null && c.cardType == CardType.Loot && !c.isSingleUse ? CardType.Treasure : (c != null ? c.cardType : CardType.Loot);
+        return c != null ? c.cardType : CardType.Loot;
     }
 
     private List<CardData> GetDiscardPile(CardType cardType)
@@ -4271,7 +4304,7 @@ public partial class GameManager : MonoBehaviour
     // a ejecutar la lógica real (p.ej. no llama TryBuyFromShopSlot); solo refleja
     // el resultado que el servidor ya calculó.
     internal void Network_MirrorPhase(GamePhase phase) { currentPhase = phase; OnPhaseChanged?.Invoke(phase); }
-    internal void Network_MirrorTurn(int playerIndex) { currentPlayerIndex = playerIndex; OnPlayerTurnChanged?.Invoke(playerIndex); }
+    internal void Network_MirrorTurn(int playerIndex) { currentPlayerIndex = playerIndex; _purchasesThisTurn = 0; OnPlayerTurnChanged?.Invoke(playerIndex); }
     internal void Network_MirrorCardDrawn(PlayerData p, CardData c) { if (p != null && c != null) p.hand.Add(c); OnCardDrawn?.Invoke(p, c); }
     internal void Network_MirrorHandCountChanged(int playerIndex, int newCount)
     {
@@ -4291,10 +4324,7 @@ public partial class GameManager : MonoBehaviour
         // pero si NO se agrega también a la lista real (lootDiscard/treasureDiscard/monsterDiscard),
         // cualquier RefreshTop() posterior en este cliente (p.ej. tras limpiar la supresión de
         // visuals) vuelve a leer la pila como vacía, porque esa lista nunca se pobló aquí.
-        // Un Trinket que está en el TABLERO del jugador (se destruye/descarta como objeto) va al descarte de Tesoros
-        CardType mirrorType = c.cardType;
-        if (p != null && c.cardType == CardType.Loot && !c.isSingleUse
-            && (p.activeItems.Exists(x => x != null && x.cardId == c.cardId) || p.passiveItems.Exists(x => x != null && x.cardId == c.cardId))) mirrorType = CardType.Treasure;
+        CardType mirrorType = c.cardType; // los Trinkets van siempre al descarte de Loot (de la mano o del tablero)
         var discardPile = GetDiscardPile(mirrorType);
         if (!discardPile.Contains(c)) discardPile.Add(c);
 
@@ -4455,6 +4485,7 @@ public partial class GameManager : MonoBehaviour
         if (p == null) return;
         p.souls++;
         AddSoulCardIfNew(p, c);
+        MirrorItemBecameSoul(p, c);
         OnSoulCollected?.Invoke(p, c);
     }
     internal void Network_MirrorPlayerDamaged(PlayerData p) { OnPlayerDamaged?.Invoke(p); }
@@ -4585,6 +4616,7 @@ public partial class GameManager : MonoBehaviour
     public bool CanActivateItem(PlayerData owner, CardData item)
     {
         if (owner == null || item == null) return false;
+        if (TrinityShieldBlocks(owner)) return false; // Trinity Shield
         if (ChainBlocksPlays) return false;
         // Debe ser un tesoro activo del propietario
         bool owned = owner.activeItems.Contains(item);
@@ -4648,6 +4680,7 @@ public partial class GameManager : MonoBehaviour
         }
 
         OnTargetingStarted?.Invoke(owner, item);
+        SetLinkSelectionSource(item);
         BeginTargetSelection(allowed, (selection) =>
         {
             ResolveActiveItemWithTarget(owner, item, selection);
@@ -4696,6 +4729,7 @@ public partial class GameManager : MonoBehaviour
         if (item.itemActivationType != ItemActivationType.PaidActive) item.isReady = false; // los objetos de paga no se tapean
         OnCardPlayed?.Invoke(owner, item);
         OnItemActivated?.Invoke(owner, item);
+        FireItemActivatedTriggers(owner, item);
 
         var link = new ChainLink
         {
@@ -4713,6 +4747,7 @@ public partial class GameManager : MonoBehaviour
                 Debug.LogWarning($"[Items] {item.cardName} no tiene efectos asociados (SO null)");
             }
             OnItemStateChanged?.Invoke(owner, item);
+            ConsumeOneShotCopy(owner, item); // Placebo: usada la habilidad copiada, vuelve a ser Placebo
             return true;
         };
         PushChainLink(link);
@@ -4829,6 +4864,7 @@ public partial class GameManager : MonoBehaviour
     public bool CanActivateAbility(PlayerData owner, CardData item, int abilityIndex)
     {
         if (owner == null || item == null || item.abilities == null) return false;
+        if (TrinityShieldBlocks(owner)) return false; // Trinity Shield: ni objetos ni la carta de personaje (su efecto también juega Loot)
         if (ChainBlocksPlays) return false; // solo se puede activar dentro de una ventana de respuesta
         if (abilityIndex < 0 || abilityIndex >= item.abilities.Count) return false;
         bool owned = owner.activeItems.Contains(item) || owner.passiveItems.Contains(item);
@@ -4919,6 +4955,7 @@ public partial class GameManager : MonoBehaviour
         }
 
         OnTargetingStarted?.Invoke(owner, item);
+        SetLinkSelectionSource(item, abilityIndex);
         BeginTargetSelection(allowed, (selection) =>
         {
             ResolveAbilityWithTarget(owner, item, abilityIndex, selection);
@@ -4965,7 +5002,39 @@ public partial class GameManager : MonoBehaviour
             });
             return;
         }
+        // Descartar Loot como costo (Smelter): si tiene más cartas de las que hay que pagar, elige cuáles en el abanico
+        if (ability.costType == ItemActivationCostType.DiscardLoot && LootInHand(owner).Count > ability.costAmount)
+        {
+            StartCoroutine(Busy(DiscardLootCostRoutine(owner, item, abilityIndex, ability, selection)));
+            return;
+        }
         PayAbilityCost(owner, item, ability);
+        PushAbilityLink(owner, item, abilityIndex, ability, selection);
+    }
+
+    private System.Collections.IEnumerator DiscardLootCostRoutine(PlayerData owner, CardData item, int abilityIndex, ItemAbility ability, TargetSelection selection)
+    {
+        for (int n = 0; n < ability.costAmount; n++)
+        {
+            var loot = LootInHand(owner);
+            if (loot.Count == 0) break;
+            CardData pick = null;
+            if (loot.Count == 1) pick = loot[0];
+            else yield return StartCoroutine(PickHandCardRoutine(owner, 2, c => pick = c));
+            if (pick == null || !owner.hand.Contains(pick)) pick = loot[loot.Count - 1]; // sin respuesta: la última
+            // Igual que Mom's Box: el evento de la pena de muerte saca la carta de la mano del cliente y la hace volar al descarte
+            Vector3? startPos = TryGetPlayerHandWorldPosition(owner);
+            int handIndex = owner.hand.IndexOf(pick);
+            DiscardCard(owner, pick);
+            OnDeathPenaltyLootDiscarded?.Invoke(owner, pick, handIndex);
+            if (!IsLocalPlayer(owner))
+            {
+                if (startPos.HasValue) AnimateItemToDiscard(pick, owner, startPos.Value, 0.2f);
+                else ResumeDiscardVisuals(pick.cardType, refreshNow: true);
+            }
+            yield return new WaitForSeconds(slideDuration + 0.3f);
+        }
+        if (!owner.activeItems.Contains(item) && !owner.passiveItems.Contains(item)) yield break;
         PushAbilityLink(owner, item, abilityIndex, ability, selection);
     }
 
@@ -4977,6 +5046,7 @@ public partial class GameManager : MonoBehaviour
         }
         OnCardPlayed?.Invoke(owner, item);
         OnItemActivated?.Invoke(owner, item);
+        FireItemActivatedTriggers(owner, item);
 
         var link = new ChainLink
         {
@@ -4994,6 +5064,7 @@ public partial class GameManager : MonoBehaviour
             }
             // Contadores/alma/tapeo pudieron cambiar al resolver: sincronizar a los demás
             OnItemStateChanged?.Invoke(owner, item);
+            ConsumeOneShotCopy(owner, item); // Placebo: usada la habilidad copiada, vuelve a ser Placebo
             return true;
         };
         PushChainLink(link);
@@ -5090,10 +5161,10 @@ public partial class GameManager : MonoBehaviour
     }
 
     /// <summary>Llamado por RearrangeDeckTopEffect al resolver la habilidad (solo servidor). El mazo ya fue elegido como objetivo.</summary>
-    public void BeginDeckRearrange(PlayerData owner, DeckType deck, CardData source = null, bool pickOne = false)
+    public void BeginDeckRearrange(PlayerData owner, DeckType deck, CardData source = null, bool pickOne = false, int count = 0)
     {
         if (owner == null || _deckRearrange != null) return;
-        var cards = PeekDeckTop(deck, DeckPeekCount);
+        var cards = PeekDeckTop(deck, count > 0 ? count : DeckPeekCount);
         if (cards.Count == 0) { Debug.Log("[GameManager] Sleight of Hand: el mazo elegido está vacío."); return; }
         _deckRearrange = new DeckRearrangeSession { player = owner, deck = deck, peeked = cards, pickOne = pickOne, deadline = Time.unscaledTime + DeckRearrangeTimeoutSeconds };
         PauseTurnTimer();
@@ -5407,6 +5478,7 @@ public partial class GameManager : MonoBehaviour
         // Rags (que robó 2 tesoros).
         if (player.health <= 0 && oldHealth > 0)
         {
+            if (player == GetCurrentPlayer()) _activeDiedThisTurn = true;
             OnPlayerDied?.Invoke(player);
             FireOtherPlayerDeathTriggers(player); // The Left Hand...
             FireTrigger(TriggerEvent.OnOwnerDeath, player); // Baby Haunt: se da a otro jugador antes de las penalizaciones
@@ -6179,6 +6251,8 @@ public partial class GameManager : MonoBehaviour
 
         // Orden de las penalizaciones: 1) carta de Loot, 2) objeto (tesoro), 3) moneda (con animación).
 
+        var shadow = ShadowOwnerFor(player); // Shadow: otro jugador elige el objeto y se queda el Loot y las ¢ que este pierda
+
         // 1) Descartar 1 carta de Loot de la mano (selección del jugador si es posible)
         CardData lootToDiscard = null;
         var lootOptions = new System.Collections.Generic.List<CardData>();
@@ -6197,6 +6271,7 @@ public partial class GameManager : MonoBehaviour
             // 2.5s la liberaba a la fuerza — por eso nunca se veía ninguna animación acá).
             Vector3? autoLootStartPos = TryGetPlayerHandWorldPosition(player);
             int autoLootHandIndex = player.hand.IndexOf(autoLoot);
+            if (shadow != null) { yield return StartCoroutine(ShadowTakeLootRoutine(shadow, player, autoLoot)); goto ShadowLootDone; }
             DiscardCard(player, autoLoot);
             OnDeathPenaltyLootDiscarded?.Invoke(player, autoLoot, autoLootHandIndex);
             // Si el jugador que murió es el jugador LOCAL de este proceso, PlayerHandUI.
@@ -6248,7 +6323,11 @@ public partial class GameManager : MonoBehaviour
                 // Fallback: última carta de Loot si no se pudo seleccionar
                 lootToDiscard = lootOptions[lootOptions.Count - 1];
             }
-            if (lootToDiscard != null)
+            if (lootToDiscard != null && shadow != null && player.hand.Contains(lootToDiscard))
+            {
+                yield return StartCoroutine(ShadowTakeLootRoutine(shadow, player, lootToDiscard));
+            }
+            else if (lootToDiscard != null)
             {
                 Vector3? lootStartPos = TryGetPlayerHandWorldPosition(player);
                 int lootHandIndex = player.hand.IndexOf(lootToDiscard);
@@ -6284,6 +6363,7 @@ public partial class GameManager : MonoBehaviour
             }
         }
 
+        ShadowLootDone: ;
         // 3) Descartar 1 objeto controlado no eterno (activo o pasivo) - selección interactiva
         // Construir lista de opciones válidas (excluyendo almas y eternos)
         var validItems = new System.Collections.Generic.List<CardData>();
@@ -6295,7 +6375,18 @@ public partial class GameManager : MonoBehaviour
         {
             if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul) validItems.Add(c);
         }
-        if (validItems.Count == 1)
+        if (shadow != null && validItems.Count > 1)
+        {
+            // Shadow: lo elige su dueño; luego se destruye como si fuera el único elegible
+            CardData shadowPick = null;
+            yield return StartCoroutine(ShadowPickItemRoutine(shadow, player, validItems, c => shadowPick = c));
+            validItems = new System.Collections.Generic.List<CardData> { shadowPick };
+        }
+        if (validItems.Count == 1 && TryChestInstead(player, validItems[0]))
+        {
+            // The Chest: en vez de destruirse se convierte en un alma
+        }
+        else if (validItems.Count == 1)
         {
             // Auto-descartar si hay exactamente un objeto válido
             var item = validItems[0];
@@ -6384,6 +6475,7 @@ public partial class GameManager : MonoBehaviour
                 }
             }
 
+            if (itemToDiscard != null && TryChestInstead(player, itemToDiscard)) itemToDiscard = null; // The Chest: se vuelve alma
             if (itemToDiscard != null)
             {
                 // ANTES de quitar el item, obtener su posición en el tablero
@@ -6438,7 +6530,12 @@ public partial class GameManager : MonoBehaviour
 
         // 3) Perder 1 moneda si tiene: al final, con la animación de la moneda yendo del jugador al
         // mazo de Loot (pequeña espera para que no se pise con el vuelo de la carta/objeto anterior).
-        if (player.coins > 0)
+        if (player.coins > 0 && shadow != null)
+        {
+            yield return new WaitForSeconds(0.6f);
+            TransferCoins(player, shadow, 1); // Shadow: la moneda que pierde va a su dueño
+        }
+        else if (player.coins > 0)
         {
             yield return new WaitForSeconds(0.6f);
             Vector2? lootPileScreen = TryGetDiscardPileScreenCenter(CardType.Loot);

@@ -646,6 +646,11 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnCoinTransfer += Server_OnCoinTransfer;
         gm.OnForcedAttackChanged += Server_OnForcedAttackChanged;
         gm.OnSoulStolen += Server_OnSoulStolen;
+        gm.OnVoteBadges += Server_OnVoteBadges;
+        gm.OnDetonatorVote += Server_OnDetonatorVote;
+        gm.OnVoteProgress += Server_OnVoteProgress;
+        gm.OnDeckTopToBottom += Server_OnDeckTopToBottom;
+        gm.OnPurchasesChanged += Server_OnPurchasesChanged;
         gm.OnPlayerAttackChanged += Server_OnPlayerAttackChanged;
         gm.OnMonsterAttackChanged += Server_OnMonsterAttackChanged;
         gm.OnMonsterDiceChanged += Server_OnMonsterDiceChanged;
@@ -728,6 +733,11 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnCoinTransfer -= Server_OnCoinTransfer;
         gm.OnForcedAttackChanged -= Server_OnForcedAttackChanged;
         gm.OnSoulStolen -= Server_OnSoulStolen;
+        gm.OnVoteBadges -= Server_OnVoteBadges;
+        gm.OnDetonatorVote -= Server_OnDetonatorVote;
+        gm.OnVoteProgress -= Server_OnVoteProgress;
+        gm.OnDeckTopToBottom -= Server_OnDeckTopToBottom;
+        gm.OnPurchasesChanged -= Server_OnPurchasesChanged;
         gm.OnPlayerAttackChanged -= Server_OnPlayerAttackChanged;
         gm.OnMonsterAttackChanged -= Server_OnMonsterAttackChanged;
         gm.OnMonsterDiceChanged -= Server_OnMonsterDiceChanged;
@@ -1082,6 +1092,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
         Debug.Log($"[NetworkGameBridge][DIAG] BeginRemoteTargetingClientRpc: iniciando selección local de objetivo para '{card.cardName}'.");
         var unhookCancel = HookRemoteTargetingCancel();
+        GameManager.Instance.SetLinkSelectionSource(card);
         GameManager.Instance.BeginTargetSelection(allowed, (selection) =>
         {
             unhookCancel();
@@ -1162,7 +1173,8 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     private CardData FindOwnedActiveItem(PlayerData player, int cardId)
     {
-        return player?.activeItems.Find(c => c != null && c.cardId == cardId);
+        // También los pasivos: tienen habilidades de pago (The Poop) y contadores que se replican
+        return player?.activeItems.Find(c => c != null && c.cardId == cardId) ?? player?.passiveItems.Find(c => c != null && c.cardId == cardId);
     }
 
     [ServerRpc(RequireOwnership = false)]
@@ -1221,6 +1233,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
         Debug.Log($"[NetworkGameBridge][DIAG] BeginRemoteItemTargetingClientRpc: iniciando selección local de objetivo para '{card.cardName}'.");
         var unhookCancel = HookRemoteTargetingCancel();
+        GameManager.Instance.SetLinkSelectionSource(card);
         GameManager.Instance.BeginTargetSelection(allowed, (selection) =>
         {
             unhookCancel();
@@ -1353,6 +1366,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
         Debug.Log($"[NetworkGameBridge][DIAG] BeginRemoteAbilityTargetingClientRpc: iniciando selección local de objetivo para '{card.cardName}' habilidad {abilityIndex}.");
         var unhookCancel = HookRemoteTargetingCancel();
+        GameManager.Instance.SetLinkSelectionSource(card, abilityIndex);
         GameManager.Instance.BeginTargetSelection(allowed, (selection) =>
         {
             unhookCancel();
@@ -1998,7 +2012,9 @@ public partial class NetworkGameBridge : NetworkBehaviour
                 || kind == GameManager.KindContractDestroy || kind == GameManager.KindContractSteal || kind == GameManager.KindChaosDestroyItem
                 || kind == GameManager.KindDecoySwap || kind == GameManager.KindDiplopiaPick
                 || kind == GameManager.KindGlassCannon || kind == GameManager.KindFingerMine || kind == GameManager.KindFingerTheirs
-                || kind == GameManager.KindMonstrosTooth || kind == GameManager.KindModelingClay)
+                || kind == GameManager.KindMonstrosTooth || kind == GameManager.KindModelingClay
+                || kind == GameManager.KindDetonatorVote || kind == GameManager.KindPayToPlay || kind == GameManager.KindRestock || kind == GameManager.KindPlacebo
+                || kind == GameManager.KindShadowItem || kind == GameManager.KindD20Item)
             {
                 itemOptions = new List<KeyValuePair<PlayerData, CardData>>();
                 foreach (var id in optionIds) { if (id < 0) continue; var kv = gm.DecodeItemOption(id); if (kv.Key != null && kv.Value != null) itemOptions.Add(kv); } // < 0: slots de la tienda (The Devil)
@@ -2007,7 +2023,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
             {
                 // opciones de texto: no hay lista de cartas/jugadores, solo (conjunto, extra)
             }
-            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18 || kind == GameManager.KindJudgementPlayer || kind == GameManager.KindChaosKillPlayer || kind == GameManager.KindShovelPlayer)
+            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18 || kind == GameManager.KindJudgementPlayer || kind == GameManager.KindChaosKillPlayer || kind == GameManager.KindShovelPlayer || kind == GameManager.KindRazorBlade || kind == GameManager.KindD4Player || kind == GameManager.KindTwoOfClubs)
             {
                 playerOptions = new List<PlayerData>();
                 foreach (var id in optionIds) playerOptions.Add(gm.GetPlayer(id)); // en este caso los ids son índices de jugador
@@ -2624,7 +2640,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void Server_OnPlayerLootStateChanged(PlayerData p)
     {
         if (p == null) return;
-        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, p.tempRollBonus, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap, p.tempHealthBonus, p.extraTurns, (p.unlimitedLootPlays ? 1 : 0) | (p.blankCardPending ? 2 : 0) | (p.compostPending > 0 ? 4 : 0) | (Mathf.Clamp(p.crystalBallNumber, 0, 7) << 4) | (p.damageReduceTo1 ? 128 : 0));
+        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, p.tempRollBonus, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap, p.tempHealthBonus, p.extraTurns, (p.unlimitedLootPlays ? 1 : 0) | (p.blankCardPending ? 2 : 0) | (p.compostPending > 0 ? 4 : 0) | (Mathf.Clamp(p.crystalBallNumber, 0, 7) << 4) | (p.damageReduceTo1 ? 128 : 0) | (Mathf.Clamp(p.doubleLootStacks, 0, 3) << 8));
     }
 
     /// <summary>Estado de un objeto tras RESOLVER su eslabón (contadores, alma, tapeo) — sin repetir el aviso de "carta usada".</summary>
@@ -2721,7 +2737,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void Server_OnItemCopyChanged(PlayerData owner, CardData item, CardData src)
     {
         if (!IsServer || owner == null || item == null) return;
-        ItemCopyClientRpc(PlayerIndex(owner), item.cardId, src != null ? src.cardId : -1, item.IsClayCopy);
+        ItemCopyClientRpc(PlayerIndex(owner), item.cardId, src != null ? src.cardId : -1, item.IsClayCopy ? 1 : item.copyOneShot ? 2 : 0);
     }
 
     // Monster Manual: monstruo que el jugador activo debe atacar (-1: ninguno)
@@ -2739,6 +2755,67 @@ public partial class NetworkGameBridge : NetworkBehaviour
     }
 
     // Mom's Shovel: a un jugador le robaron un alma (no va al descarte)
+    private void Server_OnVoteBadges(int[] codes, int[] counts) { if (IsServer) VoteBadgesClientRpc(codes, counts); }
+
+    [ClientRpc]
+    private void VoteBadgesClientRpc(int[] codes, int[] counts)
+    {
+        if (IsServer) return;
+        GameManager.Instance.Network_MirrorVoteBadges(codes, counts);
+    }
+
+    private void Server_OnDeckTopToBottom(int deck) { if (IsServer) DeckTopToBottomClientRpc(deck); }
+
+    private void Server_OnPurchasesChanged(int n) { if (IsServer) PurchasesClientRpc(n); }
+
+    [ClientRpc]
+    private void PurchasesClientRpc(int n)
+    {
+        if (IsServer) return;
+        GameManager.Instance.Network_MirrorPurchases(n);
+    }
+
+    /// <summary>There's Options: un cliente pulsó el ojo del mazo de Tesoros.</summary>
+    [ServerRpc(RequireOwnership = false)]
+    public void RequestTreasurePeekServerRpc(ServerRpcParams rpcParams = default)
+    {
+        if (!TryGetSenderPlayer(rpcParams, out var player)) return;
+        GameManager.Instance.BeginTreasurePeek(player);
+    }
+
+    [ClientRpc]
+    private void DeckTopToBottomClientRpc(int deck)
+    {
+        if (IsServer) return;
+        GameManager.Instance.Network_MirrorDeckTopToBottom(deck);
+    }
+
+    private void Server_OnVoteProgress(int voted, int total) { if (IsServer) VoteProgressClientRpc(voted, total); }
+
+    [ClientRpc]
+    private void VoteProgressClientRpc(int voted, int total)
+    {
+        if (IsServer) return;
+        GameManager.Instance.ShowVoteProgressLocal(voted, total);
+    }
+
+    private void Server_OnDetonatorVote(int[] codes) { if (IsServer) DetonatorVoteClientRpc(codes != null, codes ?? new int[0]); }
+
+    /// <summary>Remote Detonator: abre (o cierra) la votación simultánea en cada cliente.</summary>
+    [ClientRpc]
+    private void DetonatorVoteClientRpc(bool open, int[] codes)
+    {
+        if (IsServer) return;
+        GameManager.Instance.BeginDetonatorVoteLocal(open ? codes : null);
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    public void DetonatorVoteServerRpc(int code, ServerRpcParams rpcParams = default)
+    {
+        if (!TryGetSenderPlayer(rpcParams, out var player)) return;
+        GameManager.Instance.SubmitDetonatorVote(player, code);
+    }
+
     private void Server_OnSoulStolen(PlayerData victim, CardData soul)
     {
         if (!IsServer || victim == null) return;
@@ -2766,11 +2843,11 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     /// <summary>Diplopia: el objeto pasa a ser copia de srcCardId (o deja de serlo con -1).</summary>
     [ClientRpc]
-    private void ItemCopyClientRpc(int playerIndex, int itemCardId, int srcCardId, bool permanent)
+    private void ItemCopyClientRpc(int playerIndex, int itemCardId, int srcCardId, int copyMode)
     {
         if (IsServer) return;
         var gm = GameManager.Instance;
-        gm.Network_MirrorItemCopy(gm.GetPlayer(playerIndex), itemCardId, srcCardId >= 0 ? ResolveCard(srcCardId) : null, permanent);
+        gm.Network_MirrorItemCopy(gm.GetPlayer(playerIndex), itemCardId, srcCardId >= 0 ? ResolveCard(srcCardId) : null, copyMode);
     }
 
     [ClientRpc]
@@ -2825,6 +2902,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         if (card == null || CardPreviewUI.Instance == null) return;
         _announceKeyPlayer = idx;
         _announceKeyCard = card.cardId;
+        if (CardPreviewUI.LocalPanelOpen) return; // estoy decidiendo algo en un panel: el aviso no se abre encima
         CardPreviewUI.Instance.ShowCardData(card, grayscale: false);
         if (_announceHideRoutine != null) StopCoroutine(_announceHideRoutine);
         _announceHideRoutine = StartCoroutine(HideAnnounceAfterDelay(TargetingAnnounceHoldSeconds));
@@ -2864,6 +2942,66 @@ public partial class NetworkGameBridge : NetworkBehaviour
     }
 
     /// <summary>Engancha la cancelación local (ESC/click derecho) del targeting remoto; devuelve cómo desengancharla.</summary>
+    // ---------------------------------------------------------------- Objetivo genérico (Placebo...)
+
+    private System.Action<TargetSelection> _remoteTargetCb;
+    private ulong _remoteTargetClient;
+
+    /// <summary>Servidor: pide al cliente de 'player' que elija un objetivo. false si ese jugador no es un cliente remoto.</summary>
+    public bool RequestRemoteTarget(PlayerData player, CardData source, HashSet<TargetType> allowed, System.Action<TargetSelection> onChosen)
+    {
+        if (!IsServer || player == null || source == null) return false;
+        var cid = GetClientIdForPlayerIndex(PlayerIndex(player));
+        if (!cid.HasValue || cid.Value == NetworkManager.Singleton.LocalClientId) return false;
+        if (_remoteTargetCb != null) { var old = _remoteTargetCb; _remoteTargetCb = null; old(null); }
+        _remoteTargetCb = onChosen;
+        _remoteTargetClient = cid.Value;
+        var ids = new List<int>(); foreach (var t in allowed) ids.Add((int)t);
+        RemoteTargetClientRpc(source.cardId, ids.ToArray(), new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { cid.Value } } });
+        BeginTargetingAnnounce(PlayerIndex(player), source);
+        return true;
+    }
+
+    [ClientRpc]
+    private void RemoteTargetClientRpc(int cardId, int[] allowedTargetTypes, ClientRpcParams rpcParams = default)
+    {
+        if (IsServer) return;
+        var card = ResolveCard(cardId);
+        var allowed = new HashSet<TargetType>();
+        foreach (var t in allowedTargetTypes) allowed.Add((TargetType)t);
+        GameManager.Instance.BeginTargetLocal(card, allowed, sel =>
+        {
+            if (sel == null) { RemoteTargetServerRpc(-1, -1, -1, -1); return; }
+            int pIdx = sel.targetPlayer != null ? sel.targetPlayer.playerId : -1;
+            int slotIdx = -1;
+            if (sel.targetType == TargetType.Monster && sel.targetMonsterCard != null && MonsterSlotManager.Instance != null)
+                slotIdx = MonsterSlotManager.Instance.GetAllSlots().FindIndex(s => s.CurrentMonster == sel.targetMonsterCard);
+            RemoteTargetServerRpc((int)sel.targetType, pIdx, slotIdx, sel.targetType == TargetType.Deck ? (int)sel.targetDeck : sel.targetLinkId);
+        });
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    private void RemoteTargetServerRpc(int targetTypeInt, int targetPlayerIndex, int targetMonsterSlotIndex, int targetLinkId, ServerRpcParams rpcParams = default)
+    {
+        if (_remoteTargetCb == null || rpcParams.Receive.SenderClientId != _remoteTargetClient) return;
+        var cb = _remoteTargetCb;
+        _remoteTargetCb = null;
+        EndTargetingAnnounce();
+        if (targetTypeInt < 0) { cb(null); return; }
+        var selection = new TargetSelection { targetType = (TargetType)targetTypeInt };
+        switch (selection.targetType)
+        {
+            case TargetType.Deck: selection.targetDeck = (DeckType)targetLinkId; break;
+            case TargetType.ChainLink: selection.targetLinkId = targetLinkId; break;
+            case TargetType.Player: selection.targetPlayer = targetPlayerIndex >= 0 ? GameManager.Instance.GetPlayer(targetPlayerIndex) : null; break;
+            case TargetType.Monster:
+                var slots = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
+                if (slots != null && targetMonsterSlotIndex >= 0 && targetMonsterSlotIndex < slots.Count) selection.targetMonsterCard = slots[targetMonsterSlotIndex].CurrentMonster;
+                break;
+        }
+        cb(selection);
+    }
+
     private System.Action HookRemoteTargetingCancel()
     {
         System.Action h = null;
@@ -2909,7 +3047,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
             return;
         }
         Debug.Log($"[NetworkGameBridge][DIAG] ShowCardUsedAnnounce: playerIndex={playerIndex}, carta='{card.cardName}', IsServer={IsServer}, LocalPlayerIndex={LocalPlayerIndex}, hideRoutineActivaAntes={(_announceHideRoutine != null)}");
-        CardPreviewUI.Instance.ShowCardData(card, grayscale: false);
+        if (!CardPreviewUI.LocalPanelOpen) CardPreviewUI.Instance.ShowCardData(card, grayscale: false); // con un panel de decisión abierto, solo el vuelo
 
         // Animar la carta volando desde la mano del jugador que la usó hasta la pila de
         // descarte, en simultáneo con el aviso. Se reutiliza AnimateItemToDiscard (ya existe

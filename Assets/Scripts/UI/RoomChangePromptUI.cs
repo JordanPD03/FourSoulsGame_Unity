@@ -11,6 +11,7 @@ public class RoomChangePromptUI : MonoBehaviour
     public static RoomChangePromptUI Instance { get; private set; }
 
     private RectTransform _root;
+    public bool IsOpen => _root != null && _root.gameObject.activeSelf;
     private TextMeshProUGUI _title;
     private bool _answered;
     private GameObject _buttonsRow;

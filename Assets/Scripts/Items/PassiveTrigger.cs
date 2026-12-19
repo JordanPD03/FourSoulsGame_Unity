@@ -17,6 +17,8 @@ public enum TriggerEvent
     OnOwnerDeath = 11,      // murió el dueño, antes de pagar las penalizaciones (Baby Haunt)
     OnWouldDie = 7,         // el dueño iba a morir: reemplazo (Broken Ankh); ctx.amount = daño, ctx.applyGain(daño final)
     OnRollMade = 12,        // CUALQUIER jugador acaba de tirar (antes de resolverse la tirada; ctx.amount = cara del dado, ctx.roller). Dad's Lost Coin
+    OnItemActivated = 13,   // el dueño activó un objeto (↷ o $) (Shiny Rock)
+    OnMonsterDied = 14,     // murió un monstruo (cualquiera, lo mate quien lo mate) (The Midas Touch)
 }
 
 /// <summary>

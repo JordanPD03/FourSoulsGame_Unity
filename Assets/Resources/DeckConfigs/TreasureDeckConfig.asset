@@ -15,22 +15,18 @@ MonoBehaviour:
   deckName: Treasure Deck
   deckType: 1
   cards:
-  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000002c, type: 2}
+  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000005a, type: 2}
     quantity: 1
-  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000002d, type: 2}
+  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000005b, type: 2}
     quantity: 1
-  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000002e, type: 2}
+  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000005c, type: 2}
     quantity: 1
-  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000002f, type: 2}
+  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000005d, type: 2}
     quantity: 1
-  - card: {fileID: 11400000, guid: 7a45c0de000000000000000000000030, type: 2}
+  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000005e, type: 2}
     quantity: 1
-  - card: {fileID: 11400000, guid: 7a45c0de000000000000000000000031, type: 2}
+  - card: {fileID: 11400000, guid: 7a45c0de00000000000000000000005f, type: 2}
     quantity: 1
-  - card: {fileID: 11400000, guid: 7a45c0de000000000000000000000032, type: 2}
+  - card: {fileID: 11400000, guid: 7a45c0de000000000000000000000060, type: 2}
     quantity: 1
-  - card: {fileID: 11400000, guid: 7a45c0de000000000000000000000033, type: 2}
-    quantity: 1
-  - card: {fileID: 11400000, guid: 7a45c0de000000000000000000000034, type: 2}
-    quantity: 1
-  totalCards: 9
+  totalCards: 7

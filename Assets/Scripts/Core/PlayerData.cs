@@ -59,6 +59,8 @@ public class PlayerData
     public int compostPending = 0;
     /// <summary>Crystal Ball: número elegido para la próxima tirada (0 = ninguno). Se replica.</summary>
     public int crystalBallNumber = 0;
+    /// <summary>Two of Clubs: copias activas este turno (cada una duplica lo que lootea). Se replica.</summary>
+    public int doubleLootStacks = 0;
     /// <summary>The Sun: turnos extra que jugará al terminar el actual.</summary>
     public int extraTurns = 0;
     /// <summary>Solo servidor: de qué cartas viene cada bufo de tirada (cada una sale como eslabón en la cadena tras tirar).</summary>

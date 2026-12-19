@@ -509,6 +509,8 @@ public partial class GameManager
     // ---------------------------------------------------------------- Fin de turno (maldiciones)
 
     private bool _endTurnTriggersFired;
+    private bool _activeDiedThisTurn; // el jugador del turno murió durante su turno
+    private bool _triggerCursesOnly;  // FireTrigger: solo las maldiciones (fin del turno de un jugador muerto)
     private bool _endOfTurnResolving; // efectos de "al final de tu turno" resolviéndose: sin ventana de respuesta
 
     /// <summary>Al terminar el turno: los efectos de "al final de tu turno" entran en la cadena y el turno espera a que se resuelvan. Devuelve true si hay que esperar.</summary>
@@ -516,8 +518,15 @@ public partial class GameManager
     {
         if (_endTurnTriggersFired || NetworkPrototypeHelper.IsRemoteClient || ending == null) return false;
         _endTurnTriggersFired = true;
+        // Murió en su turno: sus objetos no activan "al final de tu turno", pero sus maldiciones sí
+        // (solo las que aún tiene: si la perdió con esa muerte ya no está entre sus cartas)
+        bool died = _activeDiedThisTurn || ending.health <= 0;
         _endOfTurnResolving = true; // antes de apilar: la cadena que arranca ya no abre ventana
-        if (!FireTrigger(TriggerEvent.OnEndOfTurn, ending)) { _endOfTurnResolving = false; return false; }
+        _triggerCursesOnly = died;
+        bool fired;
+        try { fired = FireTrigger(TriggerEvent.OnEndOfTurn, ending); }
+        finally { _triggerCursesOnly = false; }
+        if (!fired) { _endOfTurnResolving = false; return false; }
         StartCoroutine(EndTurnWhenChainIdle());
         return true;
     }

@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
+using UnityEngine.UI;
 
 /// <summary>
 /// Trinkets (Loot que se vuelve objeto) y efectos pasivos con disparador: cuando ocurre un evento (ganar monedas, inicio de
@@ -80,6 +82,7 @@ public partial class GameManager
             foreach (var item in ordered)
             {
                 if (item == null || item.passiveTriggers == null) continue;
+                if (_triggerCursesOnly && !IsCurse(item)) continue;
                 foreach (var trig in item.passiveTriggers)
                 {
                     if (trig == null || trig.trigger != ev || trig.effects == null || trig.effects.Count == 0) continue;
@@ -450,8 +453,16 @@ public partial class GameManager
             for (int i = 0; i < names.Length; i++) { labels[i] = (disc ? "Descarte de " : "Mazo de ") + names[i]; enabled[i] = !disc || DiscardHasCards(i); } // un descarte vacío no se puede elegir
             if (disc) { title = "The Curse\n<size=60%>Elige un descarte: su carta de la cima vuelve a la cima de su mazo</size>"; waitText = "está eligiendo un descarte..."; }
             else if (extra == 1) { title = "Forever Alone\n<size=60%>Elige un mazo: mira la carta de su cima</size>"; waitText = "está eligiendo un mazo para mirar..."; }
+            else if (extra == 3) { title = "Sack Head\n<size=60%>Elige un mazo: mira la carta de su cima</size>"; waitText = "está eligiendo un mazo para mirar (Sack Head)..."; }
             else if (extra == 2) { title = "Cheese Grater\n<size=60%>Elige un mazo: revela la carta de su cima</size>"; waitText = "está eligiendo un mazo para revelar su cima (Cheese Grater)..."; }
             else { title = "The Curse\n<size=60%>Elige un mazo: su carta de la cima va al descarte</size>"; waitText = "está eligiendo un mazo..."; }
+            return;
+        }
+        if (setId == ChoiceSetSacredHeart)
+        {
+            title = "Sacred Heart\n<size=60%>Sacaste un 1: ¿lo cambias a un 6?</size>";
+            labels = new[] { "Dejar el 1", "Cambiar a 6" }; enabled = new[] { true, true };
+            waitText = "está decidiendo si cambia su 1 por un 6 (Sacred Heart)...";
             return;
         }
         if (setId == ChoiceSetGodhead)
@@ -514,13 +525,15 @@ public partial class GameManager
             waitText = "está eligiendo qué hacer con Chaos Card...";
             return;
         }
-        if (setId == ChoiceSetMonster || setId == ChoiceSetMonsterKill || setId == ChoiceSetMonsterManual)
+        if (setId == ChoiceSetMonster || setId == ChoiceSetMonsterKill || setId == ChoiceSetMonsterManual || setId == ChoiceSetSpiderMod || setId == ChoiceSetD10)
         {
             labels = new string[16]; enabled = new bool[16];
             for (int i = 0; i < 16; i++) { labels[i] = $"Monstruo {i + 1}"; enabled[i] = (extra & (1 << i)) != 0; } // extra: máscara de espacios de monstruo elegibles
             title = "Elige un monstruo";
-            waitText = setId == ChoiceSetMonsterKill ? "está eligiendo qué monstruo matar (Chaos Card)..."
-                : setId == ChoiceSetMonsterManual ? "está eligiendo qué monstruo hay que atacar (Monster Manual)..." : "está eligiendo un monstruo...";
+            waitText = setId == ChoiceSetMonsterKill ? "está eligiendo qué monstruo matar..."
+                : setId == ChoiceSetMonsterManual ? "está eligiendo qué monstruo hay que atacar (Monster Manual)..."
+                : setId == ChoiceSetSpiderMod ? "está decidiendo si reemplaza un monstruo (Spider Mod)..."
+                : setId == ChoiceSetD10 ? "está decidiendo dónde poner la cima del mazo de monstruos (The D10)..." : "está eligiendo un monstruo...";
             return;
         }
         if (setId == ChoiceSetTemperance)
@@ -585,12 +598,14 @@ public partial class GameManager
         OnCardDecisionChanged?.Invoke(d.player, d.card, false);
         CardDecisionPromptUI.Instance?.Hide();
         ItemBoardPicker.CancelIfActive();
+        ShopMultiPicker.CancelIfActive();
         PlayerBoardPicker.CancelIfActive();
         DeckBoardPicker.CancelIfActive();
         DiscardPileBoardPicker.CancelIfActive();
         MonsterBoardPicker.CancelIfActive();
         int count = d.kind == 4 ? d.choiceCountCache : d.itemOptions != null ? d.itemOptions.Count + (d.shopSlotOptions != null ? d.shopSlotOptions.Count : 0) : d.options != null ? d.options.Count : (d.playerOptions != null ? d.playerOptions.Count : 0);
-        if (d.kind == 14) { int ti = index / 100, mi = index % 100; if (index < 0 || ti >= d.swapTheirCount || mi >= d.options.Count - d.swapTheirCount) index = -1; }
+        if (d.kind == KindRestock) { if (index < 0) index = -1; } // máscara de bits de los espacios elegidos
+        else if (d.kind == 14) { int ti = index / 100, mi = index % 100; if (index < 0 || ti >= d.swapTheirCount || mi >= d.options.Count - d.swapTheirCount) index = -1; }
         else if (index < 0 || index >= count) index = -1;
         if (index >= 0 && d.kind == 4) { BuildChoiceSet(d.choiceSetId, d.choiceExtra, out _, out _, out var en, out _); if (!en[index]) index = -1; } // una opción en gris no se puede elegir
         try { d.onPick(index); }
@@ -648,7 +663,7 @@ public partial class GameManager
                     cicons = new Sprite[clabels.Length];
                     for (int ci = 0; ci < cicons.Length; ci++) cicons[ci] = DiceFaceSprite(ci + 1);
                 }
-                else if (rawIds[0] == ChoiceSetGodhead) cicons = new[] { DiceFaceSprite(1), DiceFaceSprite(6) };
+                else if (rawIds[0] == ChoiceSetGodhead || rawIds[0] == ChoiceSetSacredHeart) cicons = new[] { DiceFaceSprite(1), DiceFaceSprite(6) };
                 if (rawIds[0] == ChoiceSetDiscard)
                 {
                     // Elegir un descarte: directamente en el tablero, solo los que tienen carta
@@ -657,7 +672,8 @@ public partial class GameManager
                 else if (rawIds[0] == ChoiceSetDeck)
                 {
                     // Elegir un mazo: directamente en el tablero (como Sleight of Hand)
-                    string dprompt = rawIds[1] == 1 ? "Forever Alone: elige un mazo para mirar" : rawIds[1] == 2 ? "Cheese Grater: elige un mazo para revelar su cima" : "The Curse: elige un mazo";
+                    string dprompt = rawIds[1] == 1 ? "Forever Alone: elige un mazo para mirar" : rawIds[1] == 2 ? "Cheese Grater: elige un mazo para revelar su cima"
+                        : rawIds[1] == 3 ? "Sack Head: elige un mazo para mirar su cima" : "The Curse: elige un mazo";
                     if (!DeckBoardPicker.Begin(dprompt, RequestAnswerCardPick)) RequestAnswerCardPick(-1);
                 }
                 else if (rawIds[0] == ChoiceSetHangedDeck)
@@ -665,11 +681,13 @@ public partial class GameManager
                     // The Hanged Man: se elige en el tablero; solo resaltan los mazos que aún no se miraron
                     if (!DeckBoardPicker.Begin("The Hanged Man: elige qué mazo mirar (clic derecho: terminar)", RequestAnswerCardPick, cenabled)) RequestAnswerCardPick(-1);
                 }
-                else if (rawIds[0] == ChoiceSetMonster || rawIds[0] == ChoiceSetMonsterKill || rawIds[0] == ChoiceSetMonsterManual)
+                else if (rawIds[0] == ChoiceSetMonster || rawIds[0] == ChoiceSetMonsterKill || rawIds[0] == ChoiceSetMonsterManual || rawIds[0] == ChoiceSetSpiderMod || rawIds[0] == ChoiceSetD10)
                 {
                     // Bob's Brain / Chaos Card / Monster Manual: elegir el monstruo directamente en el tablero (solo resaltan los elegibles)
-                    string mp = rawIds[0] == ChoiceSetMonsterKill ? "Chaos Card: elige un monstruo para matarlo"
-                        : rawIds[0] == ChoiceSetMonsterManual ? "Monster Manual: elige el monstruo que el jugador activo debe atacar" : "Elige un monstruo: recibe 1 de daño";
+                    string mp = rawIds[0] == ChoiceSetMonsterKill ? "Elige un monstruo para matarlo"
+                        : rawIds[0] == ChoiceSetMonsterManual ? "Monster Manual: elige el monstruo que el jugador activo debe atacar"
+                        : rawIds[0] == ChoiceSetSpiderMod ? "Spider Mod: elige un monstruo para descartarlo y reemplazarlo (clic derecho: no)"
+                        : rawIds[0] == ChoiceSetD10 ? "The D10: elige el espacio donde va la cima del mazo de monstruos (clic derecho: no)" : "Elige un monstruo: recibe 1 de daño";
                     if (!MonsterBoardPicker.Begin(mp, RequestAnswerCardPick, cenabled)) RequestAnswerCardPick(-1);
                 }
                 else
@@ -747,6 +765,42 @@ public partial class GameManager
                     : "Modeling Clay: elige un objeto para copiarlo (clic derecho: cancelar)";
                 var shop5 = kind == KindModelingClay ? DecodeShopOptions(rawIds) : null; // Modeling Clay: también la tienda
                 if (!ItemBoardPicker.Begin(itemOptions, ip5, RequestAnswerCardPick, shop5, canCancel: kind != KindMonstrosTooth)) RequestAnswerCardPick(-1);
+            }
+            else if (kind == KindRestock)
+            {
+                if (!ShopMultiPicker.Begin(DecodeShopOptions(rawIds), "Restock: marca los objetos de la tienda que quieres descartar y pulsa Terminar", RequestAnswerCardPick)) RequestAnswerCardPick(-1);
+            }
+            else if (kind == KindShovelMonster && options != null)
+            {
+                ui.ShowPicker(options, "The Shovel\n<size=60%>Elige el monstruo del descarte que vuelve a la cima del mazo</size>", null, RequestAnswerCardPick);
+            }
+            else if (kind == KindTwoOfClubs && playerOptions != null)
+            {
+                if (!PlayerBoardPicker.Begin(playerOptions, "Two of Clubs: elige un jugador: lootea el doble hasta el final del turno", RequestAnswerCardPick)) RequestAnswerCardPick(-1);
+            }
+            else if (kind == KindD20Item && itemOptions != null)
+            {
+                if (!ItemBoardPicker.Begin(itemOptions, "The D20: elige un objeto (de un jugador o de la tienda) para re-rolearlo", RequestAnswerCardPick, DecodeShopOptions(rawIds), canCancel: false)) RequestAnswerCardPick(-1);
+            }
+            else if (kind == KindD4Player && playerOptions != null)
+            {
+                if (!PlayerBoardPicker.Begin(playerOptions, "The D4: elige un jugador: re-rolea todos sus objetos", RequestAnswerCardPick)) RequestAnswerCardPick(-1);
+            }
+            else if (kind == KindShadowItem && itemOptions != null)
+            {
+                if (!ItemBoardPicker.Begin(itemOptions, "Shadow: elige qué objeto destruye el jugador que murió", RequestAnswerCardPick, null, canCancel: false)) RequestAnswerCardPick(-1);
+            }
+            else if ((kind == KindDetonatorVote || kind == KindPayToPlay || kind == KindPlacebo) && itemOptions != null)
+            {
+                string ip6 = kind == KindDetonatorVote ? "Remote Detonator: vota por un objeto para destruirlo (clic derecho: no votar)"
+                    : kind == KindPayToPlay ? "Pay To Play: elige el objeto que robas"
+                    : "Placebo: elige un objeto para copiar su habilidad (clic derecho: cancelar)";
+                var shop6 = kind == KindPlacebo ? DecodeShopOptions(rawIds) : null;
+                if (!ItemBoardPicker.Begin(itemOptions, ip6, RequestAnswerCardPick, shop6)) RequestAnswerCardPick(-1);
+            }
+            else if (kind == KindRazorBlade && playerOptions != null)
+            {
+                if (!PlayerBoardPicker.Begin(playerOptions, "Razor Blade: elige un jugador: recibe 1 de daño", RequestAnswerCardPick)) RequestAnswerCardPick(-1);
             }
             else if (kind == KindShovelPlayer && playerOptions != null)
             {
@@ -840,6 +894,16 @@ public partial class GameManager
                 : kind == KindGoatHead ? $"{who} está descartando cartas de Loot (Goat Head)..."
                 : kind == KindGlassCannon ? $"{who} está eligiendo qué objeto destruir (Glass Cannon)..."
                 : kind == KindMonstrosTooth ? $"{who} está eligiendo qué objeto destruir (Monstro's Tooth)..."
+                : kind == KindDetonatorVote ? $"{who} está votando qué objeto destruir (Remote Detonator)..."
+                : kind == KindShadowItem ? $"{who} está eligiendo qué objeto se destruye (Shadow)..."
+                : kind == KindD20Item ? $"{who} está eligiendo qué objeto re-rolear (The D20)..."
+                : kind == KindShovelMonster ? $"{who} está eligiendo un monstruo del descarte (The Shovel)..."
+                : kind == KindTwoOfClubs ? $"{who} está eligiendo quién lootea el doble (Two of Clubs)..."
+                : kind == KindD4Player ? $"{who} está eligiendo quién re-rolea todos sus objetos (The D4)..."
+                : kind == KindPayToPlay ? $"{who} está eligiendo qué objeto robar (Pay To Play)..."
+                : kind == KindRestock ? $"{who} está descartando objetos de la tienda (Restock)..."
+                : kind == KindPlacebo ? $"{who} está eligiendo qué habilidad copiar (Placebo)..."
+                : kind == KindRazorBlade ? $"{who} está eligiendo a quién dañar (Razor Blade)..."
                 : kind == KindModelingClay ? $"{who} está eligiendo qué objeto copiar (Modeling Clay)..."
                 : (kind == KindShovelPlayer || kind == KindShovelSoul) ? $"{who} está eligiendo qué alma robar (Mom's Shovel)..."
                 : kind == KindMomsRazor ? $"{who} decide si causa 1 de daño (Mom's Razor)..."
@@ -875,7 +939,7 @@ public partial class GameManager
     {
         var ui = CardDecisionPromptUI.Instance;
         if (ui == null) return;
-        if (!open) { ui.Hide(); ItemBoardPicker.CancelIfActive(); PlayerBoardPicker.CancelIfActive(); DeckBoardPicker.CancelIfActive(); DiscardPileBoardPicker.CancelIfActive(); MonsterBoardPicker.CancelIfActive(); return; }
+        if (!open) { ui.Hide(); ShopMultiPicker.CancelIfActive(); ItemBoardPicker.CancelIfActive(); PlayerBoardPicker.CancelIfActive(); DeckBoardPicker.CancelIfActive(); DiscardPileBoardPicker.CancelIfActive(); MonsterBoardPicker.CancelIfActive(); return; }
         if (player == null || (card == null && kind != 3 && kind != 4 && kind < 5)) return;
         ShowCardDecisionLocal(player, card, kind, options, playerOptions, itemOptions, rawIds);
     }
@@ -894,18 +958,76 @@ public partial class GameManager
         var list = GetDeck(deck);
         if (list == null || list.Count < 2) return;
         // Loot/Monstruo: la cima es el índice 0; Tesoro: el final (ver DrawCard)
+        CardData moved;
         if (deck == DeckType.Treasure)
         {
             var top = list[list.Count - 1];
             list.RemoveAt(list.Count - 1);
             list.Insert(0, top);
+            moved = top;
         }
         else
         {
             var top = list[0];
             list.RemoveAt(0);
             list.Add(top);
+            moved = top;
         }
+        OnDeckTopToBottom?.Invoke((int)deck);
+        StartCoroutine(DeckTopToBottomFlightRoutine(deck));
+    }
+
+    /// <summary>Servidor: la carta de la cima de un mazo pasó al fondo (los clientes reproducen la animación).</summary>
+    public event Action<int> OnDeckTopToBottom;
+
+    internal void Network_MirrorDeckTopToBottom(int deck) => StartCoroutine(DeckTopToBottomFlightRoutine((DeckType)deck));
+
+    /// <summary>Solo visual: una carta (dorso) sube desde el mazo y vuelve a bajar, metiéndose por debajo del mazo.</summary>
+    private System.Collections.IEnumerator DeckTopToBottomFlightRoutine(DeckType deck)
+    {
+        RectTransform layer = animationLayer;
+        if (layer == null && playerHandUI != null)
+        {
+            var canvas = playerHandUI.GetComponentInParent<Canvas>();
+            if (canvas != null) layer = canvas.transform as RectTransform;
+        }
+        var pos = TryGetDeckScreenPosition(deck);
+        Sprite sprite = DeckBackSprite(deck);
+        if (layer == null || !pos.HasValue || sprite == null) yield break;
+        var cv = layer.GetComponentInParent<Canvas>();
+        Camera cam = cv != null && cv.renderMode != RenderMode.ScreenSpaceOverlay ? cv.worldCamera : null;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(layer, pos.Value, cam, out var p0)) yield break;
+        Vector2 size = animCardSize;
+        var prefabRect = cardPrefab != null ? cardPrefab.GetComponent<RectTransform>() : null;
+        if (usePrefabSizeForAnim && prefabRect != null && prefabRect.sizeDelta != Vector2.zero) size = prefabRect.sizeDelta * prefabSizeAnimScale;
+        var temp = new GameObject("DeckToBottomAnim", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
+        var rt = temp.GetComponent<RectTransform>();
+        rt.SetParent(layer, false);
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = size;
+        rt.anchoredPosition = p0;
+        var img = temp.GetComponent<Image>();
+        img.sprite = sprite; img.raycastTarget = false; img.preserveAspect = true;
+        var cg = temp.GetComponent<CanvasGroup>();
+        float rise = size.y * 0.75f;
+        // Sube por encima del mazo...
+        yield return rt.DOAnchorPos(p0 + new Vector2(0f, rise), 0.3f).SetEase(Ease.OutQuad).SetLink(temp).WaitForCompletion();
+        yield return new WaitForSeconds(0.12f);
+        // ...y vuelve a bajar metiéndose POR DEBAJO: se achica un poco y se desvanece al llegar (queda tapada por el mazo)
+        var seq = DOTween.Sequence().SetLink(temp);
+        seq.Append(rt.DOAnchorPos(p0 + new Vector2(0f, -size.y * 0.08f), 0.35f).SetEase(Ease.InQuad));
+        seq.Join(rt.DOScale(0.9f, 0.35f));
+        seq.Insert(0.18f, cg.DOFade(0f, 0.17f));
+        yield return seq.WaitForCompletion();
+        Destroy(temp);
+    }
+
+    private Sprite DeckBackSprite(DeckType deck)
+    {
+        // Reverso propio de cada mazo (antes usaba el de Loot para todos: el backSprite de las cartas no siempre está asignado)
+        string name = deck == DeckType.Treasure ? "Treasure_Back" : deck == DeckType.Monster ? "Monster_Back" : deck == DeckType.Room ? "Room_Back" : "Loot_Back";
+        var sp = Resources.Load<Sprite>("Cards/Back/" + name);
+        return sp != null ? sp : cardBackSprite;
     }
 
     /// <summary>La carta de la cima de un mazo (sin sacarla), o null.</summary>

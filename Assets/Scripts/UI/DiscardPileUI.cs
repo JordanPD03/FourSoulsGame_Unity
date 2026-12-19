@@ -257,7 +257,9 @@ public class DiscardPileUI : MonoBehaviour
     private void HandleCardDiscarded(PlayerData player, CardData card)
     {
         if (card == null) return;
-        if (GameManager.ItemDiscardType(card) != pileType) return; // un Trinket de Loot descartado como objeto va al descarte de Tesoros, no al de Loot
+        // Solo si la carta está de verdad en ESTA pila (antes un Trinket descartado de la mano aparecía, fantasma,
+        // en el descarte de Tesoros)
+        if (GameManager.Instance != null && !ReferenceEquals(GameManager.Instance.GetTopDiscard(pileType), card)) return;
         // Si el GameManager está suprimiendo el refresco visual (hay una animación en curso), no actualizar aún
         if (GameManager.Instance != null && GameManager.Instance.ShouldSuppressDiscardVisuals(pileType))
         {

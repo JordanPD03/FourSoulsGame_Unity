@@ -226,15 +226,13 @@ public class ChainUI : MonoBehaviour
     private void AnnounceSilentLink(CardData card)
     {
         var prev = CardPreviewUI.Instance;
-        if (prev == null || CardPreviewUI.BoardInputLocked) return;
+        if (prev == null || CardPreviewUI.BoardInputLocked || CardPreviewUI.LocalPanelOpen) return; // no tapar un panel en el que estoy decidiendo
         // Las habitaciones usan su propia vista previa (RoomUI): se muestran y ocultan por ahí
         if (card.cardType == CardType.Room)
         {
             var room = RoomUI.Instance;
             if (room == null || room.IsPreviewOpen || prev.IsPreviewShowing) return;
-            room.ShowPreview(card);
-            if (_silentAnnounce != null) StopCoroutine(_silentAnnounce);
-            _silentAnnounce = StartCoroutine(HideSilentAnnounce(card));
+            room.ShowPreview(card, 2f); // RoomUI la cierra sola (la corrutina de ChainUI muere si el panel de la cadena se oculta)
             return;
         }
         if (prev.IsPreviewShowing && prev.LastShownData != null && prev.LastShownData.cardId == card.cardId) return; // ya se está viendo (aviso de carta usada)
@@ -348,8 +346,14 @@ public class ChainUI : MonoBehaviour
     // ---------------------------------------------------------------- Selección de eslabón
 
     /// <summary>Pide elegir uno de los eslabones pendientes (carta de cancelar). ESC cancela.</summary>
-    public void BeginLinkSelection(Action<int> onChosen)
+    private ChainLinkKind[] _selectKinds;
+    private float _otherHiddenUntil; // tipos elegibles (null = cualquiera cancelable)
+
+    private bool KindSelectable(Entry e) => _selectKinds == null || _selectKinds.Length == 0 || Array.IndexOf(_selectKinds, e.kind) >= 0;
+
+    public void BeginLinkSelection(Action<int> onChosen, ChainLinkKind[] kinds = null)
     {
+        _selectKinds = kinds;
         _minimized = false;
         EnsureUI();
         if (_root == null) return;
@@ -389,7 +393,7 @@ public class ChainUI : MonoBehaviour
             CardPreviewUI.Instance.ShowCardData(e.sourceCard);
             return;
         }
-        if (!_selecting || e == null || e.state != ChainLinkState.Pending || IsRoomEntry(e) || !ChainLink.IsCancellable(e.kind, e.card)) return;
+        if (!_selecting || e == null || e.state != ChainLinkState.Pending || IsRoomEntry(e) || !ChainLink.IsCancellable(e.kind, e.card) || !KindSelectable(e)) return;
         ChooseLink(id);
     }
 
@@ -426,8 +430,14 @@ public class ChainUI : MonoBehaviour
         // Mientras alguien ordena la cima de un mazo (Sleight of Hand) la cadena se oculta: se ve el aviso y la preview
         bool otherHidden = hideForTarget || diceBusy || CardDecisionPromptUI.IsOpen || _gm.DeckPeekInProgress || _gm.IsDeckRearrangeActive
             || GameManager.TreasureRevealActive // revelado de un tesoro ganado: la cadena no lo tapa
+            || ShopMultiPicker.IsActive // Restock: entre clic y clic la selección se reabre; la cadena no debe asomarse
+            || _gm.DetonatorVoteActive // votación de Remote Detonator: la cadena se oculta hasta que termine
             || _gm.IsLocalLootSelector; // eligiendo cartas de la mano (descartar...): la cadena no tapa el aviso ni el abanico
         if (_selecting) _minimized = false;
+        // Al cerrarse una selección suele abrirse otra enseguida (elegir objeto -> dado / otra elección): sin este margen
+        // la cadena asomaba un instante entre las dos (un "flash" en pantalla)
+        if (otherHidden) _otherHiddenUntil = Time.unscaledTime + 0.25f;
+        else if (Time.unscaledTime < _otherHiddenUntil && !_selecting) otherHidden = true;
         bool hidden = otherHidden || _minimized;
         _rootGroup.alpha = Mathf.MoveTowards(_rootGroup.alpha, hidden ? 0f : 1f, Time.unscaledDeltaTime / 0.2f);
         _rootGroup.blocksRaycasts = !hidden && _rootGroup.alpha > 0.5f;
@@ -510,7 +520,7 @@ public class ChainUI : MonoBehaviour
         {
             var cv = e.view;
             if (cv == null || cv.busy || cv.collapsed) continue;
-            bool want = _selecting && e.state == ChainLinkState.Pending && !IsRoomEntry(e) && ChainLink.IsCancellable(e.kind, e.card);
+            bool want = _selecting && e.state == ChainLinkState.Pending && !IsRoomEntry(e) && ChainLink.IsCancellable(e.kind, e.card) && KindSelectable(e);
             bool has = cv.glow != null && cv.glow.enabled && cv.glowSelect;
             if (want && !has) SetGlow(cv, true, true);
             else if (!want && has) SetGlow(cv, false, true);

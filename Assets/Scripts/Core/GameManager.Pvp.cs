@@ -335,7 +335,7 @@ public partial class GameManager
     /// "Recarga un objeto" (The Left Hand...): 'player' elige UN objeto activo gastado directamente en los tableros (o ninguno); los demás esperan.
     /// ownItemsOnly = "Recarga uno de los objetos que controles"; si no, valen los objetos de cualquier jugador.
     /// </summary>
-    internal void BeginRechargeChoice(PlayerData player, bool ownItemsOnly = false)
+    internal void BeginRechargeChoice(PlayerData player, bool ownItemsOnly = false, CardData except = null)
     {
         if (player == null || players == null) return;
         var options = new List<KeyValuePair<PlayerData, CardData>>();
@@ -344,7 +344,7 @@ public partial class GameManager
             if (owner == null || (ownItemsOnly && owner != player)) continue;
             if (owner.health <= 0 || IsRoundOneDead(owner)) continue; // jugador muerto (o que aún no jugó su primer turno): sus objetos no se recargan
             foreach (var item in owner.activeItems)
-                if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) options.Add(new KeyValuePair<PlayerData, CardData>(owner, item));
+                if (item != null && item != except && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) options.Add(new KeyValuePair<PlayerData, CardData>(owner, item)); // except: The Battery ("otro objeto")
         }
         if (options.Count == 0) return;
         BeginItemPick(player, options, index =>

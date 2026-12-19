@@ -160,6 +160,7 @@ public class PlayerBoardDisplay : MonoBehaviour
     {
         if (GameManager.Instance == null) return;
         GameManager.Instance.OnPlayerHealthChanged += HandleHealthChanged;
+        GameManager.Instance.Chain.OnLinkAdded += HandleChainLinkFx;
         GameManager.Instance.OnPlayerCoinsChanged += HandleCoinsChanged;
         GameManager.Instance.OnPlayerAttackChanged += HandleAttackChanged;
         GameManager.Instance.OnSoulCollected += HandleSoulCollected;
@@ -180,6 +181,7 @@ public class PlayerBoardDisplay : MonoBehaviour
     {
         if (GameManager.Instance == null) return;
         GameManager.Instance.OnPlayerHealthChanged -= HandleHealthChanged;
+        GameManager.Instance.Chain.OnLinkAdded -= HandleChainLinkFx;
         GameManager.Instance.OnPlayerCoinsChanged -= HandleCoinsChanged;
         GameManager.Instance.OnPlayerAttackChanged -= HandleAttackChanged;
         GameManager.Instance.OnSoulCollected -= HandleSoulCollected;
@@ -280,6 +282,7 @@ public class PlayerBoardDisplay : MonoBehaviour
     private SpriteRenderer _shieldHeartA, _shieldHeartB, _preventHeart;
     private TextMeshPro _preventText;
     private SpriteRenderer _tempHpHeart, _extraTurnSun;
+    private SpriteRenderer _doubleLootBadge; private TMPro.TextMeshPro _doubleLootText; // Two of Clubs: reverso de Loot con "x2"
     private SpriteRenderer _compostBadge, _crystalBadge;          // Compost (mosca con aura verde) / Crystal Ball (bola de cristal con el número)
     private TextMeshPro _crystalText;
     private SpriteRenderer _boxBadge, _blankCardBadge;          // Box! (reverso de Loot dorado con destellos) / Blank Card (carta en blanco)
@@ -455,6 +458,28 @@ public class PlayerBoardDisplay : MonoBehaviour
     }
 
     /// <summary>+ataque para la próxima tirada de ataque que ofrecen los objetos aún sin gastar (Curved Horn).</summary>
+    /// <summary>Texto "Curved Horn: +1, Polydactyly: +1" de los objetos que aún dan + a la primera tirada de ataque.</summary>
+    private static string RollAttackBonusSources(PlayerData p)
+    {
+        var parts = new System.Collections.Generic.List<string>();
+        foreach (var list in new[] { p.passiveItems, p.activeItems })
+        {
+            if (list == null) continue;
+            foreach (var item in list)
+            {
+                if (item == null || item.triggerSpent || item.passiveTriggers == null) continue;
+                int n = 0;
+                foreach (var t in item.passiveTriggers)
+                {
+                    if (t == null || t.trigger != TriggerEvent.OnAttackRoll || t.effects == null) continue;
+                    foreach (var e in t.effects) if (e is AddAttackForRollEffect a) n += a.amount;
+                }
+                if (n != 0) parts.Add($"{item.cardName}: {(n > 0 ? "+" : "")}{n}");
+            }
+        }
+        return string.Join(", ", parts);
+    }
+
     private static int AvailableRollAttackBonus(PlayerData p)
     {
         int total = 0;
@@ -510,12 +535,14 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (_blankCardBadge != null) _blankCardBadge.gameObject.SetActive(false);
         if (_compostBadge != null) _compostBadge.gameObject.SetActive(false);
         if (_crystalBadge != null) _crystalBadge.gameObject.SetActive(false);
+        if (_doubleLootBadge != null) _doubleLootBadge.gameObject.SetActive(false);
+        int dblLoot = boundPlayer.doubleLootStacks;
         bool compostOn = boundPlayer.compostPending > 0;
         int crystalN = boundPlayer.crystalBallNumber;
         int tempHp = boundPlayer.tempHealthBonus;
         int extraTurns = boundPlayer.extraTurns;
         bool boxOn = boundPlayer.unlimitedLootPlays, blankOn = boundPlayer.blankCardPending;
-        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && curses.Count == 0) { HideCursePanel(); return; }
+        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && dblLoot <= 0 && curses.Count == 0) { HideCursePanel(); return; }
 
         var b = nameR.bounds;
         bool left = currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft;
@@ -562,7 +589,7 @@ public class PlayerBoardDisplay : MonoBehaviour
             {
                 _atkBuffText.text = atkBonus > 0 ? $"+{atkBonus}" : atkBonus.ToString();
                 PlaceInRow(_atkBuffSword, ref cursor, dir, y, z, h);
-                AddHover(new[] { _atkBuffSword }, "Bonificación de ataque", $"{(atkBonus > 0 ? "+" : "")}{atkBonus} de ataque" + (isTurn && AvailableRollAttackBonus(boundPlayer) > 0 ? " (Curved Horn: +1 en tu primera tirada de ataque del turno)." : " hasta el final del turno."), new Color(1f, 0.3f, 0.3f));
+                AddHover(new[] { _atkBuffSword }, "Bonificación de ataque", $"{(atkBonus > 0 ? "+" : "")}{atkBonus} de ataque" + (isTurn && AvailableRollAttackBonus(boundPlayer) > 0 ?  $" ({RollAttackBonusSources(boundPlayer)} en tu primera tirada de ataque del turno)." : " hasta el final del turno."), new Color(1f, 0.3f, 0.3f));
             }
         }
         if (tempHp > 0)
@@ -640,6 +667,26 @@ public class PlayerBoardDisplay : MonoBehaviour
             {
                 PlaceInRow(_compostBadge, ref cursor, dir, y, z, h * 1.4f);
                 AddHover(new[] { _compostBadge }, "Compost", "La próxima vez que un jugador fuera a lootear, lootea desde la cima del descarte de Loot en su lugar.", new Color(0.45f, 0.85f, 0.3f));
+            }
+        }
+        if (dblLoot > 0)
+        {
+            // Two of Clubs: reverso de Loot con "x2" (x4 con dos copias) = lootea el doble hasta el final del turno
+            if (_doubleLootBadge == null)
+            {
+                _doubleLootBadge = NewBadgeSprite(transform, "DoubleLootBuff", Resources.Load<Sprite>("Cards/Back/Loot_Back"), nameR, 2);
+                _doubleLootText = NewBadgeText(_doubleLootBadge, attackText3D, nameR, 3);
+            }
+            if (_doubleLootBadge.sprite != null)
+            {
+                int mult = 1 << Mathf.Min(dblLoot, 3);
+                _doubleLootText.text = "x" + mult;
+                _doubleLootText.color = Color.white;
+                PlaceInRow(_doubleLootBadge, ref cursor, dir, y, z, h * 1.5f);
+                float ds = Mathf.Max(0.0001f, _doubleLootBadge.transform.lossyScale.y);
+                _doubleLootText.transform.localScale = Vector3.one * (h * 1.4f / ds);
+                _doubleLootText.transform.localPosition = Vector3.zero;
+                AddHover(new[] { _doubleLootBadge }, "Two of Clubs", $"Hasta el final del turno, cada vez que fueras a lootear, looteas {(mult == 2 ? "el doble" : "x" + mult)} de esa cantidad.", new Color(0.9f, 0.9f, 0.9f), new Color(0.28f, 0.28f, 0.3f));
             }
         }
         if (crystalN > 0)
@@ -1714,6 +1761,18 @@ private void UpdateStats()
         foreach (var pv in GetComponentsInChildren<PlayerItemPreview>(false))
             if (pv != null && ReferenceEquals(pv.Card, item)) return pv.transform;
         return null;
+    }
+
+    /// <summary>Un objeto de este jugador entra en la cadena (↷/$ o su efecto pasivo): destello sobre su carta para que todos vean cuál fue.</summary>
+    private void HandleChainLinkFx(ChainLink l, int position)
+    {
+        if (l == null || l.card == null || boundPlayer == null || l.owner != boundPlayer) return;
+        if (l.kind != ChainLinkKind.ItemAbility && l.kind != ChainLinkKind.Trigger) return;
+        var t = GetItemTransform(l.card);
+        if (t == null) // en los clientes la carta del eslabón es otra instancia: buscar por id
+            foreach (var pv in GetComponentsInChildren<PlayerItemPreview>(false))
+                if (pv != null && pv.Card != null && pv.Card.cardId == l.card.cardId) { t = pv.transform; break; }
+        if (t != null) BoardFx.Burst(t, l.kind == ChainLinkKind.Trigger ? BoardFx.TriggerColor : BoardFx.ActivateColor);
     }
 
     /// <summary>Saltito ligero de la carta de 'item' (Bum-Bo! recibe una moneda).</summary>

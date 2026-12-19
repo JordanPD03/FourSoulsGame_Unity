@@ -14,6 +14,7 @@ public class DeckRearrangeUI : MonoBehaviour
     public static DeckRearrangeUI Instance { get; private set; }
 
     private RectTransform _root;
+    public bool IsOpen => _root != null && _root.gameObject.activeSelf;
     private TextMeshProUGUI _title;
     private TextMeshProUGUI _hint;
     private RectTransform _content;

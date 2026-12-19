@@ -94,7 +94,7 @@ public partial class GameManager
     }
 
     /// <summary>Solo visual: la carta vuela de un mazo a su descarte (mode 0) o del descarte a su mazo (mode 1).</summary>
-    internal System.Collections.IEnumerator PileFlightRoutine(int mode, CardData card)
+    internal System.Collections.IEnumerator PileFlightRoutine(int mode, CardData card, CardType? pileType = null)
     {
         RectTransform layer = animationLayer;
         if (layer == null && playerHandUI != null)
@@ -102,11 +102,12 @@ public partial class GameManager
             var canvas = playerHandUI.GetComponentInParent<Canvas>();
             if (canvas != null) layer = canvas.transform as RectTransform;
         }
-        var type = card.cardType;
+        var type = pileType ?? card.cardType; // los eventos/maldiciones del mazo de Monstruos van a SU descarte (Potato Peeler)
         var deckPos = TryGetDeckScreenPosition(DeckOfCardType(type));
         var discPos = TryGetDiscardPileScreenCenter(type);
         var s = mode == 0 ? deckPos : discPos;
         var e = mode == 0 ? discPos : deckPos;
+        if (mode >= PileModeShopSlot) { s = ShopSlotScreenPos(mode - PileModeShopSlot); e = discPos; } // Restock: de la tienda al descarte
         Sprite sprite = card.frontSprite != null ? card.frontSprite : (!string.IsNullOrEmpty(card.frontSpritePath) ? Resources.Load<Sprite>(card.frontSpritePath) : null);
         if (sprite == null) sprite = cardBackSprite;
         if (layer == null || !s.HasValue || !e.HasValue || sprite == null) yield break;
@@ -131,11 +132,12 @@ public partial class GameManager
         Destroy(temp);
     }
 
-    private System.Collections.IEnumerator PileMoveVisualRoutine(int mode, CardData card)
+    private System.Collections.IEnumerator PileMoveVisualRoutine(int mode, CardData card, CardType? pileType = null)
     {
-        if (mode == 1) RefreshDiscardPileTop(card.cardType); // la carta ya salió del descarte: se ve la siguiente mientras vuela
-        yield return StartCoroutine(PileFlightRoutine(mode, card));
-        RefreshDiscardPileTop(card.cardType);
+        var type = pileType ?? card.cardType;
+        if (mode == 1) RefreshDiscardPileTop(type); // la carta ya salió del descarte: se ve la siguiente mientras vuela
+        yield return StartCoroutine(PileFlightRoutine(mode, card, type));
+        RefreshDiscardPileTop(type);
     }
 
     /// <summary>Los clientes copian el movimiento de pila (el servidor ya lo hizo).</summary>
@@ -144,7 +146,7 @@ public partial class GameManager
         if (card == null) return;
         var type = (CardType)cardTypeInt;
         var pile = GetDiscardPile(type);
-        if (mode == 0)
+        if (mode == 0 || mode >= PileModeShopSlot) // al descarte (desde el mazo, o desde un espacio de la tienda: Restock)
         {
             if (!pile.Contains(card)) pile.Add(card);
         }
@@ -154,7 +156,7 @@ public partial class GameManager
             if (i >= 0) pile.RemoveAt(i);
         }
         if (mode == 2) { QueueLootFlightFromDiscard(card); RefreshDiscardPileTop(type); return; } // Compost: el vuelo lo hace el looteo
-        StartCoroutine(PileMoveVisualRoutine(mode, card));
+        StartCoroutine(PileMoveVisualRoutine(mode, card, type));
     }
 
     // ---------------------------------------------------------------- Incubus

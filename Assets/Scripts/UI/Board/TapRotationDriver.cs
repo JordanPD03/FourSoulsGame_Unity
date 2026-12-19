@@ -30,8 +30,10 @@ public class TapRotationDriver : MonoBehaviour
         // Suavizado (más lento cerca de los extremos) con velocidad mínima para que siempre llegue
         float remaining = Mathf.Abs(target - _angle);
         float speed = Mathf.Max(DegreesPerSecond * 0.35f, DegreesPerSecond * Mathf.Sin(Mathf.Clamp01(remaining / 90f) * Mathf.PI) * 1.4f);
+        float before = _angle;
         _angle = Mathf.MoveTowards(_angle, target, speed * Time.unscaledDeltaTime);
         Apply();
+        if (target == 0f && before > 0f && Mathf.Approximately(_angle, 0f)) BoardFx.Burst(transform, BoardFx.RechargeColor); // se recargó: destello verde
     }
 
     private void Apply()

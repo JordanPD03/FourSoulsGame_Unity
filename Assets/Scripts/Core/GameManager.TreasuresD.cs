@@ -143,12 +143,12 @@ public partial class GameManager
     }
 
     /// <summary>Clientes: reflejan la copia (srcCardId >= 0) o su fin (-1).</summary>
-    internal void Network_MirrorItemCopy(PlayerData owner, int itemCardId, CardData src, bool permanent = false)
+    internal void Network_MirrorItemCopy(PlayerData owner, int itemCardId, CardData src, int copyMode = 0)
     {
         if (owner == null) return;
         CardData item = owner.passiveItems.Find(c => c != null && c.cardId == itemCardId) ?? owner.activeItems.Find(c => c != null && c.cardId == itemCardId);
         if (item == null) return;
-        if (src != null && permanent) { ApplyClayCopy(owner, item, src); return; } // Modeling Clay
+        if (src != null && copyMode == 1) { ApplyClayCopy(owner, item, src); return; } // Modeling Clay
         if (src != null)
         {
             item.BecomeCopyOf(src);

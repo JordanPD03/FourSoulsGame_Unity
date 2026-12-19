@@ -322,23 +322,91 @@ public class CardDecisionPromptUI : MonoBehaviour
         foreach (var b in _root.GetComponentsInChildren<Button>(true)) b.interactable = true;
 
         foreach (Transform child in _pickRow.transform) Destroy(child.gameObject);
+        // Más de 5 cartas (The Shovel con un descarte grande): cuadrícula de 5 columnas con scroll vertical a un lado
+        const int Cols = 5;
+        bool grid = cards.Count > Cols;
+        Transform pickParent = grid ? BuildPickGrid(Cols, cards.Count) : _pickRow.transform;
         for (int i = 0; i < cards.Count; i++)
         {
             int index = i;
             var go = new GameObject("Pick", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
-            go.transform.SetParent(_pickRow.transform, false);
+            go.transform.SetParent(pickParent, false);
             var img = go.GetComponent<Image>();
             img.sprite = cards[i];
             img.preserveAspect = true;
             go.GetComponent<Button>().targetGraphic = img;
             go.GetComponent<Button>().onClick.AddListener(() => AnswerPick(index, onPick));
             var le = go.GetComponent<LayoutElement>();
-            le.preferredWidth = 330f; le.preferredHeight = 460f;
+            if (grid) { le.preferredWidth = GridCardW; le.preferredHeight = GridCardH; }
+            else { le.preferredWidth = 330f; le.preferredHeight = 460f; }
             UIPulseBorder.Apply(go, 6f);
         }
         _pickRow.SetActive(true);
         _root.gameObject.SetActive(true);
         _root.SetAsLastSibling();
+    }
+
+    private const float GridCardW = 230f, GridCardH = 320f, GridGap = 22f;
+
+    /// <summary>Crea dentro de la fila de opciones un área con scroll (máscara + barra vertical a la derecha) y devuelve el contenido en cuadrícula.</summary>
+    private Transform BuildPickGrid(int cols, int count)
+    {
+        int rows = Mathf.CeilToInt(count / (float)cols);
+        float viewW = cols * GridCardW + (cols - 1) * GridGap + 24f;
+        float viewH = Mathf.Min(rows, 2) * GridCardH + (Mathf.Min(rows, 2) - 1) * GridGap + 24f + (rows > 2 ? GridCardH * 0.3f : 0f); // con más de 2 filas se asoma la siguiente
+
+        var holder = new GameObject("PickScroll", typeof(RectTransform), typeof(LayoutElement), typeof(HorizontalLayoutGroup));
+        holder.transform.SetParent(_pickRow.transform, false);
+        var hle = holder.GetComponent<LayoutElement>();
+        hle.preferredWidth = viewW + 40f; hle.preferredHeight = viewH;
+        var hh = holder.GetComponent<HorizontalLayoutGroup>();
+        hh.spacing = 14f; hh.childControlWidth = true; hh.childControlHeight = true; hh.childForceExpandWidth = false; hh.childForceExpandHeight = true;
+
+        var view = new GameObject("Viewport", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(RectMask2D), typeof(ScrollRect), typeof(LayoutElement));
+        view.transform.SetParent(holder.transform, false);
+        view.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.001f); // recibe la rueda del ratón
+        view.GetComponent<LayoutElement>().preferredWidth = viewW;
+
+        var content = new GameObject("Content", typeof(RectTransform), typeof(GridLayoutGroup), typeof(ContentSizeFitter));
+        content.transform.SetParent(view.transform, false);
+        var crt = (RectTransform)content.transform;
+        crt.anchorMin = new Vector2(0f, 1f); crt.anchorMax = new Vector2(1f, 1f); crt.pivot = new Vector2(0.5f, 1f);
+        crt.anchoredPosition = Vector2.zero; crt.sizeDelta = Vector2.zero;
+        var g = content.GetComponent<GridLayoutGroup>();
+        g.cellSize = new Vector2(GridCardW, GridCardH); g.spacing = new Vector2(GridGap, GridGap);
+        g.padding = new RectOffset(12, 12, 12, 12);
+        g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = cols;
+        g.childAlignment = TextAnchor.UpperCenter;
+        content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        var sr = view.GetComponent<ScrollRect>();
+        sr.content = crt; sr.horizontal = false; sr.vertical = true;
+        sr.movementType = ScrollRect.MovementType.Clamped; sr.scrollSensitivity = 40f;
+        sr.viewport = (RectTransform)view.transform;
+
+        if (rows > 2)
+        {
+            // Barra lateral
+            var bar = new GameObject("Scrollbar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Scrollbar), typeof(LayoutElement));
+            bar.transform.SetParent(holder.transform, false);
+            bar.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.15f);
+            bar.GetComponent<LayoutElement>().preferredWidth = 22f;
+            var area = new GameObject("Area", typeof(RectTransform));
+            area.transform.SetParent(bar.transform, false);
+            var art = (RectTransform)area.transform;
+            art.anchorMin = Vector2.zero; art.anchorMax = Vector2.one; art.offsetMin = new Vector2(3f, 3f); art.offsetMax = new Vector2(-3f, -3f);
+            var handle = new GameObject("Handle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            handle.transform.SetParent(area.transform, false);
+            var hrt = (RectTransform)handle.transform;
+            hrt.offsetMin = Vector2.zero; hrt.offsetMax = Vector2.zero;
+            handle.GetComponent<Image>().color = new Color(0.45f, 1f, 0.5f, 0.85f);
+            var sb = bar.GetComponent<Scrollbar>();
+            sb.handleRect = hrt; sb.targetGraphic = handle.GetComponent<Image>();
+            sb.direction = Scrollbar.Direction.BottomToTop;
+            sr.verticalScrollbar = sb;
+            sr.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+        }
+        return content.transform;
     }
 
     /// <summary>Opciones de texto (botones); las que tienen enabled=false salen en gris y no se pueden pulsar. Sin cancelar: si se agota el tiempo el servidor responde -1.</summary>

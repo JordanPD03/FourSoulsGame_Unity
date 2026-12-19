@@ -20,6 +20,7 @@ public class RoomUI : MonoBehaviour
     private float _previewOpenedAt;
     private RectTransform _previewBorder;
     private WorldTargetable _cardTarget;
+    private float _autoHideAt = -1f; // aviso automático (habitación que entra en juego): se cierra sola aunque quien la abrió se haya desactivado
     public bool IsPreviewOpen => _previewRoot != null && _previewRoot.gameObject.activeSelf;
     private SpriteRenderer _deckRenderer;
     private GameObject _cardGO;
@@ -37,6 +38,7 @@ public class RoomUI : MonoBehaviour
     {
         if (!_subscribed) TrySubscribe();
         if (_previewRoot != null && _previewRoot.gameObject.activeSelf && Input.GetKeyDown(KeyCode.Escape)) HidePreview();
+        if (_autoHideAt > 0f && (Time.unscaledTime >= _autoHideAt || CardPreviewUI.LocalPanelOpen)) { _autoHideAt = -1f; HidePreview(); } // un aviso no tapa un panel de decisión
         // Cualquier clic la cierra (aunque otra capa, como una selección de objetivo, tape el botón del fondo)
         if (_previewRoot != null && _previewRoot.gameObject.activeSelf && Time.unscaledTime - _previewOpenedAt > 0.15f
             && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1))) HidePreview();
@@ -375,9 +377,10 @@ public class RoomUI : MonoBehaviour
     }
 
     /// <summary>Vista previa de una habitación: la carta en horizontal, con su proporción real. Clic fuera o ESC la cierra.</summary>
-    public void ShowPreview(CardData room)
+    public void ShowPreview(CardData room, float autoHideSeconds = 0f)
     {
         if (room == null || !EnsureOverlay()) return;
+        _autoHideAt = autoHideSeconds > 0f ? Time.unscaledTime + autoHideSeconds : -1f;
         if (_previewRoot == null)
         {
             var rootGO = new GameObject("RoomPreview", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
@@ -435,6 +438,7 @@ public class RoomUI : MonoBehaviour
 
     public void HidePreview()
     {
+        _autoHideAt = -1f;
         if (_previewRoot != null) _previewRoot.gameObject.SetActive(false);
     }
 
