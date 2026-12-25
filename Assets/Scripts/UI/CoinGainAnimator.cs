@@ -50,7 +50,7 @@ public class CoinGainAnimator : MonoBehaviour
             if (layer != null) return layer;
         }
         // fallback: primer Canvas en la escena
-        var canvas = FindObjectOfType<Canvas>();
+        var canvas = FindFirstObjectByType<Canvas>();
         return canvas != null ? canvas.transform as RectTransform : null;
     }
 

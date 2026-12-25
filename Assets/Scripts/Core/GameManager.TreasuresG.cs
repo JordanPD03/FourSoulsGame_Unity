@@ -19,15 +19,36 @@ public partial class GameManager
 
     // ---------------------------------------------------------------- Monstro's Tooth
 
+    internal bool HasMonstrosToothTarget(PlayerData owner)
+    {
+        if (players == null) return false;
+        foreach (var p in players)
+        {
+            if (p == null || p == owner) continue;
+            var t = MonstrosToothTargets(p);
+            if (t.Count > 0)
+            {
+                Debug.Log($"[Monstro's Tooth][DIAG] {p.playerName} tiene objetivo(s): {string.Join(", ", t.ConvertAll(c => $"{c.cardName}(id {c.cardId}, tipo {c.cardType}, eterno {c.isEternal})"))}");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Objetos que 'p' puede destruir por Monstro's Tooth: tesoros y trinkets no eternos (nunca personaje, almas, habitaciones ni maldiciones).</summary>
+    private List<CardData> MonstrosToothTargets(PlayerData p) =>
+        GetDonatableItems(p, null).FindAll(c => c != null && !c.isEternal && !c.hiddenCurse && !IsCurse(c)
+            && (c.cardType == CardType.Treasure || c.cardType == CardType.Loot));
+
     /// <summary>Monstro's Tooth: al inicio del turno del dueño, un jugador al azar destruye un objeto no eterno que controle.</summary>
     internal void BeginMonstrosTooth(PlayerData owner, CardData tooth)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || owner == null || players == null) return;
         var all = new List<PlayerData>();
-        foreach (var p in players) if (p != null && p != owner) all.Add(p); // solo los otros jugadores
+        foreach (var p in players) if (p != null && p != owner) all.Add(p); // solo los otros jugadores (nunca el dueño)
         if (all.Count == 0) return;
         var victim = all[Random.Range(0, all.Count)];
-        var own = GetDonatableItems(victim, null).FindAll(c => !c.hiddenCurse && !IsCurse(c));
+        var own = MonstrosToothTargets(victim);
         if (own.Count == 0) return; // no tiene objetos que destruir
         if (own.Count == 1) { DiscardOwnedItem(victim, own[0]); return; }
         var opts = new List<KeyValuePair<PlayerData, CardData>>();
@@ -57,7 +78,7 @@ public partial class GameManager
             var s = slots[i];
             if (s == null || !s.HasMonster()) continue;
             var m = s.GetMonsterData();
-            if (m != null && (m.cardType == CardType.Monster || m.cardType == CardType.Boss) && m.monsterKind == MonsterKind.Normal) valid.Add(i);
+            if (IsMonsterLike(m) && m.monsterKind == MonsterKind.Normal) valid.Add(i);
         }
         return valid;
     }
@@ -222,11 +243,13 @@ public partial class GameManager
     private void StealSoul(PlayerData thief, PlayerData victim, CardData soul)
     {
         if (thief == null || victim == null || victim.souls <= 0) return;
+        if (SoulGainBlocked) { ShowLocalHint("All Hallows' Eve: los jugadores no pueden ganar almas"); return; } // no se quita: nadie podría ganarla
         if (soul != null && !victim.soulCards.Contains(soul)) return;
         // Un monstruo-alma no debe ir al descarte al quitarse: se quita de la lista sin pasar por ApplySoulLoss
         victim.souls = Mathf.Max(0, victim.souls - 1);
-        if (soul != null) victim.soulCards.Remove(soul);
-        var item = soul != null ? (victim.activeItems.Find(c => c != null && c.cardId == soul.cardId && c.cardType == CardType.Soul)
+        bool keepsCard = soul != null && ConsumeExtraSoul(victim, soul); // Mom!: la carta le sigue dando almas
+        if (soul != null && !keepsCard) victim.soulCards.Remove(soul);
+        var item = soul != null && !keepsCard ? (victim.activeItems.Find(c => c != null && c.cardId == soul.cardId && c.cardType == CardType.Soul)
                    ?? victim.passiveItems.Find(c => c != null && c.cardId == soul.cardId && c.cardType == CardType.Soul)) : null;
         if (item != null)
         {
@@ -245,7 +268,7 @@ public partial class GameManager
     {
         if (victim == null) return;
         victim.souls = Mathf.Max(0, victim.souls - 1);
-        if (soul != null)
+        if (soul != null && !ConsumeExtraSoul(victim, soul))
         {
             int i = victim.soulCards.FindIndex(c => c != null && c.cardId == soul.cardId);
             if (i >= 0) victim.soulCards.RemoveAt(i);
@@ -270,6 +293,7 @@ public partial class GameManager
         int n = 0;
         foreach (var c in p.passiveItems) if (c != null && c.extraLootStep > 0) n += c.extraLootStep;
         foreach (var c in p.activeItems) if (c != null && c.extraLootStep > 0) n += c.extraLootStep;
+        if (currentRoom != null && currentRoom.roomPassive == RoomPassive.ExtraLootStep && p == GetCurrentPlayer()) n++; // Blessing of Gluttony
         return n;
     }
 
@@ -285,6 +309,12 @@ public partial class GameManager
             OnPassiveItemTriggered?.Invoke(p, c);
             GiveLootCards(p, c.extraLootStep);
             yield return new WaitForSeconds(1.4f);
+        }
+        // Blessing of Gluttony (habitación): +1 en el paso de looteo del jugador activo
+        if (currentRoom != null && currentRoom.roomPassive == RoomPassive.ExtraLootStep && p == GetCurrentPlayer())
+        {
+            OnPassiveItemTriggered?.Invoke(p, currentRoom);
+            GiveLootCards(p, 1);
         }
     }
 

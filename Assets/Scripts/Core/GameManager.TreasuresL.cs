@@ -31,11 +31,13 @@ public partial class GameManager
     {
         _purchasesThisTurn++;
         OnPurchasesChanged?.Invoke(_purchasesThisTurn);
+        AddSocialGoal(3); // Social Goals: compra 3 veces
     }
 
     private void ResetPurchases()
     {
         _purchasesThisTurn = 0;
+        _pityUsed = false; // Pity for the Poor: un objeto gratis por turno
         if (!NetworkPrototypeHelper.IsRemoteClient) OnPurchasesChanged?.Invoke(0);
     }
 
@@ -131,6 +133,7 @@ public partial class GameManager
             var c = opts[i];
             var pile = GetDiscardPile(CardType.Monster);
             if (pile == null || !pile.Remove(c)) return;
+            ResetMonsterToPrinted(c); // vuelve sano
             GetDeck(DeckType.Monster).Insert(0, c); // cima del mazo de monstruos = índice 0
             OnPileMoved?.Invoke(1, (int)CardType.Monster, c.cardId);
             StartCoroutine(Busy(PileMoveVisualRoutine(1, c, CardType.Monster)));

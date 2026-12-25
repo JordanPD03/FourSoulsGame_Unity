@@ -278,6 +278,7 @@ public partial class GameManager
             yield return wait;
             // No mientras se ve otra animación grande (revelado de un tesoro comprado...): el alma sale recién al terminar
             if (_bonusSoulAwarding || SetupIntroRunning || players == null || s_treasureRevealCount > 0) continue;
+            if (SoulGainBlocked) continue; // All Hallows' Eve: las almas globales esperan a que cambie la habitación
             if (players.Exists(p => p != null && p.souls >= soulsToWin)) yield break; // la partida terminó
             for (int i = 0; i < _bonusSouls.Count; i++)
             {
@@ -317,7 +318,7 @@ public partial class GameManager
             OnBonusSoulsChanged?.Invoke();
             AddSouls(p, 1, card);
             yield return BonusSoulWonAnimation(card, p);
-            if (p.souls >= soulsToWin) OnPlayerWon?.Invoke(p);
+            if (p.souls >= soulsToWin) DeclareWinner(p);
         }
         finally { _bonusSoulAwarding = false; }
     }
@@ -394,11 +395,41 @@ public partial class GameManager
     /// su mano (abajo de la pantalla); para los demás, desde el abanico de cartas de ese jugador en el tablero.</summary>
     private void AnimateLostSoulToSouls(PlayerData p, CardData card)
     {
-        if (p == null || !IsLostSoulCard(card)) return;
-        StartCoroutine(LostSoulFlightRoutine(p, card));
+        if (p == null || card == null) return;
+        if (IsLostSoulCard(card)) { StartCoroutine(TrackSoulFlight(LostSoulFlightRoutine(p, card, null))); return; }
+        // Monstruo que da alma: vuela desde su espacio de monstruo a las almas de quien lo mató
+        // (solo si sigue en su espacio: un alma robada a otro jugador no sale del tablero de monstruos)
+        if (card.cardType == CardType.Monster || MonsterSlotManager.IsAttackableRoom(card)) // Gus: vuela desde el espacio de habitación
+        {
+            var from = MonsterSlotWorldPosition(card);
+            if (from.HasValue) StartCoroutine(TrackSoulFlight(LostSoulFlightRoutine(p, card, from)));
+        }
     }
 
-    private IEnumerator LostSoulFlightRoutine(PlayerData p, CardData card)
+    /// <summary>Almas volando ahora mismo (la consulta de cambiar de habitación espera a que lleguen).</summary>
+    private static int s_soulFlights;
+    internal static bool SoulFlightActive => s_soulFlights > 0;
+
+    private IEnumerator TrackSoulFlight(IEnumerator inner)
+    {
+        s_soulFlights++;
+        try { while (inner.MoveNext()) yield return inner.Current; }
+        finally { s_soulFlights = Mathf.Max(0, s_soulFlights - 1); }
+    }
+
+    /// <summary>Espacio de monstruo donde está este monstruo (null si ya no está en ninguno).</summary>
+    private static Vector3? MonsterSlotWorldPosition(CardData monster)
+    {
+        if (MonsterSlotManager.Instance != null)
+            foreach (var slot in MonsterSlotManager.Instance.GetAllSlots())
+            {
+                var m = slot != null ? slot.CurrentMonster : null;
+                if (m != null && (m == monster || m.cardId == monster.cardId)) return slot.transform.position;
+            }
+        return null;
+    }
+
+    private IEnumerator LostSoulFlightRoutine(PlayerData p, CardData card, Vector3? fromBoard)
     {
         var cam = Camera.main;
         if (cam == null) yield break;
@@ -406,9 +437,10 @@ public partial class GameManager
         if (front == null && !string.IsNullOrEmpty(card.frontSpritePath)) front = Resources.Load<Sprite>(card.frontSpritePath);
         if (front == null) yield break;
 
-        bool mine = IsLocalPlayer(p);
+        bool mine = IsLocalPlayer(p) && !fromBoard.HasValue; // desde el tablero (monstruo): siempre tamaño de carta del tablero
         Vector3 start;
-        if (mine) start = cam.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.06f, 10f));
+        if (fromBoard.HasValue) start = fromBoard.Value;
+        else if (mine) start = cam.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.06f, 10f));
         else
         {
             var fan = TryGetPlayerHandWorldPosition(p);
@@ -427,11 +459,11 @@ public partial class GameManager
         sr.sortingLayerID = TopSortingLayerId();
         sr.sortingOrder = 2500;
         float worldH = cam.orthographic ? cam.orthographicSize * 2f : 10f;
-        float h = worldH * (mine ? 0.3f : 0.12f); // la mano propia es grande; el abanico ajeno, chico
+        float h = worldH * (mine ? 0.3f : fromBoard.HasValue ? 0.16f : 0.12f); // la mano propia es grande; el abanico ajeno, chico
         float spriteH = Mathf.Max(0.01f, front.bounds.size.y);
         float baseScale = h / spriteH;
         go.transform.position = start;
-        go.transform.localScale = Vector3.one * baseScale * (mine ? 1f : 0.6f);
+        go.transform.localScale = Vector3.one * baseScale * (mine || fromBoard.HasValue ? 1f : 0.6f);
 
         try
         {

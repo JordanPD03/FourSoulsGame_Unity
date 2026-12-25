@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: Soul of Greed
   cardType: 8
   description: "El primer jugador que tenga 25\xA2 o m\xE1s gana esta alma."
-  frontSprite: {fileID: -5597488785941237632, guid: b762a053cfc5c164b8cf26434f90374c, type: 3}
+  frontSprite: {fileID: 21300000, guid: b762a053cfc5c164b8cf26434f90374c, type: 3}
   backSprite: {fileID: 3419473309221316894, guid: 2b7622adefcbd504da2478c6267d877c, type: 3}
   rewardSoulsMin: 1
   rewardSoulsMax: 1

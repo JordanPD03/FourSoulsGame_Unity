@@ -25,6 +25,7 @@ public class CardData
     
     // Stats de combate (monstruos)
     public int health;              // Vida del monstruo
+    [System.NonSerialized] public int roomHealthBonus; // Red Champions: +N♥ de la habitación ya sumado a 'health' (ver GameManager.ReconcileRoomMonsterHealth)
     public int diceRequirement;     // Requisito de dado (X+) para poder dañarlo
     public int attackDamage;        // Daño que realiza el monstruo
     public bool damageShield;       // Escudo de Yum Heart: previene la próxima instancia de daño este turno
@@ -94,6 +95,32 @@ public class CardData
     public int attackBonusIfEmptyHand = 0;
     public int attackRollBonusIfBroke = 0;
     public int attackRollBonus = 0;          // Meat!: +N a tus tiradas de ataque (siempre)
+    // Monstruo: no recibe daño de combate con tiradas de ataque entre min y max (Carrion Queen: 4-5). 0 = sin efecto
+    public int combatImmuneRollMin = 0;
+    public int combatImmuneRollMax = 0;
+    public int othersDiceBonus = 0;      // Delirium: +N al dado de los OTROS monstruos
+    public int deathReturnDepth = 0;     // Delirium: al morir vuelve al mazo de monstruos como la carta N desde la cima
+    public int attackGainOnDamage = 0;   // Dark One: +N de ataque hasta el final del turno cada vez que recibe daño
+    public int mirrorDamageSeat = 0;     // Evil Twin (-1: a la izquierda del activo = anterior) / Dople (+1: a la derecha = siguiente): el daño que recibe también lo recibe ese jugador
+    public int lowHealthAttackBonus = 0;     // Gemini: +N de ataque mientras esté a 1 de vida
+    public int combatDamageAllLoseCoins = 0; // Greed: cada vez que causa daño de combate, cada jugador pierde N¢
+    public int sixHitDamageLeft = 0;         // Gluttony: si recibe daño de combate con un 6, N de daño al jugador a la izquierda del activo
+    public int missRollValue = 0;            // Horf: con tiradas de ataque de este valor, su daño de combate aumenta en missRollExtraDamage
+    public int missRollExtraDamage = 0;
+    public int lowHealthDiceAt = 0; // Larry Jr. / Mask of Infamy: mientras esté a N de vida o menos...
+    public int lowHealthDiceBonus = 0; // ...tiene +N al dado (Larry Jr.: 2 y +1; Mask of Infamy: 1 y +2)
+    public int healOnCombatDamage = 0; // Mega Fatty: cada vez que causa daño de combate, se cura N
+    public int combatHitDamageAttacker = 0; // Lust: cada vez que recibe daño de combate, N de daño al jugador atacante
+    public int missRollDouble = 0; // Leaper: su daño de combate es el doble con tiradas de ataque de este valor
+    public int combatDamageTargetLosesCoins = 0;
+    public int combatDamageTargetDiscardsLoot = 0; // Scolex
+    public int diceGainEveryOtherDamage = 0; // The Haunt: cada 2ª vez que recibe daño en el turno, +N al dado hasta el final del turno
+    public int preventDamageRollMax = 0;     // The Duke of Flies: cada vez que fuera a recibir daño, el activo tira; con 1..N se previene
+    public bool cannotBeAttacked = false;    // Stoney: no puede ser atacado
+    public bool diesWhenOtherMonsterDies = false; // Stoney: cuando otro monstruo muera, esto muere
+    public bool damageAlsoLeftOfActive = false; // Rage Creep: el daño de combate que causa al jugador activo también se lo causa al de su izquierda
+    public int combatDamageOthersDamage = 0; // The Bloat: cada vez que causa daño de combate, N de daño a cada jugador no activo // Keeper Head: cada vez que causa daño de combate a un jugador, este pierde N¢
+    public int doubleRewardOnAttackRoll = 0; // Dinga: si el último dado tirado (el que lo mató) sacó N, su recompensa es el doble
 
     // Diplopia: mientras es copia de otro objeto pasivo, aquí se guarda su estado original (se restaura al final del turno)
     [System.NonSerialized] public CardData copyOriginal;
@@ -183,6 +210,31 @@ public class CardData
         to.attackBonusIfEmptyHand = from.attackBonusIfEmptyHand;
         to.attackRollBonusIfBroke = from.attackRollBonusIfBroke;
         to.attackRollBonus = from.attackRollBonus;
+        to.combatImmuneRollMin = from.combatImmuneRollMin;
+        to.combatImmuneRollMax = from.combatImmuneRollMax;
+        to.othersDiceBonus = from.othersDiceBonus;
+        to.deathReturnDepth = from.deathReturnDepth;
+        to.attackGainOnDamage = from.attackGainOnDamage;
+        to.mirrorDamageSeat = from.mirrorDamageSeat;
+        to.doubleRewardOnAttackRoll = from.doubleRewardOnAttackRoll;
+        to.lowHealthAttackBonus = from.lowHealthAttackBonus;
+        to.combatDamageAllLoseCoins = from.combatDamageAllLoseCoins;
+        to.sixHitDamageLeft = from.sixHitDamageLeft;
+        to.missRollValue = from.missRollValue;
+        to.missRollExtraDamage = from.missRollExtraDamage;
+        to.lowHealthDiceAt = from.lowHealthDiceAt;
+        to.lowHealthDiceBonus = from.lowHealthDiceBonus;
+        to.healOnCombatDamage = from.healOnCombatDamage;
+        to.combatHitDamageAttacker = from.combatHitDamageAttacker;
+        to.missRollDouble = from.missRollDouble;
+        to.combatDamageTargetLosesCoins = from.combatDamageTargetLosesCoins;
+        to.combatDamageTargetDiscardsLoot = from.combatDamageTargetDiscardsLoot;
+        to.diceGainEveryOtherDamage = from.diceGainEveryOtherDamage;
+        to.preventDamageRollMax = from.preventDamageRollMax;
+        to.cannotBeAttacked = from.cannotBeAttacked;
+        to.diesWhenOtherMonsterDies = from.diesWhenOtherMonsterDies;
+        to.damageAlsoLeftOfActive = from.damageAlsoLeftOfActive;
+        to.combatDamageOthersDamage = from.combatDamageOthersDamage;
         to.extraLootStep = from.extraLootStep;
         to.isGuppy = from.isGuppy;
     }
@@ -233,6 +285,8 @@ public class CardData
     public bool roomDiscardAtEndOfTurn = false;
     // Si true, no puede ser la primera habitación de la partida (sí puede salir después)
     public bool roomNotFirst = false;
+    // Battle Royale: evasión (dado) de los jugadores atacados (0 = 3, la versión original)
+    public int roomAttackedEvasion = 0;
     // Referencia al ScriptableObject original (para ejecutar efectos)
     [System.NonSerialized]
     public CardDataSO sourceScriptableObject;
@@ -283,4 +337,39 @@ public enum RoomPassive
     DoubleRewards = 1,   // Blessing of the Sack: las recompensas de monstruos se duplican
     ShopDiscount5 = 2,   // Blessing of Steam: lo que compra el jugador activo cuesta 5¢ menos
     AttackPlayers = 3,   // Battle Royale: el activo puede atacar jugadores (ver GameManager.Pvp.cs)
+    NoSoulGain = 4,      // All Hallows' Eve: los jugadores no pueden ganar almas
+    MonstersAttackPlus1 = 5, // Black Champions: los monstruos tienen +1 de ataque
+    MayCancelDeckAttack = 6, // Angelic Intervention: al atacar la cima del mazo, tras colocarlo, el activo puede cancelar el ataque
+    ExtraLootStep = 7,       // Blessing of Gluttony: el activo lootea +1 en su paso de looteo
+    EndTurnLose2Coins = 8,   // Bum-Bo Is Loose!: al final del turno, el activo pierde 2¢
+    EndTurnDiscardLoot = 9,  // Butter Fingers: al final del turno, el activo descarta una carta de Loot
+    DeathOthersGain4 = 10,   // Blood Money: cada vez que un jugador muera, cada otro jugador gana 4¢
+    MustAttackBloodLust = 11,// Blood Lust: debe atacar cada turno; la 1ª vez que declara un ataque debe atacar una vez más
+    MustAttackDeck = 12,     // Blind Rage: debe atacar el mazo de monstruos una vez cada turno
+    PeekMonsterDeckOnAttack = 13, // Blessing of the Inner Eye: al declarar un ataque, puede mirar y ordenar las 3 primeras del mazo de monstruos
+    ChallengeRoom = 14,      // Challenge Room: cada vez que un monstruo muera, el activo tira; 4-6: debe atacar una vez adicional
+    ConjoinedTwin = 15,      // Conjoined Twin: cada vez que un monstruo muera, quien lo mató mata a otro jugador
+    FloorSpikes = 16,        // Floor Spikes: cada vez que un jugador tire un 1, este recibe 1 de daño
+    Equality = 17,           // Equality: si un jugador fuera a ganar ¢, en su lugar cada jugador gana esa cantidad
+    GreedLooms = 18,         // Greed Looms: al final del turno, si el activo no compró, descarta su mano
+    Gus = 19,                // Gus: la habitación puede ser atacada (ver GameManager.RoomsD)
+    SamsonsBlessing = 20,    // Samson's Blessing: los jugadores tienen +1 de ataque
+    MightForTheMeek = 21,    // Might for the Meek: los de menos almas tienen +1 de ataque y pueden atacar una vez adicional en su turno
+    MaggysBlessing = 22,     // Maggy's Blessing: los jugadores tienen +1 de vida
+    RedChampions = 23,       // Red Champions: los monstruos tienen +1 de vida
+    RedVise = 24,            // Red Vise: al final del turno, si el activo tiene 1 o menos cartas de Loot, recibe 1 de daño
+    PityForThePoor = 25,     // Pity for the Poor: los de menos almas pueden comprar un objeto de la tienda por 0¢ en su turno
+    LaserEye = 26,           // Laser Eye!: cada vez que un jugador lootee, recibe 1 de daño
+    IsaacsBlessing = 27,     // Isaac's Blessing: cada vez que un jugador fuera a tirar un 1 o un 6, puede re-tirarlo
+    HeavyIsTheHead = 28,     // Heavy Is the Head: los de más objetos solo recargan un objeto en su paso de recarga
+    Haunted = 29,            // Haunted!: cada vez que un jugador gane un alma, salta su próximo turno
+    ShadowOfFamine = 30,     // Shadow of Famine: máximo una habilidad y una carta de Loot por jugador cada turno
+    WhiteChampions = 31,     // White Champions: los monstruos tienen +1 al dado
+    TaxForTheMighty = 32,    // Tax for the Mighty: el de más almas paga 2¢ a cada otro jugador para atacar
+    StaticShock = 33,        // Static Shock: cada vez que un jugador active un objeto, recibe 1 de daño
+    SplashDamage = 34,       // Splash Damage: cada vez que un jugador dañe a un monstruo, causa 1 de daño al de su izquierda
+    SpoilsOfWar = 35,        // Spoils of War: cada vez que un jugador muera, cada otro jugador lootea 1
+    SpiderWebs = 36,         // Spider Webs: al final del turno, el activo desactiva su personaje
+    ShadowOfWar = 37,        // Shadow of War: al morir, antes de la pena de muerte, destruye un objeto no eterno
+    SocialGoals = 38,        // Social Goals!: 5 metas comunes; no se descarta hasta completar 4; entonces cada jugador +2 tesoros (ver RoomsG)
 }

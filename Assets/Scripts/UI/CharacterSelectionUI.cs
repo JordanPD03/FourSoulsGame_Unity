@@ -1054,8 +1054,12 @@ public partial class CharacterSelectionUI : MonoBehaviour
                 // Aplicar stats iniciales
                 player.health = charData.startingHealth;
                 player.maxHealth = charData.startingHealth;
+                player.maxHealthBonusApplied = 0; // ReconcilePassiveMaxHealth vuelve a sumar los +N♥ (objetos, Maggy's Blessing)
                 player.coins = charData.startingCoins;
-                player.attackDamage = charData.startingAttack;
+                // +N de ataque de objetos: en el servidor lo vuelve a sumar GameManager.ReconcilePassiveAttack; en un cliente se suma aquí
+                // (si no, el cliente pisaba el valor que mandó el servidor y mostraba solo el ataque base)
+                if (NetworkPrototypeHelper.IsRemoteClient) player.attackDamage = charData.startingAttack + GameManager.PassiveAttackBonusOf(player);
+                else { player.attackDamage = charData.startingAttack; player.attackBonusApplied = 0; }
                 
                 // Agregar objetos eternos
                 if (charData.eternalItems != null)
@@ -1102,7 +1106,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
                 else
                 {
                     // Fallback final: buscar cualquier PlayerStatsUI cuyo playerIndex coincida con playerId
-                    var allStats = FindObjectsOfType<PlayerStatsUI>(includeInactive: true);
+                    var allStats = FindObjectsByType<PlayerStatsUI>(FindObjectsInactive.Include, FindObjectsSortMode.InstanceID);
                     foreach (var stats in allStats)
                     {
                         if (stats != null && stats.playerIndex == player.playerId)
@@ -1126,7 +1130,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         }
 
         // Actualizar board displays si está presente
-        var boardManager = FindObjectOfType<BoardUIManager>();
+        var boardManager = FindFirstObjectByType<BoardUIManager>();
         if (boardManager != null)
         {
             boardManager.TrySetup();
@@ -1152,7 +1156,7 @@ partial class CharacterSelectionUI
 
     private void SetAllPlayerStatsVisible(bool visible)
     {
-        var allStats = FindObjectsOfType<PlayerStatsUI>(includeInactive: true);
+        var allStats = FindObjectsByType<PlayerStatsUI>(FindObjectsInactive.Include, FindObjectsSortMode.InstanceID);
         foreach (var stats in allStats)
         {
             if (stats == null) continue;
@@ -1162,7 +1166,7 @@ partial class CharacterSelectionUI
 
     private void PopAllPlayerUI()
     {
-        var allStats = FindObjectsOfType<PlayerStatsUI>(includeInactive: true);
+        var allStats = FindObjectsByType<PlayerStatsUI>(FindObjectsInactive.Include, FindObjectsSortMode.InstanceID);
         float delay = 0f;
         foreach (var stats in allStats)
         {
@@ -1236,7 +1240,7 @@ partial class CharacterSelectionUI
     private void DisableOtherTurnTimers()
     {
         turnTimersToRestore.Clear();
-        var timers = FindObjectsOfType<TurnTimerUI>(includeInactive: true);
+        var timers = FindObjectsByType<TurnTimerUI>(FindObjectsInactive.Include, FindObjectsSortMode.InstanceID);
         foreach (var t in timers)
         {
             if (t == null) continue;

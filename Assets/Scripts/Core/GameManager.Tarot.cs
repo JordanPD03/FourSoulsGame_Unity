@@ -131,7 +131,18 @@ public partial class GameManager
             OnPlayerLootStateChanged?.Invoke(cur);
             return currentPlayerIndex;
         }
-        return (currentPlayerIndex + 1) % players.Count;
+        int next = (currentPlayerIndex + 1) % players.Count;
+        // Famine: quien deba saltarse su turno lo pierde (y pasa al siguiente)
+        for (int guard = 0; guard < players.Count; guard++)
+        {
+            var np = players[next];
+            if (np == null || np.skipTurns <= 0) break;
+            np.skipTurns--;
+            OnPlayerLootStateChanged?.Invoke(np);
+            ShowLocalHint($"{np.playerName} salta su turno");
+            next = (next + 1) % players.Count;
+        }
+        return next;
     }
 
     // ---------------------------------------------------------------- Temperance
@@ -169,16 +180,17 @@ public partial class GameManager
         ViewNextHand(viewer, queue, 0, then);
     }
 
-    private void ViewNextHand(PlayerData viewer, List<PlayerData> queue, int i, Action then)
+    private void ViewNextHand(PlayerData viewer, List<PlayerData> queue, int i, Action then, int srcFlag = 0)
     {
         if (i >= queue.Count) { then?.Invoke(); return; }
         var owner = queue[i];
         var cards = new List<CardData>(owner.hand);
-        if (cards.Count == 0) { ViewNextHand(viewer, queue, i + 1, then); return; }
-        _cardDecision = new CardDecision { player = viewer, card = cards[0], options = cards, onPick = _ => ViewNextHand(viewer, queue, i + 1, then), kind = KindViewHand, swapTheirCount = players.IndexOf(owner), deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        if (cards.Count == 0) { ViewNextHand(viewer, queue, i + 1, then, srcFlag); return; }
+        int ownerCode = players.IndexOf(owner) + srcFlag; // srcFlag 100: Mom's Eye (solo cambia el título)
+        _cardDecision = new CardDecision { player = viewer, card = cards[0], options = cards, onPick = _ => ViewNextHand(viewer, queue, i + 1, then, srcFlag), kind = KindViewHand, swapTheirCount = ownerCode, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(viewer, cards[0], true);
-        ShowCardDecisionLocal(viewer, cards[0], KindViewHand, cards, null, null, new[] { players.IndexOf(owner) });
+        ShowCardDecisionLocal(viewer, cards[0], KindViewHand, cards, null, null, new[] { ownerCode });
     }
 
     // ---------------------------------------------------------------- The Hanged Man
@@ -256,6 +268,7 @@ public partial class GameManager
     private void ApplySoulLoss(PlayerData owner, CardData soul)
     {
         owner.souls = Mathf.Max(0, owner.souls - 1);
+        if (soul != null && ConsumeExtraSoul(owner, soul)) return; // Mom!: le quedan almas, la carta se queda
         if (soul != null)
         {
             int i = owner.soulCards.IndexOf(soul);

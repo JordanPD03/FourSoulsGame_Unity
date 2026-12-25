@@ -23,7 +23,9 @@ public class TreasureDeckUI : MonoBehaviour
 
     [Header("Compra")]
     [Tooltip("Costo de comprar del mazo")]
+    #pragma warning disable CS0414 // guardado en escena/prefab, ya no se usa
     [SerializeField] private int buyCost = 10;
+    #pragma warning restore CS0414
 
     [Header("Animación de Compra")]
     [Tooltip("Duración de la animación de vuelo del objeto hacia el jugador")]
@@ -177,8 +179,7 @@ public class TreasureDeckUI : MonoBehaviour
             // Debug.Log($"[TreasureDeckUI] {player.playerName} compró del mazo: {bought.cardName}");
             ShowFeedback($"Compraste: {bought.cardName}");
             // La animación (revelado en el centro + vuelo al tablero) la reproduce GameManager para todos
-            transform.DOKill();
-            transform.DOPunchScale(Vector3.one * 0.2f, 0.2f, 5, 0.5f);
+            SafeFx.Punch(transform, Vector3.one * 0.2f, 0.2f, 5, 0.5f); // blindado: siempre vuelve a su tamaño
         }
         else
         {
@@ -244,8 +245,7 @@ public class TreasureDeckUI : MonoBehaviour
         });
 
         // Pequeño pop en el mazo
-        transform.DOKill();
-        transform.DOPunchScale(Vector3.one * 0.2f, 0.2f, 5, 0.5f);
+        SafeFx.Punch(transform, Vector3.one * 0.2f, 0.2f, 5, 0.5f); // blindado: siempre vuelve a su tamaño
     }
 
     /// <summary>
@@ -317,9 +317,8 @@ public class TreasureDeckUI : MonoBehaviour
     {
         // Pequeño "pop" al comprar (sin animación de vuelo)
         transform.DOKill();
-        var seq = DOTween.Sequence();
-        seq.Append(transform.DOScale(_baseScale * 1.15f, 0.1f).SetEase(Ease.OutQuad));
-        seq.Append(transform.DOScale(_baseScale, 0.15f).SetEase(Ease.InOutQuad));
+        transform.localScale = _baseScale;
+        SafeFx.Pulse(transform, 1.15f, 0.1f, 0.15f);
     }
 
     private void AnimateInvalidPurchase()

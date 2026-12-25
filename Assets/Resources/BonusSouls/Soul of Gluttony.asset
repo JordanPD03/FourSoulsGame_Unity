@@ -17,7 +17,7 @@ MonoBehaviour:
   cardType: 8
   description: "El primer jugador que tenga 10 o m\xE1s cartas de Loot en su mano
     gana esta alma."
-  frontSprite: {fileID: 8414121665590965927, guid: 697a1a24a14f59444bef22573ebd94f7, type: 3}
+  frontSprite: {fileID: 21300000, guid: 697a1a24a14f59444bef22573ebd94f7, type: 3}
   backSprite: {fileID: 3419473309221316894, guid: 2b7622adefcbd504da2478c6267d877c, type: 3}
   rewardSoulsMin: 1
   rewardSoulsMax: 1

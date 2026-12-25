@@ -351,8 +351,73 @@ public class ChainUI : MonoBehaviour
 
     private bool KindSelectable(Entry e) => _selectKinds == null || _selectKinds.Length == 0 || Array.IndexOf(_selectKinds, e.kind) >= 0;
 
+    // Selección entre eslabones concretos (p.ej. qué tirada modifica un efecto): ignora si se pueden cancelar
+    private HashSet<int> _selectIds;
+    private Action _onSelectCanceled;
+    private string _selectHint;
+
+    /// <summary>Elige uno de los eslabones 'ids' (pendientes) directamente en la cadena. ESC = onCanceled.</summary>
+    public void BeginLinkSelectionAmong(IEnumerable<int> ids, Action<int> onChosen, Action onCanceled, string hint = null)
+    {
+        BeginLinkSelection(onChosen);
+        _selectIds = new HashSet<int>(ids);
+        _onSelectCanceled = onCanceled;
+        _selectHint = hint;
+    }
+
+    /// <summary>
+    /// Elegir una tirada en la cadena (Book of Belial, +1/-1, D6... con varias tiradas). values/owners: las candidatas en el orden
+    /// de la decisión; se emparejan con los eslabones de tirada pendientes que muestra este panel (vale en host y clientes).
+    /// onIndex recibe el índice de la candidata elegida. false si no se pudieron emparejar todas.
+    /// </summary>
+    public bool BeginRollPick(int[] values, string[] owners, Action<int> onIndex, Action onCanceled, string hint)
+    {
+        if (values == null || values.Length == 0) return false;
+        var ids = MatchRollEntries(values, owners) ?? MatchRollEntries(values, null);
+        if (ids == null) return false;
+        BeginLinkSelectionAmong(ids, id => onIndex?.Invoke(Mathf.Max(0, ids.IndexOf(id))), onCanceled, hint);
+        return true;
+    }
+
+    private List<int> MatchRollEntries(int[] values, string[] owners)
+    {
+        var ids = new List<int>();
+        for (int k = 0; k < values.Length; k++)
+        {
+            int found = -1;
+            for (int i = _entries.Count - 1; i >= 0; i--) // de la más reciente a la más antigua, como la decisión
+            {
+                var e = _entries[i];
+                if (e == null || e.kind != ChainLinkKind.Roll || e.state != ChainLinkState.Pending || ids.Contains(e.id)) continue;
+                if (e.rollValue != values[k]) continue;
+                if (owners != null && !string.IsNullOrEmpty(owners[k]) && e.ownerName != owners[k]) continue;
+                found = e.id; break;
+            }
+            if (found < 0) return null;
+            ids.Add(found);
+        }
+        return ids;
+    }
+
+    /// <summary>Se cerró la decisión (respondió por red o se agotó el tiempo): termina la selección de tirada sin avisar.</summary>
+    public static void CancelAmongSelectionIfActive()
+    {
+        var ui = Instance;
+        if (ui != null && ui._selecting && ui._selectIds != null) ui.EndSelection(false);
+    }
+
+    private bool IsEntrySelectable(Entry e)
+    {
+        if (e == null || e.state != ChainLinkState.Pending) return false;
+        if (_selectIds != null) return _selectIds.Contains(e.id);
+        return !IsRoomEntry(e) && ChainLink.IsCancellable(e.kind, e.card) && KindSelectable(e);
+    }
+
     public void BeginLinkSelection(Action<int> onChosen, ChainLinkKind[] kinds = null)
     {
+        _selectIds = null;
+        _onSelectCanceled = null;
+        _selectHint = null;
         _selectKinds = kinds;
         _minimized = false;
         EnsureUI();
@@ -368,7 +433,13 @@ public class ChainUI : MonoBehaviour
         if (!_selecting) return;
         _selecting = false;
         _onLinkChosen = null;
-        if (notifyCancel) TargetingManager.NotifyUserCanceled();
+        var cancel = _onSelectCanceled;
+        bool among = _selectIds != null;
+        _selectIds = null;
+        _onSelectCanceled = null;
+        _selectHint = null;
+        if (among) { if (notifyCancel) cancel?.Invoke(); }
+        else if (notifyCancel) TargetingManager.NotifyUserCanceled();
         _sig = 0;
     }
 
@@ -377,6 +448,9 @@ public class ChainUI : MonoBehaviour
         var cb = _onLinkChosen;
         _selecting = false;
         _onLinkChosen = null;
+        _selectIds = null;
+        _onSelectCanceled = null;
+        _selectHint = null;
         _sig = 0;
         cb?.Invoke(id);
     }
@@ -393,7 +467,13 @@ public class ChainUI : MonoBehaviour
             CardPreviewUI.Instance.ShowCardData(e.sourceCard);
             return;
         }
-        if (!_selecting || e == null || e.state != ChainLinkState.Pending || IsRoomEntry(e) || !ChainLink.IsCancellable(e.kind, e.card) || !KindSelectable(e)) return;
+        // Fuera de una selección: clic en cualquier carta de la cadena = verla en grande (maldiciones, disparadores...)
+        if (!_selecting)
+        {
+            if (e != null && e.card != null && CardPreviewUI.Instance != null && !CardPreviewUI.LocalPanelOpen) CardPreviewUI.Instance.ShowCardData(e.card);
+            return;
+        }
+        if (!IsEntrySelectable(e)) return;
         ChooseLink(id);
     }
 
@@ -402,6 +482,10 @@ public class ChainUI : MonoBehaviour
     private void Update()
     {
         if (_root == null || !_shown) return;
+
+        // Gus en juego (su carta está encima del mazo de habitaciones): la cadena baja para no tapar su vida
+        float wantY = MonsterSlotManager.Instance != null && MonsterSlotManager.Instance.RoomSlot != null ? 0.40f : 0.62f;
+        if (!Mathf.Approximately(_root.anchorMin.y, wantY)) _root.anchorMin = _root.anchorMax = new Vector2(0.5f, wantY);
 
         if (_hideAt > 0f && Time.unscaledTime >= _hideAt)
         {
@@ -413,7 +497,7 @@ public class ChainUI : MonoBehaviour
                 .OnComplete(() => { if (!_closing) return; _closing = false; _entries.Clear(); Hide(); });
         }
 
-        if (_selecting && Input.GetKeyDown(KeyCode.Escape)) EndSelection(true);
+        if (_selecting && ChatUI.EscPressed()) EndSelection(true);
 
         // Mientras ESTE jugador elige un objetivo (bomba, Sleight of Hand...), la cadena se oculta para no tapar el tablero
         bool hideForTarget = !_selecting && TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting;
@@ -520,7 +604,7 @@ public class ChainUI : MonoBehaviour
         {
             var cv = e.view;
             if (cv == null || cv.busy || cv.collapsed) continue;
-            bool want = _selecting && e.state == ChainLinkState.Pending && !IsRoomEntry(e) && ChainLink.IsCancellable(e.kind, e.card) && KindSelectable(e);
+            bool want = _selecting && IsEntrySelectable(e);
             bool has = cv.glow != null && cv.glow.enabled && cv.glowSelect;
             if (want && !has) SetGlow(cv, true, true);
             else if (!want && has) SetGlow(cv, false, true);
@@ -531,7 +615,7 @@ public class ChainUI : MonoBehaviour
     {
         if (_title == null) return;
         var chain = _gm.Chain;
-        if (_selecting) _title.text = "Elige un eslabón";
+        if (_selecting) _title.text = _selectIds != null ? "Elige una tirada" : "Elige un eslabón";
         else if (chain.IsWindowOpen) _title.text = "Cadena - ventana de respuesta";
         else if (_resolvingPhase) _title.text = "Resolviendo la cadena...";
         else _title.text = "Cadena";
@@ -799,9 +883,9 @@ public class ChainUI : MonoBehaviour
         ClearButtons();
         if (_hint != null)
         {
-            if (_selecting) _hint.text = "Haz clic en el eslabón a elegir (ESC cancela)";
+            if (_selecting) _hint.text = !string.IsNullOrEmpty(_selectHint) ? _selectHint : "Haz clic en el eslabón a elegir (ESC cancela)";
             else if (!_gm.Chain.IsWindowOpen) _hint.text = "";
-            else _hint.text = options.Count > 0 ? "Elige una de tus cartas (objeto o loot) para responder, o pasa" : "Esperando respuestas...";
+            else _hint.text = "Esperando respuestas..."; // corto para todos (con o sin respuestas): el panel no se ensancha
         }
         if (_selecting) return;
 

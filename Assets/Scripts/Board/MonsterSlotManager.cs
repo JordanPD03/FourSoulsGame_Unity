@@ -40,6 +40,28 @@ public class MonsterSlotManager : MonoBehaviour
             return;
         }
         Instance = this;
+        maxSlotCount = Mathf.Max(maxSlotCount, HardMaxSlots); // sin el tope de 4: se agregan espacios y la fila se achica
+        // (las posiciones originales se guardan recién al crear el primer espacio extra, ya con el tablero acomodado)
+    }
+
+    /// <summary>Máximo de espacios de monstruo (antes 4 por la escena; ahora se crean más y la fila se reacomoda).</summary>
+    public const int HardMaxSlots = 10;
+    private readonly BoardRowLayout _layout = new BoardRowLayout();
+
+    private void CaptureLayout()
+    {
+        var ts = new List<Transform>();
+        foreach (var s in monsterSlots) if (s != null) ts.Add(s.transform);
+        _layout.Capture(ts);
+    }
+
+    /// <summary>Reparte los espacios de monstruo en el ancho original de la fila (más de los de la escena = cartas más chicas).</summary>
+    public void LayoutSlots(bool animate = true)
+    {
+        CaptureLayout();
+        var ts = new List<Transform>();
+        foreach (var s in monsterSlots) if (s != null) ts.Add(s.transform);
+        _layout.Apply(ts, animate);
     }
 
     private bool _attackSubscribed;
@@ -48,6 +70,7 @@ public class MonsterSlotManager : MonoBehaviour
     {
         if (_attackSubscribed || GameManager.Instance == null) return;
         GameManager.Instance.OnMonsterAttackChanged += HandleMonsterAttackChanged;
+        GameManager.Instance.OnRoomChanged += HandleRoomChangedRefreshAttack;
         GameManager.Instance.OnDamageShieldChanged += HandleDamageShieldChanged;
         _attackSubscribed = true;
     }
@@ -65,6 +88,7 @@ public class MonsterSlotManager : MonoBehaviour
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnMonsterAttackChanged -= HandleMonsterAttackChanged;
+            GameManager.Instance.OnRoomChanged -= HandleRoomChangedRefreshAttack;
             GameManager.Instance.OnDamageShieldChanged -= HandleDamageShieldChanged;
             _attackSubscribed = false;
         }
@@ -91,12 +115,73 @@ public class MonsterSlotManager : MonoBehaviour
     /// </summary>
     private void HandleMonsterAttackChanged(CardData monsterCard) => RefreshAttackDisplay(monsterCard);
 
+    /// <summary>Habitación nueva (Black Champions: +1 de ataque): refresca el ataque de todos los espacios.</summary>
+    private void HandleRoomChangedRefreshAttack(CardData oldRoom, CardData newRoom, bool initial)
+    {
+        SyncRoomSlot(newRoom);
+        foreach (var slot in GetAllSlots()) if (slot != null && slot.HasMonster()) slot.UpdateAttackDisplay();
+    }
+
+    // ---------------------------------------------------------------- Habitación que puede ser atacada (Gus)
+
+    private MonsterSlot _roomSlot;
+    public MonsterSlot RoomSlot => _roomSlot;
+    public static bool IsAttackableRoom(CardData room) => room != null && room.roomPassive == RoomPassive.Gus;
+
+    /// <summary>Corre en todos los procesos al cambiar la habitación: si es atacable, aparece como monstruo encima del mazo de habitaciones.</summary>
+    private void SyncRoomSlot(CardData newRoom)
+    {
+        bool want = IsAttackableRoom(newRoom);
+        if (_roomSlot != null && (!want || _roomSlot.GetMonsterData() == null || _roomSlot.GetMonsterData().cardId != newRoom.cardId))
+        {
+            _roomSlot.ClearMonster();
+            Destroy(_roomSlot.gameObject);
+            _roomSlot = null;
+        }
+        if (!want || _roomSlot != null || monsterSlotPrefab == null) return;
+        var deck = GameObject.Find("MazoSalas");
+        var template = monsterSlots.Count > 0 ? monsterSlots[0] : null;
+        var obj = Instantiate(monsterSlotPrefab, slotsContainer != null ? slotsContainer : transform);
+        obj.name = "RoomMonsterSlot";
+        if (template != null) { obj.transform.rotation = template.transform.rotation; obj.transform.localScale = template.transform.localScale; }
+        if (deck != null) obj.transform.position = new Vector3(deck.transform.position.x, deck.transform.position.y, template != null ? template.transform.position.z : deck.transform.position.z);
+        _roomSlot = obj.GetComponent<MonsterSlot>();
+        if (_roomSlot == null) { Destroy(obj); return; }
+        _roomSlot.IsRoomSlot = true;
+        if (newRoom.sourceScriptableObject != null) newRoom.health = newRoom.sourceScriptableObject.health; // entra con la vida completa
+        var card = CreateMonsterCardObject(newRoom);
+        MoveStatsBelowCard(card); // la carta es horizontal: las estadísticas van debajo, no encima del arte
+        if (card != null) _roomSlot.SetMonster(newRoom, card);
+    }
+
+    /// <summary>Gus: baja la fila de estadísticas (vida/dado/ataque) para que quede justo debajo de la carta.</summary>
+    private static void MoveStatsBelowCard(GameObject cardObj)
+    {
+        if (cardObj == null) return;
+        var main = cardObj.GetComponent<SpriteRenderer>();
+        if (main == null) main = cardObj.GetComponentInChildren<SpriteRenderer>();
+        Transform stats = null;
+        foreach (var t in cardObj.GetComponentsInChildren<Transform>(true)) if (t != null && t.name == "StatsContainer") { stats = t; break; }
+        if (main == null || main.sprite == null || stats == null) return;
+        bool any = false;
+        var sb = new Bounds();
+        foreach (var r in stats.GetComponentsInChildren<SpriteRenderer>(true))
+        {
+            if (r == null || r == main || r.sprite == null) continue;
+            if (!any) { sb = r.bounds; any = true; } else sb.Encapsulate(r.bounds);
+        }
+        if (!any) return;
+        var cb = main.bounds;
+        float dy = (cb.min.y - cb.size.y * 0.04f) - sb.max.y;
+        if (dy < 0f) stats.position += new Vector3(0f, dy, 0f);
+    }
+
     /// <summary>Refresca el número de ataque del slot que contiene esta carta (llamable directo, sin depender del evento).</summary>
     public void RefreshAttackDisplay(CardData monsterCard)
     {
         if (monsterCard == null) return;
         bool found = false;
-        foreach (var slot in monsterSlots)
+        foreach (var slot in GetAllSlots())
         {
             if (slot != null && slot.HasMonster() && slot.GetMonsterData() == monsterCard)
             {
@@ -147,7 +232,7 @@ public class MonsterSlotManager : MonoBehaviour
     /// </summary>
     public void PlaceOverlayMonster(MonsterSlot slot, CardData monsterCard)
     {
-        if (slot == null || monsterCard == null) return;
+        if (slot == null || monsterCard == null || slot.IsRoomSlot) return; // Gus: no se le pone nada encima
         var obj = CreateMonsterCardObject(monsterCard);
         if (obj == null) return;
         slot.SetMonsterOverlay(monsterCard, obj);
@@ -200,6 +285,7 @@ public class MonsterSlotManager : MonoBehaviour
             Debug.LogWarning("[MonsterSlotManager] Slot es null");
             return;
         }
+        if (slot.IsRoomSlot) return; // el espacio de la habitación nunca se repone del mazo de monstruos
 
         if (GameManager.Instance == null)
         {
@@ -263,7 +349,7 @@ public class MonsterSlotManager : MonoBehaviour
     /// </summary>
     public void SetMonsterDirect(MonsterSlot slot, CardData monsterCard)
     {
-        if (slot == null || monsterCard == null) return;
+        if (slot == null || monsterCard == null || slot.IsRoomSlot) return;
         if (slot.HasMonster() && slot.GetMonsterData().cardId == monsterCard.cardId) return;
 
         slot.ClearMonster();
@@ -297,6 +383,8 @@ public class MonsterSlotManager : MonoBehaviour
         if (slot == null || !slot.HasMonster()) return;
 
         CardData defeatedMonster = slot.GetMonsterData();
+        if (GameManager.Instance != null && GameManager.Instance.IsMonsterDying(defeatedMonster)) return; // ya murió: espera su efecto
+        if (slot.IsRoomSlot) { GameManager.Instance?.DefeatRoomMonster(slot, playerWhoDefeated); return; } // Gus
         bool wasOverlay = false;
         bool deferRefill = false;
         // Determinar si el derrotado es un overlay comparando con el campo interno (si expuesto)
@@ -320,8 +408,10 @@ public class MonsterSlotManager : MonoBehaviour
     int soulsMax = defeatedMonster.rewardSoulsMax;
     // Recompensa fija de almas: usar el mayor de ambos campos (permite dejar uno en 0)
     int soulsFixed = Mathf.Max(soulsMin, soulsMax);
+    if (GameManager.Instance != null && GameManager.Instance.SoulGainBlocked) soulsFixed = 0; // All Hallows' Eve: no se gana el alma (el monstruo va al descarte)
     // Habitación activa (Blessing of the Sack): las recompensas de monedas, Loot y tesoros se duplican
     int rewardMult = GameManager.Instance != null ? GameManager.Instance.GetMonsterRewardMultiplier() : 1;
+    if (GameManager.Instance != null) rewardMult *= GameManager.Instance.DeathRewardMultiplier(defeatedMonster); // Dinga: x2 con un 6
     if (rewardMult > 1) { coins *= rewardMult; lootCards *= rewardMult; treasures *= rewardMult; }
 
         // Debug.Log($"[MonsterSlotManager] Derrotado '{defeatedMonster.cardName}' - Recompensas: {coins}¢, {lootCards} Loot, {treasures} Treasure, {soulsMin}-{soulsMax} Souls");
@@ -340,18 +430,13 @@ public class MonsterSlotManager : MonoBehaviour
             if (lootCards > 0) GameManager.Instance.GiveLootCards(rewardPlayer, lootCards);
 
             // Tesoros
-            for (int i = 0; i < treasures; i++)
-            {
-                var drawn = GameManager.Instance.DrawCard(DeckType.Treasure, rewardPlayer);
-                // Debug.Log($"[MonsterSlotManager] Carta Treasure #{i + 1} robada para {rewardPlayer.playerName}");
-                if (GameManager.Instance.GetCurrentPlayer() == rewardPlayer && drawn != null)
-                {
-                    GameManager.Instance.AddCardToCurrentHandUIWithAnimation(drawn);
-                }
-            }
+            // Los tesoros van SIEMPRE al tablero del jugador (nunca a la mano), con la misma animación que al comprarlos
+            if (treasures > 0) GameManager.Instance.GrantTreasuresStaggered(rewardPlayer, treasures);
 
             // Almas (rango)
-            if (soulsFixed > 0)
+            // Rag Man: el alma se gana recién después de su tirada (con 1 o 6 vuelve al mazo y no se gana)
+            bool soulsDeferred = GameManager.Instance.DefersSoulReward(defeatedMonster);
+            if (soulsFixed > 0 && !soulsDeferred)
             {
                 // Debug.Log($"[MonsterSlotManager] Otorgando {soulsFixed} almas a {rewardPlayer.playerName} por derrotar '{defeatedMonster.cardName}'");
                 GameManager.Instance.AddSouls(rewardPlayer, soulsFixed, defeatedMonster);
@@ -364,7 +449,23 @@ public class MonsterSlotManager : MonoBehaviour
 
         // Si el monstruo NO otorga almas, va al descarte
         bool givesNoSouls = (soulsFixed <= 0);
-        if (givesNoSouls && GameManager.Instance != null)
+        // Con efecto "al morir" (y sin alma que se lleve la carta ya): se queda en su espacio hasta resolverlo
+        bool holdDying = GameManager.Instance != null
+            && GameManager.Instance.ShouldHoldDyingMonster(defeatedMonster, soulsFixed > 0 && !GameManager.Instance.DefersSoulReward(defeatedMonster));
+        if (holdDying)
+        {
+            GameManager.Instance.HoldDyingMonster(slot, defeatedMonster, givesNoSouls);
+            GameManager.Instance.NotifyMonsterSlotContentChanged(slot);
+            GameManager.Instance.FireMonsterDeathEffects(defeatedMonster, rewardPlayer);
+            GameManager.Instance.OnAnyMonsterDied(defeatedMonster); // Stoney
+            GameManager.Instance.OnMonsterKilled(rewardPlayer);
+            return;
+        }
+        if (givesNoSouls && GameManager.Instance != null && defeatedMonster.deathReturnDepth > 0)
+        {
+            GameManager.Instance.ReturnDeadMonsterToDeck(defeatedMonster); // Delirium: a N cartas de la cima del mazo
+        }
+        else if (givesNoSouls && GameManager.Instance != null)
         {
             GameManager.Instance.DiscardMonster(defeatedMonster, slot.transform.position);
             // Debug.Log($"[MonsterSlotManager] '{defeatedMonster.cardName}' enviado al descarte de monstruos");
@@ -392,6 +493,7 @@ public class MonsterSlotManager : MonoBehaviour
 
         // Efectos "cuando esto muera" (Boom Fly, Big Spider...): entran en la cadena
         GameManager.Instance?.FireMonsterDeathEffects(defeatedMonster, rewardPlayer);
+        GameManager.Instance?.OnAnyMonsterDied(defeatedMonster); // Stoney: cuando otro monstruo muera, esto muere
 
         // Habitaciones: a quien recibe la recompensa se le pregunta si quiere pasar de habitación
         GameManager.Instance?.OnMonsterKilled(rewardPlayer);
@@ -417,6 +519,9 @@ public class MonsterSlotManager : MonoBehaviour
         if (slot == null || !slot.HasMonster()) return;
 
         CardData monster = slot.GetMonsterData();
+        if (GameManager.Instance != null && GameManager.Instance.IsMonsterDying(monster)) return; // muerto esperando su efecto
+        // The Duke of Flies: "cada vez que esto fuera a recibir daño, el jugador activo tira- 1: previene ese daño" (el daño espera la tirada)
+        if (GameManager.Instance != null && GameManager.Instance.TryBeginMonsterPreventRoll(slot, monster, damage)) return;
         // Yum Heart: previene la próxima instancia de daño a este monstruo
         if (GameManager.Instance != null && GameManager.Instance.ConsumeMonsterDamageShield(monster)) return;
         // The Hierophant: previene la próxima instancia de hasta N de daño (el escudo se gasta aunque prevenga menos)
@@ -428,7 +533,9 @@ public class MonsterSlotManager : MonoBehaviour
         }
         // Mom's Bra: la próxima instancia de daño se reduce a 1
         if (monster.damageReduceTo1 && damage > 0) { damage = 1; monster.damageReduceTo1 = false; }
-        monster.health -= damage;
+        monster.health = Mathf.Max(0, monster.health - damage); // nunca menos de 0 aunque el daño sobre
+        // Dark One: +N de ataque hasta el final del turno cada vez que recibe daño
+        if (damage > 0 && GameManager.Instance != null) GameManager.Instance.OnMonsterTookDamage(monster, damage);
 
         // Debug.Log($"[MonsterSlotManager] {monster.cardName} recibe {damage} de daño. Vida restante: {monster.health}");
 
@@ -460,7 +567,7 @@ public class MonsterSlotManager : MonoBehaviour
         int maxHealth = monster.health; // Vida actual
         if (monster.sourceScriptableObject != null)
         {
-            maxHealth = monster.sourceScriptableObject.health;
+            maxHealth = GameManager.MonsterMaxHealth(monster); // vida impresa (+1 con Red Champions)
         }
 
         int oldHealth = monster.health;
@@ -483,7 +590,9 @@ public class MonsterSlotManager : MonoBehaviour
     /// </summary>
     public List<MonsterSlot> GetAllSlots()
     {
-        return new List<MonsterSlot>(monsterSlots);
+        var list = new List<MonsterSlot>(monsterSlots);
+        if (_roomSlot != null) list.Add(_roomSlot); // Gus: siempre al final (mismo índice en servidor y clientes)
+        return list;
     }
 
     /// <summary>
@@ -492,7 +601,7 @@ public class MonsterSlotManager : MonoBehaviour
     public List<CardData> GetActiveMonsters()
     {
         List<CardData> monsters = new List<CardData>();
-        foreach (var slot in monsterSlots)
+        foreach (var slot in GetAllSlots())
         {
             if (slot.HasMonster())
             {
@@ -585,13 +694,25 @@ public class MonsterSlotManager : MonoBehaviour
         }
         
         // Instanciar nuevo slot
+        CaptureLayout();
         GameObject slotObj = Instantiate(monsterSlotPrefab, slotsContainer);
         MonsterSlot newSlot = slotObj.GetComponent<MonsterSlot>();
         
         if (newSlot != null)
         {
+            // Sale desde donde está el último espacio, con su misma rotación/escala, y la fila se reacomoda (más chica)
+            var lastSlot = monsterSlots.Count > 0 ? monsterSlots[monsterSlots.Count - 1] : null;
+            if (lastSlot != null)
+            {
+                slotObj.transform.rotation = lastSlot.transform.rotation;
+                slotObj.transform.position = lastSlot.transform.position;
+                slotObj.transform.localScale = lastSlot.transform.localScale;
+            }
+            else slotObj.transform.localScale = _layout.TemplateScale;
             monsterSlots.Add(newSlot);
             _activeSlotCount = monsterSlots.Count;
+            LayoutSlots(animate: true);
+            DG.Tweening.DOTween.Complete(slotObj.transform); // el nuevo ya queda en su lugar final (la carta se reparte hacia ahí)
             // Debug.Log($"[MonsterSlotManager] Nuevo slot añadido. Total: {monsterSlots.Count}/{maxSlotCount}");
             
             // Llenar el nuevo slot con un monstruo (los clientes lo reciben del servidor)
@@ -634,6 +755,13 @@ public class MonsterSlotManager : MonoBehaviour
     /// <summary>
     /// Obtiene el número actual de slots
     /// </summary>
+    /// <summary>¿El espacio 'i' está en juego? (los de más allá de los activos son espacios de reserva para "expandir")</summary>
+    public bool IsSlotActive(int i)
+    {
+        int active = _activeSlotCount < 0 ? Mathf.Min(initialSlotCount, monsterSlots.Count) : _activeSlotCount;
+        return i >= 0 && i < active && i < monsterSlots.Count && monsterSlots[i] != null;
+    }
+
     public int GetSlotCount()
     {
         return monsterSlots.Count;

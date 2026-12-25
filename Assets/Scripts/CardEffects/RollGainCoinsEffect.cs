@@ -5,12 +5,16 @@ using UnityEngine;
 public class RollGainCoinsEffect : CardEffect
 {
     public int sides = 6;
+    [Tooltip("Lootea X en vez de ganar X¢ (Black Bony: \"Tira- lootea X\")")]
+    public bool lootInstead = false;
 
     protected override void ExecuteInternal(PlayerData player, CardData card, GameManager gameManager, TargetSelection target)
     {
         if (player == null || gameManager == null) return;
-        gameManager.RollDice(sides, result => gameManager.ChangePlayerCoins(player, result), player);
+        int mult = Mathf.Max(1, gameManager.CurrentRewardMultiplier); // Dinga: recompensa doble
+        if (lootInstead) gameManager.RollDice(sides, result => gameManager.LootHoldingChain(player, result * mult), player);
+        else gameManager.RollDice(sides, result => gameManager.ChangePlayerCoins(player, result * mult), player);
     }
 
-    public override string GetDescription() => "Tira: gana X¢";
+    public override string GetDescription() => lootInstead ? "Tira: lootea X" : "Tira: gana X¢";
 }

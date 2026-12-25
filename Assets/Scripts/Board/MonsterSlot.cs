@@ -27,6 +27,9 @@ public class MonsterSlot : MonoBehaviour
     /// <summary>
     /// Propiedad pública para acceder a los datos del monstruo actual (el de hasta arriba)
     /// </summary>
+    /// <summary>Espacio de una habitación que puede ser atacada (Gus): no se le meten ni se le sacan monstruos, salvo al morir.</summary>
+    public bool IsRoomSlot { get; set; }
+
     public CardData CurrentMonster
     {
         get
@@ -65,10 +68,14 @@ public class MonsterSlot : MonoBehaviour
 
     [Header("Animation Settings")]
     [Tooltip("Duración de la animación de entrada")]
+    #pragma warning disable CS0414 // guardado en escena/prefab, ya no se usa
     [SerializeField] private float spawnAnimationDuration = 0.5f;
+    #pragma warning restore CS0414
     
     [Tooltip("Altura desde donde cae la carta")]
+    #pragma warning disable CS0414 // guardado en escena/prefab, ya no se usa
     [SerializeField] private float spawnDropHeight = 2f;
+    #pragma warning restore CS0414
 
     // Highlight de combate
     private bool combatHighlighted = false;
@@ -225,8 +232,9 @@ public class MonsterSlot : MonoBehaviour
             gameObject = cardObject
         };
         
-        // Ocultar el monstruo anterior (sea base o último overlay)
-        HideCardVisually(GetTopCardObject());
+        // El monstruo anterior (sea base o último overlay) se oculta cuando el nuevo termina de llegar y darse vuelta encima
+        var previousTop = GetTopCardObject();
+        if (cardObject == null || cardAnchor == null) HideCardVisually(previousTop); // sin animación: se oculta ya, como antes
         
         // Añadir a la pila
         overlayStack.Add(newOverlay);
@@ -316,13 +324,13 @@ public class MonsterSlot : MonoBehaviour
                 }
                 else if (objName.Contains("dice") || objName.Contains("dado") || objName.Contains("req"))
                 {
-                    int req = Mathf.Max(1, monsterData.diceRequirement) + DiceBonus();
+                    int req = Mathf.Max(1, monsterData.diceRequirement) + DiceBonusFor(monsterData);
                     txt.text = $"{req}+";
                     updatedCount++;
                 }
                 else if (objName.Contains("attack") || objName.Contains("ataque") || objName.Contains("atk"))
                 {
-                    txt.text = monsterData.attackDamage.ToString();
+                    txt.text = GameManager.MonsterAttack(monsterData).ToString();
                     updatedCount++;
                 }
             }
@@ -332,11 +340,11 @@ public class MonsterSlot : MonoBehaviour
                 // Debug.Log($"[MonsterSlot] Overlay '{monsterData.cardName}' añadido a pila (nivel {overlayStack.Count}): Actualizados {updatedCount} textos internos");
             }
 
-            PlaySpawnAnimationFor(cardObject);
+            PlaySpawnAnimationFor(cardObject, () => { if (previousTop != null && GetTopCardObject() != previousTop) HideCardVisually(previousTop); });
         }
 
-        // Ocultar la carta base también si es el primer overlay
-        if (overlayStack.Count == 1 && monsterCardObject != null)
+        // Ocultar la carta base también si es el primer overlay (con animación, se oculta al llegar la nueva: ver PlaySpawnAnimationFor arriba)
+        if (overlayStack.Count == 1 && monsterCardObject != null && (cardObject == null || cardAnchor == null))
         {
             HideCardVisually(monsterCardObject);
         }
@@ -446,6 +454,14 @@ public class MonsterSlot : MonoBehaviour
     /// <summary>El monstruo base del espacio (debajo de todo); null si no hay (p.ej. solo hay cartas colocadas desde el mazo).</summary>
     public CardData GetBaseMonster() => currentMonster;
 
+    /// <summary>Todos los monstruos del espacio (el de arriba y los tapados), sin repetir.</summary>
+    public void CollectMonsterData(System.Collections.Generic.List<CardData> into)
+    {
+        if (into == null) return;
+        if (currentMonster != null && !into.Contains(currentMonster)) into.Add(currentMonster);
+        foreach (var o in overlayStack) if (o.data != null && !into.Contains(o.data)) into.Add(o.data);
+    }
+
     /// <summary>Monstruos colocados encima (de abajo hacia arriba).</summary>
     public List<CardData> GetOverlayMonsters()
     {
@@ -465,7 +481,8 @@ public class MonsterSlot : MonoBehaviour
     private static void HealToFull(CardData m)
     {
         if (m == null || m.sourceScriptableObject == null) return;
-        if (m.health < m.sourceScriptableObject.health) m.health = m.sourceScriptableObject.health;
+        int max = GameManager.MonsterMaxHealth(m); // Red Champions: +1
+        if (m.health < max) m.health = max;
     }
 
     public bool HasOverlay()
@@ -694,7 +711,7 @@ public class MonsterSlot : MonoBehaviour
         return string.Join("/", parts.ToArray());
     }
 
-    private GameObject GetTopCardObject()
+    internal GameObject GetTopCardObject()
     {
         if (overlayStack.Count > 0)
         {
@@ -804,8 +821,10 @@ public class MonsterSlot : MonoBehaviour
     {
         if (healthText != null && CurrentMonster != null)
         {
-            healthText.text = CurrentMonster.health.ToString();
+            healthText.text = Mathf.Max(0, CurrentMonster.health).ToString(); // nunca se muestra vida negativa
             TintStat(healthText, CurrentMonster.health, BaseStat(CurrentMonster, 0));
+            if (CurrentMonster.lowHealthAttackBonus > 0 && attackText != null) UpdateAttackDisplay(); // Gemini: su ataque depende de la vida
+            if (CurrentMonster.lowHealthDiceBonus > 0) UpdateDiceDisplay(); // Larry Jr. / Mask of Infamy: su dado depende de la vida
             // Debug.Log($"[MonsterSlot] UpdateHealthDisplay: {currentMonster.cardName} - HP: {currentMonster.health}");
         }
         else
@@ -835,6 +854,8 @@ public class MonsterSlot : MonoBehaviour
 
     /// <summary>Bonificación global al dado de los monstruos (Baby Haunt en el turno de su dueño).</summary>
     public static int DiceBonus() => GameManager.Instance != null ? GameManager.Instance.MonsterDiceBonus() : 0;
+    /// <summary>Lo de arriba + Delirium (+1 al dado de los OTROS monstruos).</summary>
+    public static int DiceBonusFor(CardData m) => GameManager.Instance != null ? GameManager.Instance.MonsterDiceBonusFor(m) : 0;
 
     /// <summary>
     /// Actualiza el display del requisito de dado
@@ -843,7 +864,7 @@ public class MonsterSlot : MonoBehaviour
     {
         if (diceText != null && CurrentMonster != null)
         {
-            int req = Mathf.Max(1, CurrentMonster.diceRequirement) + DiceBonus(); // Baby Haunt: +1 en el turno de su dueño (en rojo)
+            int req = Mathf.Max(1, CurrentMonster.diceRequirement) + DiceBonusFor(CurrentMonster); // Baby Haunt: +1 en el turno de su dueño (en rojo)
             diceText.text = $"{req}+";
             TintStat(diceText, req, BaseStat(CurrentMonster, 1));
             // Debug.Log($"[MonsterSlot] UpdateDiceDisplay: {currentMonster.cardName} - Dice: {req}+");
@@ -865,7 +886,7 @@ public class MonsterSlot : MonoBehaviour
                     string objName = txt.gameObject.name.ToLower();
                     if (objName.Contains("dice") || objName.Contains("dado") || objName.Contains("req"))
                     {
-                        int req = Mathf.Max(1, topOverlay.data.diceRequirement) + DiceBonus();
+                        int req = Mathf.Max(1, topOverlay.data.diceRequirement) + DiceBonusFor(topOverlay.data);
                         txt.text = $"{req}+";
                         TintStat(txt, req, BaseStat(topOverlay.data, 1));
                     }
@@ -881,8 +902,9 @@ public class MonsterSlot : MonoBehaviour
     {
         if (attackText != null && CurrentMonster != null)
         {
-            attackText.text = CurrentMonster.attackDamage.ToString();
-            TintStat(attackText, CurrentMonster.attackDamage, BaseStat(CurrentMonster, 2));
+            int atk = GameManager.MonsterAttack(CurrentMonster); // Gemini: +1 a 1 de vida
+            attackText.text = atk.ToString();
+            TintStat(attackText, atk, BaseStat(CurrentMonster, 2));
             // Debug.Log($"[MonsterSlot] UpdateAttackDisplay: {currentMonster.cardName} - ATK: {currentMonster.attackDamage}");
         }
         else
@@ -902,8 +924,9 @@ public class MonsterSlot : MonoBehaviour
                     string objName = txt.gameObject.name.ToLower();
                     if (objName.Contains("attack") || objName.Contains("ataque") || objName.Contains("atk"))
                     {
-                        txt.text = topOverlay.data.attackDamage.ToString();
-                        TintStat(txt, topOverlay.data.attackDamage, BaseStat(topOverlay.data, 2));
+                        int oatk = GameManager.MonsterAttack(topOverlay.data);
+                        txt.text = oatk.ToString();
+                        TintStat(txt, oatk, BaseStat(topOverlay.data, 2));
                     }
                 }
             }
@@ -961,29 +984,11 @@ public class MonsterSlot : MonoBehaviour
         var topObj = GetTopCardObject();
         if (topObj == null) return;
 
-        // Cancelar animaciones previas
-        topObj.transform.DOKill();
-
-        // Secuencia: shake + flash rojo
-        Sequence damageSequence = DOTween.Sequence();
-        
-        // Shake horizontal
-        damageSequence.Append(topObj.transform.DOShakePosition(0.3f, strength: new Vector3(0.1f, 0.05f, 0f), vibrato: 20, randomness: 90));
-        
-        // Flash rojo en el SpriteRenderer si existe
+        // Sacudida + destello rojo, blindados: siempre vuelven a la posición y color de reposo (aunque se encadenen golpes)
+        SafeFx.Shake(topObj.transform, 0.3f, new Vector3(0.1f, 0.05f, 0f), 20);
         var spriteRenderer = topObj.GetComponent<SpriteRenderer>();
         if (spriteRenderer == null) spriteRenderer = topObj.GetComponentInChildren<SpriteRenderer>();
-        
-        if (spriteRenderer != null)
-        {
-            Color originalColor = spriteRenderer.color;
-            // Matar animaciones previas del SpriteRenderer
-            spriteRenderer.DOKill();
-            // Añadir el flash con SetTarget para poder matarlo después
-            damageSequence.Join(spriteRenderer.DOColor(Color.red, 0.1f).SetLoops(2, LoopType.Yoyo).SetTarget(spriteRenderer));
-        }
-
-        damageSequence.Play();
+        SafeFx.Flash(spriteRenderer, Color.red, 0.1f);
     }
 
     /// <summary>
@@ -994,28 +999,8 @@ public class MonsterSlot : MonoBehaviour
         var atkObj = GetTopCardObject();
         if (atkObj == null) return;
 
-        // Cancelar animaciones previas
-    atkObj.transform.DOKill();
-
-    Vector3 originalPos = atkObj.transform.localPosition;
-
-        // Secuencia: avanzar y retroceder con rotación
-        Sequence attackSequence = DOTween.Sequence();
-        
-        // Avanzar hacia adelante (derecha)
-    attackSequence.Append(atkObj.transform.DOLocalMoveX(originalPos.x + 0.3f, 0.15f).SetEase(Ease.OutQuad));
-        
-        
-        // Rotación leve al atacar
-    attackSequence.Join(atkObj.transform.DOLocalRotate(new Vector3(0, 0, -10f), 0.15f).SetEase(Ease.OutQuad));
-        
-        // Retroceder a posición original
-    attackSequence.Append(atkObj.transform.DOLocalMove(originalPos, 0.2f).SetEase(Ease.InOutQuad));
-        
-        // Volver a rotación normal
-    attackSequence.Join(atkObj.transform.DOLocalRotate(Vector3.zero, 0.2f).SetEase(Ease.InOutQuad));
-        
-        attackSequence.Play();
+        // Embestida blindada: vuelve siempre a su posición/rotación de reposo (antes, un ataque cortado a medias la dejaba corrida)
+        SafeFx.Lunge(atkObj.transform, new Vector3(0.3f, 0f, 0f), -10f, 0.15f, 0.2f);
     }
 
     /// <summary>
@@ -1027,25 +1012,11 @@ public class MonsterSlot : MonoBehaviour
         var trigObj = GetTopCardObject();
         if (trigObj == null) return;
 
-        trigObj.transform.DOKill();
-
         var sr = trigObj.GetComponent<SpriteRenderer>();
         if (sr == null) sr = trigObj.GetComponentInChildren<SpriteRenderer>();
-
-        Sequence seq = DOTween.Sequence();
-        // Pulso de escala
-    Vector3 baseScale = trigObj.transform.localScale;
-    seq.Append(trigObj.transform.DOScale(baseScale * 1.08f, 0.12f).SetEase(Ease.OutSine));
-    seq.Append(trigObj.transform.DOScale(baseScale, 0.18f).SetEase(Ease.OutBack));
-
-        // Flash amarillo si hay SR
-        if (sr != null)
-        {
-            Color original = sr.color;
-            seq.Join(sr.DOColor(new Color(1f, 0.92f, 0.3f, original.a), 0.12f).SetLoops(2, LoopType.Yoyo));
-        }
-
-        seq.Play();
+        // Pulso + destello amarillo, blindados (antes la escala "base" se leía a mitad de otro pulso y la carta crecía)
+        SafeFx.Pulse(trigObj.transform, 1.08f, 0.12f, 0.18f);
+        SafeFx.Flash(sr, new Color(1f, 0.92f, 0.3f), 0.12f);
     }
 
     /// <summary>
@@ -1056,102 +1027,45 @@ public class MonsterSlot : MonoBehaviour
         var healObj = GetTopCardObject();
         if (healObj == null) return;
 
-        healObj.transform.DOKill();
-
         var sr = healObj.GetComponent<SpriteRenderer>();
         if (sr == null) sr = healObj.GetComponentInChildren<SpriteRenderer>();
-
-        Sequence seq = DOTween.Sequence();
-    Vector3 baseScale = healObj.transform.localScale;
-        // Pequeño pulso suave
-    seq.Append(healObj.transform.DOScale(baseScale * 1.05f, 0.12f).SetEase(Ease.OutSine));
-    seq.Append(healObj.transform.DOScale(baseScale, 0.2f).SetEase(Ease.OutQuad));
-
-        if (sr != null)
-        {
-            Color original = sr.color;
-            Color healColor = new Color(0.55f, 1f, 0.55f, original.a);
-            seq.Join(sr.DOColor(healColor, 0.15f).SetLoops(2, LoopType.Yoyo));
-        }
-
-        seq.Play();
+        // Pulso suave + destello verde, blindados
+        SafeFx.Pulse(healObj.transform, 1.05f, 0.12f, 0.2f);
+        SafeFx.Flash(sr, new Color(0.55f, 1f, 0.55f), 0.15f);
     }
 
     /// <summary>
-    /// Animación cuando se coloca un monstruo en el slot
+    /// Animación cuando se coloca un monstruo en el slot: sale del mazo de Monstruos boca abajo, llega al espacio y se da vuelta.
     /// </summary>
     private void PlaySpawnAnimation()
     {
         if (monsterCardObject == null) return;
-
-        // Cancelar animaciones previas
-        monsterCardObject.transform.DOKill();
-
-        // Guardar posición final
-        Vector3 finalPosition = monsterCardObject.transform.localPosition;
-        Vector3 finalScale = monsterCardObject.transform.localScale;
-
-        // Configurar posición inicial (arriba y con escala 0)
-        monsterCardObject.transform.localPosition = finalPosition + Vector3.up * spawnDropHeight;
-        monsterCardObject.transform.localScale = Vector3.zero;
-
-        // Secuencia de animación: caída + escala + rebote
-        Sequence spawnSequence = DOTween.Sequence();
-
-        // Aparecer con escala (pop)
-        spawnSequence.Append(monsterCardObject.transform.DOScale(finalScale * 1.2f, spawnAnimationDuration * 0.3f).SetEase(Ease.OutBack));
-        
-        // Caer a la posición final
-        spawnSequence.Join(monsterCardObject.transform.DOLocalMove(finalPosition, spawnAnimationDuration).SetEase(Ease.OutBounce));
-        
-        // Ajustar a escala final (pequeño rebote)
-        spawnSequence.Append(monsterCardObject.transform.DOScale(finalScale, spawnAnimationDuration * 0.2f).SetEase(Ease.InOutQuad));
-
-        // Al completar, reajustar collider al tamaño final
-        spawnSequence.OnComplete(() =>
-        {
-            if (monsterCardObject == null) return;
-            
-            var col = monsterCardObject.GetComponent<BoxCollider2D>();
-            var sr = monsterCardObject.GetComponent<SpriteRenderer>();
-            if (sr == null) sr = monsterCardObject.GetComponentInChildren<SpriteRenderer>();
-            
-            if (col != null && sr != null)
-            {
-                // Recalcular bounds después de la animación
-                var bounds = sr.bounds;
-                var sizeWorld = bounds.size;
-                var centerWorld = bounds.center;
-                
-                Vector3 lossy = monsterCardObject.transform.lossyScale;
-                float sx = Mathf.Approximately(lossy.x, 0f) ? 1f : lossy.x;
-                float sy = Mathf.Approximately(lossy.y, 0f) ? 1f : lossy.y;
-                Vector2 sizeLocal = new Vector2(sizeWorld.x / sx, sizeWorld.y / sy);
-                Vector2 centerLocal = monsterCardObject.transform.InverseTransformPoint(centerWorld);
-                
-                col.size = sizeLocal;
-                col.offset = centerLocal;
-                
-                // Debug.Log($"[MonsterSlot] Collider recalibrado tras spawn: size={col.size}, offset={col.offset}");
-            }
-        });
-
-        spawnSequence.Play();
+        PlaySpawnAnimationFor(monsterCardObject);
     }
 
-    private void PlaySpawnAnimationFor(GameObject cardObj)
+    private void PlaySpawnAnimationFor(GameObject cardObj, System.Action afterDeal = null)
+    {
+        if (cardObj == null) { afterDeal?.Invoke(); return; }
+        var sr = cardObj.GetComponent<SpriteRenderer>();
+        if (sr == null) sr = cardObj.GetComponentInChildren<SpriteRenderer>();
+        var obj = cardObj;
+        CardDealFx.Deal(cardObj.transform, sr, IsRoomSlot ? DeckType.Room : DeckType.Monster, () => { RecalcCollider(obj); afterDeal?.Invoke(); });
+    }
+
+    /// <summary>Reajusta el collider de la carta a su tamaño final (tras la animación de entrada).</summary>
+    private static void RecalcCollider(GameObject cardObj)
     {
         if (cardObj == null) return;
-        cardObj.transform.DOKill();
-        Vector3 finalPosition = cardObj.transform.localPosition;
-        Vector3 finalScale = cardObj.transform.localScale;
-        cardObj.transform.localPosition = finalPosition + Vector3.up * spawnDropHeight;
-        cardObj.transform.localScale = Vector3.zero;
-        Sequence seq = DOTween.Sequence();
-        seq.Append(cardObj.transform.DOScale(finalScale * 1.2f, spawnAnimationDuration * 0.3f).SetEase(Ease.OutBack));
-        seq.Join(cardObj.transform.DOLocalMove(finalPosition, spawnAnimationDuration).SetEase(Ease.OutBounce));
-        seq.Append(cardObj.transform.DOScale(finalScale, spawnAnimationDuration * 0.2f).SetEase(Ease.InOutQuad));
-        seq.Play();
+        var col = cardObj.GetComponent<BoxCollider2D>();
+        var sr = cardObj.GetComponent<SpriteRenderer>();
+        if (sr == null) sr = cardObj.GetComponentInChildren<SpriteRenderer>();
+        if (col == null || sr == null) return;
+        var bounds = sr.bounds;
+        Vector3 lossy = cardObj.transform.lossyScale;
+        float sx = Mathf.Approximately(lossy.x, 0f) ? 1f : lossy.x;
+        float sy = Mathf.Approximately(lossy.y, 0f) ? 1f : lossy.y;
+        col.size = new Vector2(bounds.size.x / sx, bounds.size.y / sy);
+        col.offset = cardObj.transform.InverseTransformPoint(bounds.center);
     }
 
     /// <summary>
@@ -1166,6 +1080,7 @@ public class MonsterSlot : MonoBehaviour
         var sr = obj.GetComponent<SpriteRenderer>();
         if (sr == null) sr = obj.GetComponentInChildren<SpriteRenderer>();
         if (sr == null) return;
+        SafeFx.SettleColor(sr); // no tomar como "color original" el rojo/amarillo de un destello a medias
 
         if (on)
         {

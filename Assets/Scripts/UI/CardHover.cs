@@ -32,6 +32,9 @@ public class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
     {
         rectTransform = GetComponent<RectTransform>();
         originalScale = rectTransform.localScale;
+        // Hover discreto: la carta solo asoma un poco y casi no crece (antes subía entera y tapaba a sus vecinas; para leerla está la vista previa)
+        extraHoverLiftY = Mathf.Min(extraHoverLiftY, 25f);
+        hoverScale = 1f; // sin agrandar: crecer la hacía tapar a sus vecinas
         positionTracker = GetComponent<CardPositionTracker>();
         outline = GetComponent<Outline>();
         
@@ -76,8 +79,7 @@ public class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
         rectTransform.DOAnchorPosY(targetY, duration).SetEase(easeType);
         rectTransform.DOScale(originalScale * hoverScale, duration).SetEase(easeType);
         
-        // Traer al frente solo mientras está en hover
-        rectTransform.SetAsLastSibling();
+        // Sin traer al frente: el abanico mantiene siempre su orden (cada carta encima de la de su izquierda); la carta solo se levanta
     }
 
     // Vigilante: si el puntero ya no está sobre la carta pero sigue "en hover" (se perdió el OnPointerExit porque la mano se
@@ -159,6 +161,53 @@ public class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
         }
     }
 
+    // Marco de selección: 4 barras amarillas por FUERA de la carta (encima de todo, sin tapar la carta), pulsando
+    private GameObject _selectFrame;
+    private CanvasGroup _selectFrameGroup;
+    private const float SelectFrameThickness = 12f;
+
+    private void ShowSelectFrame(bool on)
+    {
+        if (!on)
+        {
+            if (_selectFrameGroup != null) DOTween.Kill(_selectFrameGroup);
+            if (_selectFrame != null) _selectFrame.SetActive(false);
+            return;
+        }
+        if (_selectFrame == null)
+        {
+            _selectFrame = new GameObject("SelectFrame", typeof(RectTransform), typeof(CanvasGroup), typeof(LayoutElement));
+            _selectFrame.transform.SetParent(transform, false);
+            _selectFrame.GetComponent<LayoutElement>().ignoreLayout = true;
+            var frt = (RectTransform)_selectFrame.transform;
+            frt.anchorMin = Vector2.zero; frt.anchorMax = Vector2.one; frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
+            _selectFrameGroup = _selectFrame.GetComponent<CanvasGroup>();
+            _selectFrameGroup.blocksRaycasts = false; _selectFrameGroup.interactable = false;
+            float t = SelectFrameThickness;
+            // (anchorMin, anchorMax, offsetMin, offsetMax): arriba, abajo, izquierda, derecha
+            AddFrameBar(new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(-t, 0f), new Vector2(t, t));
+            AddFrameBar(new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(-t, -t), new Vector2(t, 0f));
+            AddFrameBar(new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(-t, 0f), new Vector2(0f, 0f));
+            AddFrameBar(new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 0f), new Vector2(t, 0f));
+        }
+        _selectFrame.transform.SetAsLastSibling();
+        _selectFrame.SetActive(true);
+        DOTween.Kill(_selectFrameGroup);
+        _selectFrameGroup.alpha = 1f;
+        _selectFrameGroup.DOFade(0.5f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine).SetUpdate(true).SetTarget(_selectFrameGroup).SetLink(_selectFrame);
+    }
+
+    private void AddFrameBar(Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax)
+    {
+        var go = new GameObject("Bar", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(_selectFrame.transform, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = aMin; rt.anchorMax = aMax; rt.offsetMin = oMin; rt.offsetMax = oMax;
+        var img = go.GetComponent<Image>();
+        img.color = new Color(1f, 0.9f, 0.05f, 1f); // amarillo vivo
+        img.raycastTarget = false;
+    }
+
     /// <summary>
     /// Establece el estado de selección de la carta
     /// </summary>
@@ -174,6 +223,7 @@ public class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
                 outline.effectColor = selectedOutlineColor;
                 outline.effectDistance = selectedOutlineDistance;
             }
+            ShowSelectFrame(true); // marco amarillo sólido y pulsante alrededor de la carta (como el verde de los monstruos)
             
             // Mantener el hover individual activo SOLO si la mano está en hover
             if (!isHoveringCard)
@@ -195,6 +245,7 @@ public class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
                 outline.effectColor = originalOutlineColor;
                 outline.effectDistance = originalOutlineDistance;
             }
+            ShowSelectFrame(false);
             
             // Al deseleccionar, bajar la carta
             if (isHoveringCard)

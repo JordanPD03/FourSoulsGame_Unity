@@ -592,7 +592,7 @@ public class PlayerStatsUI : MonoBehaviour
         if (s_soulPopupRoot != null) return;
 
         Canvas parentCanvas = GetComponentInParent<Canvas>();
-        if (parentCanvas == null) parentCanvas = FindObjectOfType<Canvas>();
+        if (parentCanvas == null) parentCanvas = FindFirstObjectByType<Canvas>();
         if (parentCanvas == null) return;
 
         var bgGO = new GameObject("SoulCardsPopupOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));

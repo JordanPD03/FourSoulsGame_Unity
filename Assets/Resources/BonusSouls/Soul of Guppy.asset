@@ -17,7 +17,7 @@ MonoBehaviour:
   cardType: 8
   description: "El primer jugador que controle 2 o m\xE1s objetos de Guppy gana esta
     alma."
-  frontSprite: {fileID: 3595363213581016815, guid: a2813fd338ae91c40ad565f13cd6368a, type: 3}
+  frontSprite: {fileID: 21300000, guid: a2813fd338ae91c40ad565f13cd6368a, type: 3}
   backSprite: {fileID: 3419473309221316894, guid: 2b7622adefcbd504da2478c6267d877c, type: 3}
   rewardSoulsMin: 1
   rewardSoulsMax: 1

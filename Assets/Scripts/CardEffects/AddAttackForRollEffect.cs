@@ -10,7 +10,7 @@ public class AddAttackForRollEffect : CardEffect
     protected override void ExecuteInternal(PlayerData player, CardData card, GameManager gameManager, TargetSelection target)
     {
         if (gameManager == null) return;
-        gameManager.AddAttackForCurrentRoll(amount);
+        gameManager.AddAttackForCurrentRoll(amount, player);
     }
 
     public override string GetDescription() => $"+{amount} de ataque para esta tirada";

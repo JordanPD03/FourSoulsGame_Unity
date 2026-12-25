@@ -20,6 +20,13 @@ public abstract class RollModifierEffect : CardEffect
 
     protected abstract void ApplyToRoll(GameManager gameManager);
 
+    /// <summary>
+    /// Con varias tiradas pendientes en la cadena, al JUGARLO se elige directamente en la cadena a cuál afecta (como Butter Bean);
+    /// el efecto se aplica a esa tirada al resolverse. Con una sola tirada no pide nada.
+    /// </summary>
+    public override bool RequiresTarget => GameManager.Instance != null && GameManager.Instance.HasSeveralRollsToTarget();
+    public override TargetType[] AllowedTargets => new[] { TargetType.ChainLink };
+
     /// <summary>Solo tiene sentido si hay una tirada pendiente en la cadena que modificar.</summary>
     public override bool CanPlayNow(GameManager gameManager)
     {

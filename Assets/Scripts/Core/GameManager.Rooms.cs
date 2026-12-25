@@ -21,6 +21,8 @@ public partial class GameManager
 
     /// <summary>(habitación anterior, habitación nueva, esLaInicial). Se dispara en el servidor y en los clientes.</summary>
     public event Action<CardData, CardData, bool> OnRoomChanged;
+    /// <summary>All Hallows' Eve: mientras está en juego, nadie puede ganar almas.</summary>
+    public bool SoulGainBlocked => currentRoom != null && currentRoom.roomPassive == RoomPassive.NoSoulGain;
     /// <summary>Servidor: el mazo de habitaciones se rebarajó con el descarte (los clientes vacían su pila).</summary>
     public event Action OnRoomDeckReshuffled;
     /// <summary>Servidor: se abre (true) o se cierra (false) la consulta "¿pasar de habitación?" para ese jugador.</summary>
@@ -42,6 +44,7 @@ public partial class GameManager
         roomDeck.RemoveAt(0);
         var old = currentRoom;
         currentRoom = room;
+        ResetSocialGoalsFor(room);
         OnRoomChanged?.Invoke(old, room, true);
         if (!NetworkPrototypeHelper.IsRemoteClient) StartCoroutine(RunRoomEnterRoutine(room, 2.0f));
     }
@@ -68,7 +71,10 @@ public partial class GameManager
         roomDeck.RemoveAt(0);
         var old = currentRoom;
         currentRoom = room;
+        ResetSocialGoalsFor(room);
         OnRoomChanged?.Invoke(old, room, false);
+        ApplyRoomAttackDuty(GetCurrentPlayer()); // Blood Lust / Blind Rage entran a mitad de turno
+        ApplyMeekExtraAttack(GetCurrentPlayer()); // Might for the Meek
         StartCoroutine(RunRoomEnterRoutine(room, 1.0f));
     }
 
@@ -78,10 +84,12 @@ public partial class GameManager
         if (NetworkPrototypeHelper.IsRemoteClient) return;
         var old = currentRoom;
         if (old == null) return;
+        if (SocialGoalsLocked) { Debug.Log($"[Rooms] {old.cardName}: no se puede descartar hasta completar {SocialGoalsNeeded} metas."); return; }
         roomDiscard.Add(old);
         OnCardDiscarded?.Invoke(null, old); // refresca la pila (y se refleja por red, ver NetworkGameBridge.Server_OnCardDiscarded)
         currentRoom = null;
         OnRoomChanged?.Invoke(old, null, false);
+        RemoveRoomAttackDuty(old); // la vena de esa habitación ya no aplica
         if (revealNext) RevealNextRoom();
     }
 
@@ -131,7 +139,15 @@ public partial class GameManager
         if (NetworkPrototypeHelper.IsRemoteClient) return;
         var room = currentRoom;
         if (room == null || room.roomOnTurnStartEffects == null || room.roomOnTurnStartEffects.Count == 0) return;
-        DeclareRoomEffects(room, room.roomOnTurnStartEffects, $"{room.cardName}: inicio de turno");
+        var effects = new List<CardEffect>();
+        foreach (var e in room.roomOnTurnStartEffects)
+        {
+            // Eden's Blessing: si el jugador activo no tiene objetos que re-rolear, no se activa
+            if (e is RoomActionEffect rae && rae.mode == RoomActionEffect.Mode.EdensBlessing && RerollableItemsOf(GetCurrentPlayer()).Count == 0) continue;
+            effects.Add(e);
+        }
+        if (effects.Count == 0) return;
+        DeclareRoomEffects(room, effects, $"{room.cardName}: inicio de turno");
     }
 
     private void ProcessRoomEndOfTurn()
@@ -161,6 +177,7 @@ public partial class GameManager
         if (!fromDeck && currentRoom != null && currentRoom.roomPassive == RoomPassive.ShopDiscount5 && (buyer == null || buyer == GetCurrentPlayer()))
             discounts++;
         if (!fromDeck) discounts += SteamySaleCount(buyer);
+        if (IsPityFree(buyer, fromDeck)) return 0; // Pity for the Poor
         int price = BaseTreasurePrice;
         for (int i = 0; i < discounts; i++) price = (price + 1) / 2;
         return Mathf.Max(1, price);
@@ -176,11 +193,13 @@ public partial class GameManager
         if (a == null) return false;
         if (!IsOwnersActionPhase(p)) return false; // solo el jugador activo, en su fase de acción
         if (ChainBlocksPlays) return false;
+        if (FamineBlocksAbility(p)) return false; // Shadow of Famine
         switch (a.costType)
         {
             case ItemActivationCostType.None: break;
             case ItemActivationCostType.PayCoins: if (p.coins < a.costAmount) return false; break;
-            case ItemActivationCostType.PayHealth: if (p.health <= a.costAmount) return false; break; // no morir pagando (pagar vida no se previene con escudos)
+            case ItemActivationCostType.PayHealth: if (p.health < a.costAmount || p.health <= 0) return false; break; // se puede morir pagando (Blood Donation); nunca se previene
+            case ItemActivationCostType.DiscardLoot: if (LootInHand(p).Count < Mathf.Max(1, a.costAmount)) return false; break; // Bomb Bum
             default: return false;
         }
         if (a.effects != null)
@@ -208,7 +227,8 @@ public partial class GameManager
         if (ChainBlocksPlays) return "una cadena se está resolviendo (sin ventana abierta)";
         var a = currentRoom.abilities[abilityIndex];
         if (a.costType == ItemActivationCostType.PayCoins && p.coins < a.costAmount) return $"monedas insuficientes ({p.coins}/{a.costAmount})";
-        if (a.costType == ItemActivationCostType.PayHealth && p.health <= a.costAmount) return $"vida insuficiente ({p.health}/{a.costAmount})";
+        if (a.costType == ItemActivationCostType.PayHealth && (p.health < a.costAmount || p.health <= 0)) return $"vida insuficiente ({p.health}/{a.costAmount})";
+        if (a.costType == ItemActivationCostType.DiscardLoot && LootInHand(p).Count < Mathf.Max(1, a.costAmount)) return "no tiene cartas de Loot para descartar";
         return "algún efecto no se puede jugar ahora";
     }
 
@@ -224,11 +244,26 @@ public partial class GameManager
         Debug.Log($"[Rooms][DIAG] {p.playerName} usa la habilidad {abilityIndex} de {currentRoom.cardName}");
         var room = currentRoom;
         var ability = room.abilities[abilityIndex];
+        if (ability.costType == ItemActivationCostType.DiscardLoot)
+        {
+            StartCoroutine(Busy(RoomDiscardCostRoutine(p, room, abilityIndex))); // Bomb Bum: elige qué carta descarta y luego se apila
+            return;
+        }
         switch (ability.costType)
         {
             case ItemActivationCostType.PayCoins: ChangePlayerCoins(p, -ability.costAmount); break;
             case ItemActivationCostType.PayHealth: PayHealthCost(p, ability.costAmount, ability.healthCostCountsAsDamage); break;
         }
+        PushRoomAbilityLink(p, room, abilityIndex, null);
+    }
+
+    /// <summary>Carta de Loot descartada para pagar la habilidad de la habitación que se está resolviendo (Bomb Bum mira su nombre).</summary>
+    internal CardData RoomCostDiscard { get; private set; }
+
+    private void PushRoomAbilityLink(PlayerData p, CardData room, int abilityIndex, CardData discarded)
+    {
+        var ability = room.abilities[abilityIndex];
+        OnAbilityActivatedForRooms(p, room); // Shadow of Famine
         var link = new ChainLink
         {
             kind = ChainLinkKind.ItemAbility, owner = p, card = room, abilityIndex = abilityIndex,
@@ -236,10 +271,15 @@ public partial class GameManager
         };
         link.resolve = () =>
         {
-            if (ability.effects != null)
+            RoomCostDiscard = discarded;
+            try
             {
-                foreach (var e in ability.effects) e?.Execute(p, room, this, null);
+                if (ability.effects != null)
+                {
+                    foreach (var e in ability.effects) e?.Execute(p, room, this, null);
+                }
             }
+            finally { RoomCostDiscard = null; }
             return true;
         };
         PushChainLink(link);
@@ -273,9 +313,14 @@ public partial class GameManager
     {
         if (NetworkPrototypeHelper.IsRemoteClient) return;
         FireMonsterDiedTriggers(); // The Midas Touch
+        FireRoomMonsterDied(rewardPlayer); // Challenge Room / Conjoined Twin
+        FireMirrorMonsterDied(); // The Mirror (pagado este turno)
+        AddSocialGoal(1); // Social Goals: mata 3 monstruos
         if (rewardPlayer == null || currentRoom == null) return;
+        if (IsRoomMonsterDying(currentRoom)) return; // Gus acaba de morir: ya se revela otra habitación sola
         if (rewardPlayer.health <= 0) return; // ya está muerto: se mantiene la habitación actual
         if (currentRoom.roomDiscardAtEndOfTurn) return; // las habitaciones que se descartan al final del turno no se pueden cambiar
+        if (SocialGoalsActive) return; // Social Goals: no se puede pasar hasta completar 4 metas, y al completarlas se descarta sola
         if (_roomPrompt != null) return; // ya hay una consulta abierta: cubre esta muerte también
         var prompt = new RoomPrompt { player = rewardPlayer, deadline = float.MaxValue };
         _roomPrompt = prompt; // bloquea el fin de turno desde ya
@@ -286,15 +331,20 @@ public partial class GameManager
     {
         yield return new WaitForSeconds(1.3f); // deja ver la recompensa
         // Esperar a que termine la cadena (y su panel) y cualquier tirada: la consulta no debe aparecer en medio de los efectos
-        float waited = 0f;
-        while (waited < 20f && (Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsDiceRolling || (ChainUI.Instance != null && ChainUI.Instance.IsActive) || _deathPenaltyInProgress))
+        // También espera a que se vean TODAS las recompensas (tesoros uno tras otro, alma global) y cualquier elección abierta.
+        // Tiene que estar todo quieto 0,5 s seguidos: entre un efecto y el siguiente hay frames "libres" que antes dejaban colarse la consulta.
+        float waited = 0f, calm = 0f;
+        while (waited < 45f && calm < 0.5f)
         {
             // Murió mientras se resolvían los efectos (p.ej. el monstruo al morir le hizo daño): no se pregunta, se mantiene la habitación
             if (prompt.player == null || prompt.player.health <= 0) { if (_roomPrompt == prompt) CloseRoomPrompt(); yield break; }
+            bool busy = Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsDiceRolling || (ChainUI.Instance != null && ChainUI.Instance.IsActive)
+                || _deathPenaltyInProgress || RewardsStillShowing() || IsCardDecisionOpen || _charEffectBusy > 0
+                || (isInCombat && combatSlot != null && combatSlot.IsRoomSlot); // combatiendo contra Gus: se pregunta cuando termine ese combate
+            calm = busy ? 0f : calm + Time.unscaledDeltaTime;
             waited += Time.unscaledDeltaTime;
             yield return null;
         }
-        if (waited > 0f) yield return new WaitForSeconds(0.4f);
         if (_roomPrompt != prompt) yield break;
         if (currentRoom == null || prompt.player == null || prompt.player.health <= 0) { CloseRoomPrompt(); yield break; }
         PauseTurnTimer();
@@ -325,7 +375,7 @@ public partial class GameManager
         var pr = _roomPrompt;
         if (pr == null || !pr.shown || pr.player != p) return;
         CloseRoomPrompt();
-        if (yes) DiscardCurrentRoom(true);
+        if (yes && !IsRoomMonsterDying(currentRoom)) DiscardCurrentRoom(true); // Gus (habitación atacable) también se descarta así; si ya murió, se revela otra sola
     }
 
     /// <summary>Acción de la UI local (botones Sí/No).</summary>
@@ -399,10 +449,27 @@ public partial class GameManager
     internal void DealLootCards(List<PlayerData> targets, int count)
     {
         if (targets == null || targets.Count == 0 || count <= 0) return;
-        StartCoroutine(DealLootRoutine(new List<PlayerData>(targets), count));
+        StartCoroutine(Busy(DealLootRoutine(new List<PlayerData>(targets), count))); // retiene la cadena hasta que lleguen las cartas
+        foreach (var t in targets) FireLaserEye(t); // Laser Eye!: una vez por efecto de lootear
+
     }
 
+    // Reparto de Loot en curso: el revelado de un tesoro espera a que termine (y el reparto espera al revelado) para no verse a la vez
+    private static int s_lootDealCount;
+    internal static bool LootDealActive => s_lootDealCount > 0;
+
     private IEnumerator DealLootRoutine(List<PlayerData> targets, int count)
+    {
+        // Si se está revelando un tesoro (6: "gana un tesoro y lootea 1", recompensa de un monstruo...), primero termina esa animación
+        yield return new WaitForSeconds(0.12f);
+        float tw = 0f;
+        while ((TreasureRevealActive || _treasureGrantsPending > 0) && tw < 10f) { tw += Time.unscaledDeltaTime; yield return null; }
+        s_lootDealCount++;
+        try { yield return StartCoroutine(DealLootRoutineInner(targets, count)); }
+        finally { s_lootDealCount = Mathf.Max(0, s_lootDealCount - 1); }
+    }
+
+    private IEnumerator DealLootRoutineInner(List<PlayerData> targets, int count)
     {
         float interval = slideDuration + 0.12f;
         // Two of Clubs: el jugador elegido lootea el doble (por cada copia)
@@ -441,6 +508,7 @@ public partial class GameManager
             foreach (var it in p.passiveItems) bonus += MaxHealthBonusOf(it);
             foreach (var it in p.activeItems) bonus += MaxHealthBonusOf(it);
             bonus += p.tempHealthBonus; // The Lovers / The Chariot: +N♥ hasta el final del turno
+            bonus += RoomMaxHealthBonusOf(p); // Maggy's Blessing
             int delta = bonus - p.maxHealthBonusApplied;
             if (delta == 0) continue;
             p.maxHealthBonusApplied = bonus;
@@ -519,7 +587,7 @@ public partial class GameManager
         var mgr = MonsterSlotManager.Instance;
         if (mgr == null) return;
         var candidates = new List<MonsterSlot>();
-        foreach (var s in mgr.GetAllSlots()) if (s != null && s.HasMonster()) candidates.Add(s);
+        foreach (var s in mgr.GetAllSlots()) if (s != null && s.HasMonster() && !s.IsRoomSlot) candidates.Add(s);
         if (candidates.Count == 0) return;
         ReplaceMonsterInSlot(mgr, candidates[UnityEngine.Random.Range(0, candidates.Count)]);
     }
@@ -527,6 +595,7 @@ public partial class GameManager
     /// <summary>El monstruo del slot va al descarte y el slot se repone con la cima del mazo de monstruos.</summary>
     private void ReplaceMonsterInSlot(MonsterSlotManager mgr, MonsterSlot slot)
     {
+        if (slot == null || slot.IsRoomSlot) return; // Gus: no se le saca de su espacio
         var old = slot.GetMonsterData();
         bool wasOverlay = false;
         try { wasOverlay = slot.HasOverlay(); } catch { wasOverlay = false; }

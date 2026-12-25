@@ -281,10 +281,14 @@ public class PlayerBoardDisplay : MonoBehaviour
     private TextMeshPro _rollBuffText, _atkBuffText;
     private SpriteRenderer _shieldHeartA, _shieldHeartB, _preventHeart;
     private TextMeshPro _preventText;
-    private SpriteRenderer _tempHpHeart, _extraTurnSun;
+    private SpriteRenderer _tempHpHeart, _extraTurnSun, _skipTurnBadge;
+    private SpriteRenderer _extraAttackSword; private TMPro.TextMeshPro _extraAttackText; // puede atacar veces adicionales: espada dorada (la de los monstruos)
+    private SpriteRenderer _mustAttackBadge; private TMPro.TextMeshPro _mustAttackText; // debe atacar (Ambush, Conquest, Monster Manual): vena de enfado
     private SpriteRenderer _doubleLootBadge; private TMPro.TextMeshPro _doubleLootText; // Two of Clubs: reverso de Loot con "x2"
     private SpriteRenderer _compostBadge, _crystalBadge;          // Compost (mosca con aura verde) / Crystal Ball (bola de cristal con el número)
     private TextMeshPro _crystalText;
+    private SpriteRenderer _mirrorBadge; // The Mirror: pagó ♥ este turno (+1 tesoro por cada monstruo que muera)
+    private static Sprite s_mirrorIcon;
     private SpriteRenderer _boxBadge, _blankCardBadge;          // Box! (reverso de Loot dorado con destellos) / Blank Card (carta en blanco)
     private SpriteRenderer[] _boxSparkles;
     private SpriteRenderer[] _compostMotes; // Compost: partículas verdes "olorosas" que suben alrededor de la mosca
@@ -335,6 +339,34 @@ public class PlayerBoardDisplay : MonoBehaviour
     private static Sprite s_sparkle;
 
     /// <summary>Destello de 4 puntas (blanco, bordes suaves) generado por código.</summary>
+    /// <summary>Icono pequeño de espejo (marco dorado ovalado, cristal celeste con brillo), generado en tiempo de ejecución.</summary>
+    private static Sprite MirrorIconSprite()
+    {
+        if (s_mirrorIcon != null) return s_mirrorIcon;
+        const int N = 64;
+        var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var px = new Color32[N * N];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                float u = (x + 0.5f) / N * 2f - 1f, v = (y + 0.5f) / N * 2f - 1f;
+                float d = Mathf.Sqrt((u / 0.72f) * (u / 0.72f) + (v / 0.95f) * (v / 0.95f)); // óvalo vertical
+                Color c = new Color(0, 0, 0, 0);
+                if (d <= 0.78f)
+                {
+                    float t = Mathf.Clamp01((v + 1f) * 0.5f);
+                    c = Color.Lerp(new Color(0.45f, 0.7f, 0.95f, 1f), new Color(0.82f, 0.95f, 1f, 1f), t); // cristal
+                    float g = Mathf.Abs((u + 0.25f) - (v - 0.1f) * 0.6f); // destello diagonal
+                    if (g < 0.09f && v > -0.4f && v < 0.6f) c = Color.Lerp(c, Color.white, 0.85f);
+                }
+                else if (d <= 1f) c = Color.Lerp(new Color(0.95f, 0.75f, 0.2f, 1f), new Color(0.6f, 0.38f, 0.08f, 1f), (d - 0.78f) / 0.22f); // marco dorado
+                px[y * N + x] = c;
+            }
+        tex.SetPixels32(px); tex.Apply();
+        s_mirrorIcon = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+        return s_mirrorIcon;
+    }
+
     private static Sprite SparkleSprite()
     {
         if (s_sparkle != null) return s_sparkle;
@@ -531,18 +563,28 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (_preventHeart != null) _preventHeart.gameObject.SetActive(false);
         if (_tempHpHeart != null) _tempHpHeart.gameObject.SetActive(false);
         if (_extraTurnSun != null) _extraTurnSun.gameObject.SetActive(false);
+        if (_skipTurnBadge != null) _skipTurnBadge.gameObject.SetActive(false);
+        int skipN = boundPlayer.skipTurns;
         if (_boxBadge != null) _boxBadge.gameObject.SetActive(false);
+        if (_mirrorBadge != null) _mirrorBadge.gameObject.SetActive(false);
+        bool mirrorOn = gm != null && gm.MirrorBadgeActive(boundPlayer);
         if (_blankCardBadge != null) _blankCardBadge.gameObject.SetActive(false);
         if (_compostBadge != null) _compostBadge.gameObject.SetActive(false);
         if (_crystalBadge != null) _crystalBadge.gameObject.SetActive(false);
         if (_doubleLootBadge != null) _doubleLootBadge.gameObject.SetActive(false);
         int dblLoot = boundPlayer.doubleLootStacks;
+        if (_mustAttackBadge != null) _mustAttackBadge.gameObject.SetActive(false);
+        if (_extraAttackSword != null) _extraAttackSword.gameObject.SetActive(false);
+        int extraAtkN = boundPlayer.health > 0 && isTurn ? boundPlayer.extraAttacksBadge : 0;
+        int mustN = boundPlayer.health > 0 && isTurn ? boundPlayer.mustAttackAny + boundPlayer.mustAttackDeck : 0;
+        string forcedName = gm.ForcedAttackMonsterNameFor(boundPlayer);
+        bool mustOn = mustN > 0 || forcedName != null;
         bool compostOn = boundPlayer.compostPending > 0;
         int crystalN = boundPlayer.crystalBallNumber;
         int tempHp = boundPlayer.tempHealthBonus;
         int extraTurns = boundPlayer.extraTurns;
         bool boxOn = boundPlayer.unlimitedLootPlays, blankOn = boundPlayer.blankCardPending;
-        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && dblLoot <= 0 && curses.Count == 0) { HideCursePanel(); return; }
+        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && skipN <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && dblLoot <= 0 && !mustOn && extraAtkN <= 0 && !mirrorOn && curses.Count == 0) { HideCursePanel(); return; }
 
         var b = nameR.bounds;
         bool left = currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft;
@@ -620,6 +662,26 @@ public class PlayerBoardDisplay : MonoBehaviour
                 AddHover(new[] { _extraTurnSun }, "Turno extra", extraTurns > 1 ? $"Jugarás {extraTurns} turnos extra después de este." : "Jugarás un turno extra después de este.", new Color(1f, 0.8f, 0.2f));
             }
         }
+        if (skipN > 0)
+        {
+            // Famine: el símbolo rojo de No! = pierde su siguiente turno
+            if (_skipTurnBadge == null)
+                _skipTurnBadge = NewBadgeSprite(transform, "SkipTurnDebuff", Resources.Load<Sprite>("Elementos/icon_no"), nameR, 2);
+            if (_skipTurnBadge.sprite != null)
+            {
+                PlaceInRow(_skipTurnBadge, ref cursor, dir, y, z, h);
+                AddHover(new[] { _skipTurnBadge }, "Pierde su turno", skipN > 1 ? $"Pierde sus próximos {skipN} turnos." : "Pierde su siguiente turno.", new Color(1f, 0.3f, 0.3f), new Color(0.35f, 0.05f, 0.05f));
+            }
+        }
+        if (mirrorOn)
+        {
+            if (_mirrorBadge == null) _mirrorBadge = NewBadgeSprite(transform, "MirrorBuff", Resources.Load<Sprite>("Elementos/icon_mirror") ?? MirrorIconSprite(), nameR, 2); // icono pixel del espejo (el dibujado solo si falta)
+            if (_mirrorBadge.sprite != null)
+            {
+                PlaceInRow(_mirrorBadge, ref cursor, dir, y, z, h);
+                AddHover(new[] { _mirrorBadge }, "The Mirror", "Gana +1 tesoro por cada monstruo que muera este turno.", new Color(0.6f, 0.85f, 1f));
+            }
+        }
         if (boxOn)
         {
             // Box!: reverso de Loot dorado con destellos = cartas de Loot ilimitadas este turno
@@ -667,6 +729,52 @@ public class PlayerBoardDisplay : MonoBehaviour
             {
                 PlaceInRow(_compostBadge, ref cursor, dir, y, z, h * 1.4f);
                 AddHover(new[] { _compostBadge }, "Compost", "La próxima vez que un jugador fuera a lootear, lootea desde la cima del descarte de Loot en su lugar.", new Color(0.45f, 0.85f, 0.3f));
+            }
+        }
+        if (extraAtkN > 0)
+        {
+            // Buff "puedes atacar veces adicionales": la espada de las estadísticas de los monstruos, dorada; con 2+ lleva el número
+            if (_extraAttackSword == null)
+            {
+                _extraAttackSword = NewBadgeSprite(transform, "ExtraAttackBuff", Resources.Load<Sprite>("Elementos/monster_icon_sword"), nameR, 2);
+                _extraAttackSword.color = new Color(1f, 0.82f, 0.22f, 1f);
+                _extraAttackText = NewBadgeText(_extraAttackSword, attackText3D, nameR, 3);
+            }
+            if (_extraAttackSword.sprite != null)
+            {
+                bool unlimited = extraAtkN >= 15;
+                _extraAttackText.text = unlimited ? "+" : extraAtkN > 1 ? extraAtkN.ToString() : "";
+                _extraAttackText.color = Color.white;
+                PlaceInRow(_extraAttackSword, ref cursor, dir, y, z, h * 1.2f);
+                float es = Mathf.Max(0.0001f, _extraAttackSword.transform.lossyScale.y);
+                _extraAttackText.transform.localScale = Vector3.one * (h * 1.2f / es);
+                _extraAttackText.transform.localPosition = Vector3.zero;
+                string body = unlimited ? "Puedes atacar cualquier cantidad de veces este turno."
+                    : extraAtkN > 1 ? $"Puedes atacar {extraAtkN} veces más este turno (no es obligatorio)."
+                    : "Puedes atacar una vez más este turno (no es obligatorio).";
+                AddHover(new[] { _extraAttackSword }, "Ataques disponibles", body, new Color(1f, 0.82f, 0.22f));
+            }
+        }
+        if (mustOn)
+        {
+            // Debuff "debes atacar": la vena de enfado de los monstruos atacados, con cuántas veces queda
+            if (_mustAttackBadge == null)
+            {
+                _mustAttackBadge = NewBadgeSprite(transform, "MustAttackDebuff", Resources.Load<Sprite>("Elementos/AngerVein"), nameR, 2);
+                _mustAttackText = NewBadgeText(_mustAttackBadge, attackText3D, nameR, 3);
+            }
+            if (_mustAttackBadge.sprite != null)
+            {
+                _mustAttackText.text = mustN > 0 ? mustN.ToString() : "";
+                _mustAttackText.color = Color.white;
+                PlaceInRow(_mustAttackBadge, ref cursor, dir, y, z, h * 1.3f);
+                float ms = Mathf.Max(0.0001f, _mustAttackBadge.transform.lossyScale.y);
+                _mustAttackText.transform.localScale = Vector3.one * (h * 1.3f / ms);
+                _mustAttackText.transform.localPosition = Vector3.zero;
+                var lines = new System.Collections.Generic.List<string>();
+                if (mustN > 0) lines.Add(GameManager.MandatoryAttackHint(boundPlayer) + ". No puedes terminar el turno hasta hacerlo.");
+                if (forcedName != null) lines.Add($"Monster Manual: debes atacar a {forcedName} este turno.");
+                AddHover(new[] { _mustAttackBadge }, "Debes atacar", string.Join("\n", lines), new Color(1f, 0.3f, 0.3f), new Color(0.35f, 0.05f, 0.05f));
             }
         }
         if (dblLoot > 0)
@@ -1928,11 +2036,13 @@ private void UpdateStats()
             if (go == null) continue;
             var sr = go.GetComponent<SpriteRenderer>();
             var t = go.transform;
+            var ipRest = go.GetComponent<PlayerItemPreview>();
+            // Tamaño normal del objeto (no el actual: podía estar a medio hover y el resaltado lo dejaba más grande para siempre)
+            Vector3 baseScale = ipRest != null ? ipRest.RestScale : t.localScale;
             t.DOKill();
             if (on)
             {
                 if (sr != null) sr.color = ItemDiscardHighlightColor;
-                Vector3 baseScale = t.localScale;
                 t.DOScale(baseScale * ItemHighlightScaleMultiplier, 0.2f).SetEase(Ease.OutQuad);
                 t.DOScale(baseScale * ItemHighlightScaleMultiplier * ItemHighlightPulseScale, ItemHighlightPulseDuration)
                     .SetEase(Ease.InOutSine)
@@ -1942,6 +2052,7 @@ private void UpdateStats()
             {
                 var ip = go.GetComponent<PlayerItemPreview>();
                 if (sr != null) sr.color = GameManager.BoardItemColor(ip != null ? ip.Card : null);
+                t.DOScale(baseScale, 0.15f).SetEase(Ease.OutQuad); // antes se quedaba con el tamaño del pulso en el que se cortó
             }
         }
     }

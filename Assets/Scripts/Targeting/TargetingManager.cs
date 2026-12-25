@@ -93,7 +93,7 @@ public class TargetingManager : MonoBehaviour
         // Permitir cancelar con ESC o click derecho
         if (isActive && allowCancel)
         {
-            if (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1))
+            if (ChatUI.EscPressed() || Input.GetMouseButtonDown(1))
             {
                 OnTargetingUserCanceled?.Invoke();
                 CancelTargeting();
@@ -154,7 +154,7 @@ public class TargetingManager : MonoBehaviour
         else
         {
             // fallback por si no tenemos singleton
-            var anyPrev = GameObject.FindObjectOfType<CardPreviewManager>();
+            var anyPrev = GameObject.FindFirstObjectByType<CardPreviewManager>();
             if (anyPrev != null) anyPrev.HideImmediate();
         }
         // Ocultar también el preview de UI de cartas (lado izquierdo) si está abierto
@@ -192,7 +192,7 @@ public class TargetingManager : MonoBehaviour
         // Si no hay registros (por timing), intentar detectar en escena
         if (registeredUITargets.Count == 0)
         {
-            var uiTargets = FindObjectsOfType<Targetable>(includeInactive: false);
+            var uiTargets = FindObjectsByType<Targetable>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
             foreach (var t in uiTargets)
             {
                 if (!registeredUITargets.Contains(t)) registeredUITargets.Add(t);
@@ -200,7 +200,7 @@ public class TargetingManager : MonoBehaviour
         }
         if (registeredWorldTargets.Count == 0)
         {
-            var worldTargets = FindObjectsOfType<WorldTargetable>(includeInactive: false);
+            var worldTargets = FindObjectsByType<WorldTargetable>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
             foreach (var t in worldTargets)
             {
                 if (!registeredWorldTargets.Contains(t)) registeredWorldTargets.Add(t);
@@ -218,7 +218,7 @@ public class TargetingManager : MonoBehaviour
         // Resaltar objetivos válidos (Mundo)
         foreach (var t in registeredWorldTargets)
         {
-            bool can = allowedTypes.Contains(t.targetType) && (WorldTargetFilter == null || WorldTargetFilter(t));
+            bool can = allowedTypes.Contains(t.targetType) && AliveIfPlayer(t) && (WorldTargetFilter == null || WorldTargetFilter(t));
             t.Highlight(can);
             t.SetInteractable(can);
         }
@@ -291,11 +291,20 @@ public class TargetingManager : MonoBehaviour
         CompleteTargeting(selection);
     }
 
+    /// <summary>Un jugador muerto (o que aún no tuvo su primer turno: vida 0) nunca es objetivo.</summary>
+    private static bool AliveIfPlayer(WorldTargetable t)
+    {
+        if (t == null || t.targetType != TargetType.Player || t.playerIndex < 0 || GameManager.Instance == null) return true;
+        var p = GameManager.Instance.GetPlayer(t.playerIndex);
+        return p == null || p.health > 0;
+    }
+
     // === CLICK EN TARGET MUNDO ===
     public void TargetClicked(WorldTargetable t)
     {
         if (!isActive) return;
         if (!allowedTypes.Contains(t.targetType)) return;
+        if (!AliveIfPlayer(t)) return;
         if (WorldTargetFilter != null && !WorldTargetFilter(t)) return;
 
         var selection = t.BuildSelection();
@@ -336,7 +345,7 @@ public class TargetingManager : MonoBehaviour
         }
         if (parent == null)
         {
-            var anyCanvas = FindObjectOfType<Canvas>();
+            var anyCanvas = FindFirstObjectByType<Canvas>();
             parent = anyCanvas != null ? anyCanvas.transform as RectTransform : null;
         }
         if (parent == null) return; // sin canvas, no creamos overlay
@@ -368,7 +377,7 @@ public class TargetingManager : MonoBehaviour
         overlayPromptText.alignment = promptAlignment;
         overlayPromptText.fontSize = promptFontSize;
         overlayPromptText.color = promptColor;
-        overlayPromptText.enableWordWrapping = false;
+        overlayPromptText.textWrappingMode = TextWrappingModes.NoWrap;
         overlayPromptText.enabled = false;
     }
 }

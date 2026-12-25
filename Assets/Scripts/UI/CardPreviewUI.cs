@@ -223,7 +223,7 @@ public partial class CardPreviewUI : MonoBehaviour
     {
         RefreshLiveItemPreview();
         // Detectar tecla ESC para cerrar la preview
-        if (Input.GetKeyDown(KeyCode.Escape) && isShowing)
+        if (ChatUI.EscPressed() && isShowing)
         {
             HidePreview();
         }
@@ -555,11 +555,17 @@ public partial class CardPreviewUI : MonoBehaviour
     /// Puede forzar escala de grises. Si se pasa "owner" y la carta es un objeto Activo/De Paga
     /// del que owner es dueño (y puede activarse ahora), muestra el botón "Usar" para activarlo.
     /// </summary>
+    // Carta que se veía al pedir la nueva preview: si es la misma, no se repite la animación de entrada
+    private Sprite _prevShownSprite;
+    private void MarkPreviewRequest() { _prevShownSprite = isShowing && previewImage != null && previewContainer != null && previewContainer.localScale.x > 0.5f ? previewImage.sprite : null; }
+    private bool SamePreviewStillShown() => _prevShownSprite != null && previewImage != null && previewImage.sprite == _prevShownSprite;
+
     public void ShowCardData(CardData data, bool grayscale = false, PlayerData owner = null)
     {
+        MarkPreviewRequest();
         _attackTargetPlayer = null;
         // Las habitaciones son horizontales: usan su propia vista previa (con su proporción real)
-        if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null) { RoomUI.Instance.ShowPreview(data, 4f); _roomPreviewRedirected = true; return; }
+        if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null) { RoomUI.Instance.ShowPreview(data, LocalPanelOpen ? 0f : 4f); _roomPreviewRedirected = true; return; } // desde un panel (almas de un jugador: Gus): sin autocierre, que el panel abierto la cerraba al instante
         if (data == null || previewImage == null) return;
         LastShownData = data;
 
@@ -616,7 +622,7 @@ public partial class CardPreviewUI : MonoBehaviour
 
     // Animación de entrada
         previewContainer.DOKill();
-        previewContainer.localScale = Vector3.zero;
+        if (!SamePreviewStillShown()) previewContainer.localScale = Vector3.zero; // la misma carta ya a la vista: sin volver a animar
         previewContainer.DOScale(Vector3.one, animationDuration).SetEase(animationEase);
     // Ignorar clicks por un breve periodo para evitar cierre inmediato al abrir
     _ignoreClickUntil = Time.realtimeSinceStartup + Mathf.Max(0.12f, animationDuration);
@@ -715,9 +721,28 @@ public partial class CardPreviewUI : MonoBehaviour
     /// </summary>
     public void ShowMonster(MonsterSlot monsterSlot)
     {
+        MarkPreviewRequest();
         _attackTargetPlayer = null;
         ResetPreviewSize();
         if (monsterSlot == null || monsterSlot.CurrentMonster == null || previewImage == null) return;
+
+        // Gus (habitación que se ataca): vista previa de habitación (horizontal), con ATACAR debajo
+        if (monsterSlot.IsRoomSlot && RoomUI.Instance != null)
+        {
+            var g = GameManager.Instance;
+            bool showAtk = true, canAtk = false;
+            if (g != null)
+            {
+                var cs = g.GetCombatSlot();
+                if (cs != null && cs != monsterSlot) showAtk = false;
+                else canAtk = cs != null || (g.GetCurrentPlayer() != null && g.CanPerformAction(g.GetCurrentPlayer(), "Attack"));
+            }
+            if (!NetworkPrototypeHelper.IsMyTurn()) canAtk = false;
+            var roomSlot = monsterSlot;
+            RoomUI.Instance.ShowPreview(roomSlot.CurrentMonster, 0f,
+                showAtk ? (System.Action)(() => { _attackTargetPlayer = null; currentSelectedMonster = roomSlot; OnAttackClicked(); }) : null, canAtk);
+            return;
+        }
 
         // Si ya hay una carta seleccionada, deseleccionarla
         if (currentSelectedCard != null)
@@ -741,10 +766,11 @@ public partial class CardPreviewUI : MonoBehaviour
         {
             previewImage.sprite = monsterSlot.CurrentMonster.frontSprite;
         }
+        ApplyPreviewSizeFor(monsterSlot.CurrentMonster.frontSprite); // Gus (habitación): recuadro horizontal, sin deformar
 
         // Animar la aparición
     previewContainer.DOKill();
-    previewContainer.localScale = Vector3.zero;
+    if (!SamePreviewStillShown()) previewContainer.localScale = Vector3.zero; // la misma carta ya a la vista: sin volver a animar
     previewContainer.DOScale(Vector3.one, animationDuration).SetEase(animationEase);
     // Evitar que el mismo click que abre la preview la cierre inmediatamente
     _ignoreClickUntil = Time.realtimeSinceStartup + Mathf.Max(0.12f, animationDuration);
@@ -815,6 +841,7 @@ public partial class CardPreviewUI
 
     public void ShowShopTreasure(CardData data, int slotIndex)
     {
+        MarkPreviewRequest();
         ResetPreviewSize();
         if (data == null || previewImage == null) return;
 
@@ -880,7 +907,7 @@ public partial class CardPreviewUI
 
         // Animación de entrada
         previewContainer.DOKill();
-        previewContainer.localScale = Vector3.zero;
+        if (!SamePreviewStillShown()) previewContainer.localScale = Vector3.zero; // la misma carta ya a la vista: sin volver a animar
         previewContainer.DOScale(Vector3.one, animationDuration).SetEase(animationEase);
     // Ignorar clicks por un breve periodo para evitar que el mismo Input que abrió la preview la cierre
     _ignoreClickUntil = Time.realtimeSinceStartup + Mathf.Max(0.12f, animationDuration);
@@ -1143,7 +1170,7 @@ public partial class CardPreviewUI
                 {
                     NetworkGameBridge.Instance?.RequestCombatRollServerRpc();
                 }
-                else
+                else if (!gm.SlotCannotBeAttacked(currentSelectedMonster, hint: true)) // Stoney
                 {
                     NetworkGameBridge.Instance?.RequestAttackServerRpc(slotIndex);
                 }
@@ -1286,8 +1313,7 @@ public partial class CardPreviewUI
         // Pop en el slot de origen
         if (sourceSlot != null)
         {
-            sourceSlot.transform.DOKill();
-            sourceSlot.transform.DOPunchScale(Vector3.one * 0.15f, 0.2f, 8, 0.8f);
+            SafeFx.Punch(sourceSlot.transform, Vector3.one * 0.15f, 0.2f, 8, 0.8f); // blindado: el espacio siempre vuelve a su tamaño
         }
 
         // Punto medio del arco (en world-space)

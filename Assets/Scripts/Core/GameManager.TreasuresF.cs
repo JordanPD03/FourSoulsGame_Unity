@@ -18,12 +18,10 @@ public partial class GameManager
     /// <summary>Suma (sign +1) o resta (sign -1) hasta 'max' a la tirada pendiente: el jugador elige cuánto.</summary>
     internal void BeginRollUpTo(PlayerData player, int sign, int max, bool nonAttackOnly)
     {
-        var l = Chain.FindRollLinkBelow(Chain.CurrentLink);
-        if (l == null || player == null || NetworkPrototypeHelper.IsRemoteClient) return;
-        if (nonAttackOnly && l.rollCategory == RollCatAttack) return;
+        if (player == null || NetworkPrototypeHelper.IsRemoteClient) return;
         max = Mathf.Clamp(max, 1, 6);
         int extra = (sign > 0 ? 1 : 0) | (max << 1);
-        BeginChoice(player, ChoiceSetRollUpTo, extra, idx =>
+        PickRollLink(player, x => !nonAttackOnly || x.rollCategory != RollCatAttack, l => BeginChoice(player, ChoiceSetRollUpTo, extra, idx =>
         {
             if (idx < 0 || l.state != ChainLinkState.Pending) return;
             int delta = (sign > 0 ? 1 : -1) * (idx + 1);
@@ -31,7 +29,7 @@ public partial class GameManager
             l.label = $"Tirada: {l.rollValue}";
             OnChainRollChanged?.Invoke(l.id, l.rollValue, false);
             FireRollValueChanged(l);
-        });
+        }));
     }
 
     // ---------------------------------------------------------------- Host Hat

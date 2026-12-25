@@ -45,6 +45,7 @@ public class ChainLink
     // Tirada
     public int sides;
     public int rollValue;
+    public int rollPreBuff;   // bufos que ya tenía al tirar (Meat!, The Empress...): se vuelven a sumar si la tirada se re-tira
 
     /// <summary>¿Se puede cancelar un eslabón así? No: habitaciones, efectos pasivos (Trigger) ni un Trinket que solo se vuelve objeto (no es un efecto activo).</summary>
     public static bool IsCancellable(ChainLinkKind kind, CardData card)
@@ -200,6 +201,16 @@ public class ChainManager
             if (_links[i].kind == ChainLinkKind.Roll && _links[i].state == ChainLinkState.Pending) return _links[i];
         }
         return null;
+    }
+
+    /// <summary>Todas las tiradas pendientes POR DEBAJO de 'from', la más cercana primero (Gus: varias tiradas a la vez en la cadena).</summary>
+    public List<ChainLink> PendingRollLinksBelow(ChainLink from)
+    {
+        var list = new List<ChainLink>();
+        int start = from != null ? _links.IndexOf(from) - 1 : _links.Count - 1;
+        for (int i = start; i >= 0; i--)
+            if (_links[i].kind == ChainLinkKind.Roll && _links[i].state == ChainLinkState.Pending) list.Add(_links[i]);
+        return list;
     }
 
     private bool _reopenWindow;

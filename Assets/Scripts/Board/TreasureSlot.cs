@@ -49,6 +49,8 @@ public class TreasureSlot : MonoBehaviour
 
     public void SetTreasure(CardData treasure, GameObject cardGO = null)
     {
+        // Carta nueva en este espacio (no la misma que ya estaba): sale del mazo de Tesoros boca abajo y se da vuelta al llegar
+        bool isNew = treasure != null && (currentTreasure == null || (currentTreasure != treasure && currentTreasure.cardId != treasure.cardId));
         currentTreasure = treasure;
         
         if (treasure != null)
@@ -69,6 +71,7 @@ public class TreasureSlot : MonoBehaviour
                 }
                 
                 if (autoFitSprite) FitSpriteToBounds();
+                if (isNew && front != null) CardDealFx.Deal(treasureRenderer.transform, treasureRenderer, DeckType.Treasure);
             }
             
             if (baseSlotRenderer != null) baseSlotRenderer.sprite = null;
@@ -124,11 +127,15 @@ public class TreasureSlot : MonoBehaviour
         UpdateColliderFromVisual();
     }
 
+    /// <summary>Tamaño relativo del espacio (1 = original; menos cuando la tienda tiene más espacios que los de la escena).</summary>
+    public float sizeFactor = 1f;
+    public void SetSizeFactor(float f) { sizeFactor = Mathf.Clamp(f, 0.1f, 1f); RefitVisual(); }
+
     private void FitSpriteToBounds()
     {
         if (treasureRenderer == null || treasureRenderer.sprite == null) return;
 
-        Vector2 targetWorldSize = maxWorldSize;
+        Vector2 targetWorldSize = maxWorldSize * sizeFactor; // tamaño fijo en el mundo: se achica con la fila
         if (baseSlotRenderer != null && baseSlotRenderer.sprite != null)
         {
             var b = baseSlotRenderer.bounds;
@@ -172,7 +179,7 @@ public class TreasureSlot : MonoBehaviour
     {
         if (clickCollider == null) return;
 
-        Vector2 targetWorldSize = maxWorldSize;
+        Vector2 targetWorldSize = maxWorldSize * sizeFactor;
         if (baseSlotRenderer != null && baseSlotRenderer.sprite != null)
         {
             var b = baseSlotRenderer.bounds;
@@ -219,17 +226,30 @@ public class TreasureSlot : MonoBehaviour
         }
     }
 
+    private bool _hovered;
+
+    private void LateUpdate()
+    {
+        // Red de seguridad: fuera del hover y sin animaciones, la carta de la tienda siempre queda en su tamaño ajustado
+        // (antes, tras usar una carta de Loot, podía quedarse enorme hasta pasarle el mouse)
+        if (_hovered || !autoFitSprite || currentTreasure == null || treasureRenderer == null || !treasureRenderer.enabled) return;
+        var t = treasureRenderer.transform;
+        if (fittedScale == Vector3.zero || DOTween.IsTweening(t)) return;
+        if ((t.localScale - fittedScale).sqrMagnitude > 0.000001f) t.localScale = fittedScale;
+    }
+
     private void OnMouseEnter()
     {
         if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
         if (!hoverScaleEnabled || treasureRenderer == null) return;
-        
+        _hovered = true;
         treasureRenderer.transform.DOKill();
         treasureRenderer.transform.DOScale(fittedScale * hoverScaleFactor, hoverTween).SetEase(Ease.OutSine);
     }
 
     private void OnMouseExit()
     {
+        _hovered = false;
         if (treasureRenderer == null) return;
         
         treasureRenderer.transform.DOKill();

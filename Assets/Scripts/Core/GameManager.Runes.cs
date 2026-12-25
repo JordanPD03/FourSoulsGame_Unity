@@ -13,16 +13,15 @@ public partial class GameManager
     /// <summary>"Cambia el resultado de una tirada a un número de tu elección": 'player' elige 1..N para la tirada pendiente de la cadena.</summary>
     internal void BeginRollValuePick(PlayerData player)
     {
-        var l = Chain.FindRollLinkBelow(Chain.CurrentLink);
-        if (l == null || player == null) return;
-        BeginChoice(player, ChoiceSetNumber, l.sides, idx =>
+        if (player == null) return;
+        PickRollLink(player, null, l => BeginChoice(player, ChoiceSetNumber, l.sides, idx =>
         {
             if (idx < 0 || l.state != ChainLinkState.Pending) return;
             l.rollValue = Mathf.Clamp(idx + 1, 1, l.sides);
             l.label = $"Tirada: {l.rollValue}";
             OnChainRollChanged?.Invoke(l.id, l.rollValue, false);
             FireRollValueChanged(l); // p.ej. cambiada a 1: Dad's Lost Coin
-        });
+        }));
     }
 
     // ---------------------------------------------------------------- Dagaz

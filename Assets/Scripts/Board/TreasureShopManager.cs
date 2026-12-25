@@ -18,7 +18,9 @@ public class TreasureShopManager : MonoBehaviour
     
     [Header("Configuration")]
     [Tooltip("Slots de tienda iniciales (cantidad de cartas reveladas) - visualmente se muestran todos los slots")]
+    #pragma warning disable CS0414 // guardado en escena/prefab, ya no se usa
     [SerializeField] private int initialSlotCount = 2;
+    #pragma warning restore CS0414
     
     [Header("Prefab para instanciar cartas (Opcional)")]
     [Tooltip("Prefab de carta para mostrar los tesoros revelados (debe tener CardUI). Opcional si usas solo treasureImage.")]
@@ -88,8 +90,65 @@ public class TreasureShopManager : MonoBehaviour
 
     // Nota: ya no activamos/desactivamos slots; todos permanecen visibles
 
+    // La fila de la tienda va del mazo de Tesoros (izquierda) hacia el centro: poco margen del lado del mazo y más hacia el centro,
+    // para que quede pareja con la de monstruos (que se pega al centro y deja aire antes de su mazo)
+    private readonly BoardRowLayout _layout = new BoardRowLayout { startMargin = 0.35f, endMargin = 0.7f };
+    private int _baseSlotCount = -1;
+
+    /// <summary>Hay más cartas en la tienda que espacios en la escena: se crean espacios (copias de uno original) y la fila se reacomoda
+    /// en el mismo ancho, con cartas más chicas. Si vuelve a haber pocas (partida nueva), se quitan los espacios extra vacíos.</summary>
+    private void EnsureSlotCount(int needed)
+    {
+        if (treasureSlots.Count == 0 || treasureSlots[0] == null) return;
+        if (_baseSlotCount < 0)
+        {
+            _baseSlotCount = treasureSlots.Count;
+            var ts0 = new List<Transform>();
+            foreach (var s in treasureSlots) if (s != null) ts0.Add(s.transform);
+            _layout.Capture(ts0);
+        }
+        bool changed = false;
+        while (treasureSlots.Count < needed)
+        {
+            var template = treasureSlots.Find(s => s != null && !s.HasTreasure()) ?? treasureSlots[0];
+            var last = treasureSlots[treasureSlots.Count - 1];
+            var go = Instantiate(template.gameObject, template.transform.parent);
+            go.name = $"{template.gameObject.name}_extra{treasureSlots.Count}";
+            go.transform.SetPositionAndRotation(last.transform.position, last.transform.rotation);
+            go.transform.localScale = last.transform.localScale;
+            // Sin restos de la copia: carta, precio (se le pone uno propio) y visual de carta del prefab
+            foreach (var pl in go.GetComponentsInChildren<ShopPriceLabel>(true)) DestroyImmediate(pl.gameObject);
+            foreach (var cu in go.GetComponentsInChildren<CardUI>(true)) DestroyImmediate(cu.gameObject);
+            var slot = go.GetComponent<TreasureSlot>();
+            slot.ClearTreasure();
+            slot.SetIndex(treasureSlots.Count);
+            slot.OnClicked = null;
+            slot.OnClicked += TryBuySlot;
+            go.SetActive(true);
+            treasureSlots.Add(slot);
+            ShopPriceLabel.Attach(go);
+            changed = true;
+        }
+        // Partida nueva con menos cartas: fuera los espacios extra vacíos (nunca los de la escena)
+        while (treasureSlots.Count > Mathf.Max(_baseSlotCount, needed))
+        {
+            var lastSlot = treasureSlots[treasureSlots.Count - 1];
+            if (lastSlot != null && lastSlot.HasTreasure()) break;
+            treasureSlots.RemoveAt(treasureSlots.Count - 1);
+            if (lastSlot != null) Destroy(lastSlot.gameObject);
+            changed = true;
+        }
+        if (changed)
+        {
+            var ts = new List<Transform>();
+            foreach (var s in treasureSlots) if (s != null) ts.Add(s.transform);
+            _layout.Apply(ts, animate: true, onPlaced: t => { var sl = t.GetComponent<TreasureSlot>(); if (sl != null) sl.SetSizeFactor(_layout.LastFactor); });
+        }
+    }
+
     private void HandleShopUpdated(List<CardData> revealed)
     {
+        EnsureSlotCount(revealed != null ? revealed.Count : 0);
         // Actualizar todos los slots: rellenar los primeros N con las cartas reveladas y vaciar el resto
         for (int i = 0; i < treasureSlots.Count; i++)
         {

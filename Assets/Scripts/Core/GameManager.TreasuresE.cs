@@ -17,16 +17,15 @@ public partial class GameManager
     /// <summary>Godhead: 'player' cambia la tirada pendiente de la cadena a 1 o a 6.</summary>
     internal void BeginGodheadPick(PlayerData player)
     {
-        var l = Chain.FindRollLinkBelow(Chain.CurrentLink);
-        if (l == null || player == null || NetworkPrototypeHelper.IsRemoteClient) return;
-        BeginChoice(player, ChoiceSetGodhead, 0, idx =>
+        if (player == null || NetworkPrototypeHelper.IsRemoteClient) return;
+        PickRollLink(player, null, l => BeginChoice(player, ChoiceSetGodhead, 0, idx =>
         {
             if (idx < 0 || l.state != ChainLinkState.Pending) return;
             l.rollValue = Mathf.Clamp(idx == 0 ? 1 : 6, 1, Mathf.Max(1, l.sides));
             l.label = $"Tirada: {l.rollValue}";
             OnChainRollChanged?.Invoke(l.id, l.rollValue, false);
             FireRollValueChanged(l); // cambiada a 1: Dad's Lost Coin
-        });
+        }));
     }
 
     // ---------------------------------------------------------------- Goat Head
@@ -185,7 +184,7 @@ public partial class GameManager
         var deck = GetDeck(DeckType.Monster); // Monstruos: la cima es el índice 0, el fondo el final
         foreach (var slot in new List<MonsterSlot>(mgr.GetAllSlots()))
         {
-            if (slot == null || !slot.HasMonster() || (isInCombat && slot == combatSlot)) continue;
+            if (slot == null || slot.IsRoomSlot || !slot.HasMonster() || (isInCombat && slot == combatSlot)) continue;
             for (int guard = 0; guard < 12 && slot.HasMonster(); guard++)
             {
                 var m = slot.GetMonsterData();
@@ -193,7 +192,7 @@ public partial class GameManager
                 try { overlay = slot.HasOverlay(); } catch { overlay = false; }
                 if (m != null)
                 {
-                    if (m.sourceScriptableObject != null) m.health = m.sourceScriptableObject.health; // vuelve al mazo sin daño
+                    if (m.sourceScriptableObject != null) { m.health = m.sourceScriptableObject.health; m.roomHealthBonus = 0; } // vuelve al mazo sin daño
                     if (deck != null) deck.Add(m);
                 }
                 if (overlay) slot.RemoveTopMonsterOnly(); else slot.ClearMonster();

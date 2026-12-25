@@ -119,7 +119,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void Update()
     {
         // Atajo para pruebas rápidas: barra espaciadora termina el turno (si es el mío).
-        if (Input.GetKeyDown(KeyCode.Space) && NetworkPrototypeHelper.IsMyTurn() && GameManager.Instance != null && !GameManager.Instance.WarnIfAttackBlocksEndTurn())
+        if (Input.GetKeyDown(KeyCode.Space) && !ChatUI.IsTyping && NetworkPrototypeHelper.IsMyTurn() && GameManager.Instance != null && !GameManager.Instance.WarnIfAttackBlocksEndTurn())
         {
             if (NetworkPrototypeHelper.IsRemoteClient)
             {
@@ -300,7 +300,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // recibe esas mismas 2). Antes, cada cliente sorteaba sus 2 opciones de su propia copia
         // completa de availableCharacters sin saber qué les tocó a los demás — dos jugadores
         // podían terminar viendo (y hasta eligiendo) el mismo personaje.
-        var csUIForDeal = CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindObjectOfType<CharacterSelectionUI>(includeInactive: true);
+        var csUIForDeal = CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindFirstObjectByType<CharacterSelectionUI>(FindObjectsInactive.Include);
         var pool = csUIForDeal != null ? csUIForDeal.GetAvailableCharacterTypes() : new List<CharacterType>();
         for (int i = pool.Count - 1; i > 0; i--)
         {
@@ -374,7 +374,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
         // Refrescar el tablero del host con los personajes finales de TODOS los jugadores
         // (hasta ahora, la selección local de cada uno solo conocía la suya propia).
-        FindObjectOfType<BoardUIManager>()?.TrySetup();
+        FindFirstObjectByType<BoardUIManager>()?.TrySetup();
         CharacterSelectionUI.Instance?.HideSelectionPanel();
         _awaitingOtherPlayersCharacterChoice = false;
         gm.ContinueGameSetup();
@@ -398,6 +398,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // reflejarían dos veces (una por el mirror, otra porque el cliente corrió su
         // propio ContinueGameSetup de forma independiente y determinista).
         SubscribeGameplayMirrors();
+        SendChatHistory(); // el registro del reparto inicial (habitación, primer turno...) no pasaba por los mirrors: se manda entero
     }
 
     /// <summary>
@@ -412,7 +413,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         if (LocalPlayerIndex < 0) return;
         var gm = GameManager.Instance;
         var myPlayer = gm != null ? gm.GetPlayer(LocalPlayerIndex) : null;
-        var csUI = CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindObjectOfType<CharacterSelectionUI>(includeInactive: true);
+        var csUI = CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindFirstObjectByType<CharacterSelectionUI>(FindObjectsInactive.Include);
         if (myPlayer == null || csUI == null)
         {
             Debug.LogError("[NetworkGameBridge] No se pudo iniciar la selección de personaje local (falta PlayerData o CharacterSelectionUI)");
@@ -575,7 +576,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         var finalType = (CharacterType)characterType;
         myPlayer.character = finalType;
 
-        var csUI = CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindObjectOfType<CharacterSelectionUI>(includeInactive: true);
+        var csUI = CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindFirstObjectByType<CharacterSelectionUI>(FindObjectsInactive.Include);
         csUI?.ShowWaitingForOthersMessage($"Ese personaje ya fue elegido por otro jugador. Se te asignó {finalType} en su lugar. Esperando a los demás...");
     }
 
@@ -608,7 +609,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void ApplyLocalPerspective(int playerIndex)
     {
         // Perspectiva del tablero: mi jugador siempre en la esquina inferior-derecha.
-        var boardUI = FindObjectOfType<BoardUIManager>();
+        var boardUI = FindFirstObjectByType<BoardUIManager>();
         if (boardUI != null)
         {
             boardUI.localPlayerIndex = playerIndex;
@@ -683,6 +684,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnShopUpdated += Server_OnShopUpdated;
         gm.OnTreasurePurchased += Server_OnTreasurePurchased;
         gm.OnDiceRolled += Server_OnDiceRolled;
+        gm.OnRollSourcePreview += Server_OnRollSourcePreview;
         gm.OnTurnTimerUpdated += Server_OnTurnTimerUpdated;
         gm.OnTurnTimerExpired += Server_OnTurnTimerExpired;
         gm.OnMonsterSlotContentChanged += Server_OnMonsterSlotContentChanged;
@@ -715,6 +717,12 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnHandCardGained += Server_OnHandCardGained;
         gm.OnPileMoved += Server_OnPileMoved;
         gm.OnShopCurseBounce += Server_OnShopCurseBounce;
+        gm.OnMonsterReturnToDeckFlight += Server_OnMonsterReturnToDeckFlight;
+        gm.OnFamineCountsChanged += Server_OnFamineCountsChanged;
+        gm.OnSocialGoalsChanged += Server_OnSocialGoalsChanged;
+        gm.OnGameLog += Server_OnGameLog;
+        gm.OnMirrorBuffChanged += Server_OnMirrorBuffChanged;
+        gm.OnRoomDeniedPulse += Server_OnRoomDeniedPulse;
         gm.OnHandToHandFlight += Server_OnHandToHandFlight;
     }
 
@@ -770,6 +778,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnShopUpdated -= Server_OnShopUpdated;
         gm.OnTreasurePurchased -= Server_OnTreasurePurchased;
         gm.OnDiceRolled -= Server_OnDiceRolled;
+        gm.OnRollSourcePreview -= Server_OnRollSourcePreview;
         gm.OnTurnTimerUpdated -= Server_OnTurnTimerUpdated;
         gm.OnTurnTimerExpired -= Server_OnTurnTimerExpired;
         gm.OnMonsterSlotContentChanged -= Server_OnMonsterSlotContentChanged;
@@ -802,6 +811,12 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnHandCardGained -= Server_OnHandCardGained;
         gm.OnPileMoved -= Server_OnPileMoved;
         gm.OnShopCurseBounce -= Server_OnShopCurseBounce;
+        gm.OnMonsterReturnToDeckFlight -= Server_OnMonsterReturnToDeckFlight;
+        gm.OnFamineCountsChanged -= Server_OnFamineCountsChanged;
+        gm.OnSocialGoalsChanged -= Server_OnSocialGoalsChanged;
+        gm.OnGameLog -= Server_OnGameLog;
+        gm.OnMirrorBuffChanged -= Server_OnMirrorBuffChanged;
+        gm.OnRoomDeniedPulse -= Server_OnRoomDeniedPulse;
         gm.OnHandToHandFlight -= Server_OnHandToHandFlight;
     }
 
@@ -837,7 +852,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         Debug.Log($"[NetworkGameBridge][DIAG] InitialSetupClientRpc recibido. characters=[{string.Join(", ", characters.Select((c, i) => $"j{i}={(CharacterType)c}"))}]");
 
         // El setup real ya va a empezar: ocultar el mensaje de "esperando a los demás".
-        (CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindObjectOfType<CharacterSelectionUI>(includeInactive: true))?.HideSelectionPanel();
+        (CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindFirstObjectByType<CharacterSelectionUI>(FindObjectsInactive.Include))?.HideSelectionPanel();
         _awaitingOtherPlayersCharacterChoice = false;
 
         var gm = GameManager.Instance;
@@ -851,7 +866,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.ApplyNetworkedCharacterSelections(charList);
         // Mi selección local (StartLocalCharacterSelectionClientRpc) solo conocía mi propio
         // personaje; ahora que ya sé el de todos, refrescar el tablero completo.
-        FindObjectOfType<BoardUIManager>()?.TrySetup();
+        FindFirstObjectByType<BoardUIManager>()?.TrySetup();
 
         _cardRegistry = gm.BuildCardRegistry();
         gm.ApplySyncedDecks(new List<int>(lootIds), new List<int>(treasureIds), new List<int>(monsterIds), new List<int>(roomIds ?? new int[0]), _cardRegistry);
@@ -1963,6 +1978,119 @@ public partial class NetworkGameBridge : NetworkBehaviour
     // Baby Haunt en la tienda: humo y vuelve al mazo de Tesoros
     private void Server_OnShopCurseBounce(int slot, int cardId) => ShopCurseBounceClientRpc(slot, cardId);
 
+    private void Server_OnMonsterReturnToDeckFlight(int slot, int cardId) => MonsterReturnToDeckFlightClientRpc(slot, cardId);
+
+    private void Server_OnFamineCountsChanged(int playerId, int loot, int abilities) { if (IsServer) FamineCountsClientRpc(playerId, loot, abilities); }
+
+    private void Server_OnRoomDeniedPulse() { if (IsServer) RoomDeniedPulseClientRpc(); }
+
+    [ClientRpc]
+    private void RoomDeniedPulseClientRpc()
+    {
+        if (IsServer) return;
+        if (RoomUI.Instance != null) RoomUI.Instance.PulseDenied();
+    }
+
+    private void Server_OnMirrorBuffChanged(int playerId, bool on) { if (IsServer && on) MirrorBuffClientRpc(playerId); }
+
+    [ClientRpc]
+    private void MirrorBuffClientRpc(int playerId)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.Network_MirrorMirrorBuff(playerId);
+    }
+
+    // ---------------- Chat: registro de la partida, mensajes y dar monedas
+
+    private void Server_OnGameLog(string line) { if (IsServer && IsSpawned) GameLogClientRpc(line); }
+
+    [ClientRpc]
+    private void GameLogClientRpc(string line)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.Network_MirrorGameLog(line);
+    }
+
+    /// <summary>Cliente: pide el historial del chat (lo anterior a que este cliente estuviera listo).</summary>
+    [ServerRpc(RequireOwnership = false)]
+    public void RequestChatHistoryServerRpc(ServerRpcParams rpcParams = default)
+    {
+        SendChatHistory(new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { rpcParams.Receive.SenderClientId } } });
+    }
+
+    /// <summary>Servidor: manda el historial del chat (por defecto a todos los clientes; el host lo ignora).</summary>
+    private void SendChatHistory(ClientRpcParams target = default)
+    {
+        var gm = GameManager.Instance;
+        if (gm == null || !IsServer) return;
+        var h = gm.ChatHistory;
+        const int chunk = 30; // en partes, para no mandar un mensaje enorme
+        if (h.Count == 0) { ChatHistoryClientRpc(new int[0], "", true, target); return; }
+        for (int start = 0; start < h.Count; start += chunk)
+        {
+            int n = Mathf.Min(chunk, h.Count - start);
+            var ps = new int[n];
+            var ts = new string[n];
+            for (int i = 0; i < n; i++) { ps[i] = h[start + i].player; ts[i] = h[start + i].text; }
+            ChatHistoryClientRpc(ps, string.Join("\u001F", ts), start == 0, target); // un solo texto separado por \u001F (sin arreglos de strings en el RPC)
+        }
+    }
+
+    [ClientRpc]
+    private void ChatHistoryClientRpc(int[] players, string joined, bool first, ClientRpcParams rpcParams = default)
+    {
+        if (IsServer) return;
+        var texts = string.IsNullOrEmpty(joined) ? new string[0] : joined.Split('\u001F');
+        GameManager.Instance?.Network_SetChatHistory(players, texts, first);
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    public void SendChatServerRpc(string text, ServerRpcParams rpcParams = default)
+    {
+        if (!TryGetSenderPlayer(rpcParams, out var from)) return;
+        GameManager.Instance.ServerBroadcastChat(from, text);
+    }
+
+    /// <summary>Servidor: el mensaje ya validado va a todos (el host incluido).</summary>
+    internal void BroadcastChat(int playerIndex, string text) { if (IsServer) ChatClientRpc(playerIndex, text); }
+
+    [ClientRpc]
+    private void ChatClientRpc(int playerIndex, string text)
+    {
+        GameManager.Instance?.Network_MirrorChat(playerIndex, text);
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    public void GiveCoinsServerRpc(int toIndex, int amount, ServerRpcParams rpcParams = default)
+    {
+        if (!TryGetSenderPlayer(rpcParams, out var from)) return;
+        var gm = GameManager.Instance;
+        gm.GiveCoins(from, gm.GetPlayer(toIndex), amount);
+    }
+
+    private void Server_OnSocialGoalsChanged(int packed) { if (IsServer) SocialGoalsClientRpc(packed); }
+
+    [ClientRpc]
+    private void SocialGoalsClientRpc(int packed)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.Network_MirrorSocialGoals(packed);
+    }
+
+    [ClientRpc]
+    private void FamineCountsClientRpc(int playerId, int loot, int abilities)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.Network_MirrorFamineCounts(playerId, loot, abilities);
+    }
+
+    [ClientRpc]
+    private void MonsterReturnToDeckFlightClientRpc(int slot, int cardId)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.PlayMonsterReturnToDeckLocal(slot, ResolveCard(cardId));
+    }
+
     [ClientRpc]
     private void ShopCurseBounceClientRpc(int slot, int cardId)
     {
@@ -2014,7 +2142,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
                 || kind == GameManager.KindGlassCannon || kind == GameManager.KindFingerMine || kind == GameManager.KindFingerTheirs
                 || kind == GameManager.KindMonstrosTooth || kind == GameManager.KindModelingClay
                 || kind == GameManager.KindDetonatorVote || kind == GameManager.KindPayToPlay || kind == GameManager.KindRestock || kind == GameManager.KindPlacebo
-                || kind == GameManager.KindShadowItem || kind == GameManager.KindD20Item)
+                || kind == GameManager.KindShadowItem || kind == GameManager.KindD20Item || kind == GameManager.KindDeadHandSteal || kind == GameManager.KindEdensBlessing || kind == GameManager.KindHeavyHead || kind == GameManager.KindShadowOfWar)
             {
                 itemOptions = new List<KeyValuePair<PlayerData, CardData>>();
                 foreach (var id in optionIds) { if (id < 0) continue; var kv = gm.DecodeItemOption(id); if (kv.Key != null && kv.Value != null) itemOptions.Add(kv); } // < 0: slots de la tienda (The Devil)
@@ -2023,7 +2151,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
             {
                 // opciones de texto: no hay lista de cartas/jugadores, solo (conjunto, extra)
             }
-            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18 || kind == GameManager.KindJudgementPlayer || kind == GameManager.KindChaosKillPlayer || kind == GameManager.KindShovelPlayer || kind == GameManager.KindRazorBlade || kind == GameManager.KindD4Player || kind == GameManager.KindTwoOfClubs)
+            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18 || kind == GameManager.KindJudgementPlayer || kind == GameManager.KindChaosKillPlayer || kind == GameManager.KindShovelPlayer || kind == GameManager.KindRazorBlade || kind == GameManager.KindD4Player || kind == GameManager.KindTwoOfClubs || kind == GameManager.KindDeathKill || kind == GameManager.KindDankGlobin || kind == GameManager.KindGreedling || kind == GameManager.KindGreedRichest || kind == GameManager.KindMulliboom || kind == GameManager.KindMomsEye || kind == GameManager.KindRingOfFlies || kind == GameManager.KindWizoob || kind == GameManager.KindLambPlayer || kind == GameManager.KindConjoinedKill)
             {
                 playerOptions = new List<PlayerData>();
                 foreach (var id in optionIds) playerOptions.Add(gm.GetPlayer(id)); // en este caso los ids son índices de jugador
@@ -2049,6 +2177,13 @@ public partial class NetworkGameBridge : NetworkBehaviour
     {
         if (!TryGetSenderPlayer(rpcParams, out var player)) return;
         GameManager.Instance.AnswerCardPick(player, index);
+    }
+
+    [ServerRpc(RequireOwnership = false)]
+    public void AnswerCardPickListServerRpc(int[] order, ServerRpcParams rpcParams = default)
+    {
+        if (!TryGetSenderPlayer(rpcParams, out var player)) return;
+        GameManager.Instance.AnswerCardPickList(player, order);
     }
 
     private void Server_OnLootDealVisual(PlayerData player)
@@ -2215,6 +2350,15 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void Server_OnPlayerDamaged(PlayerData p) => PlayerDamagedClientRpc(PlayerIndex(p));
     private void Server_OnPlayerDied(PlayerData p) => PlayerDiedClientRpc(PlayerIndex(p));
     private void Server_OnPlayerWon(PlayerData p) => PlayerWonClientRpc(PlayerIndex(p));
+    private void Server_OnRollSourcePreview(int cardId) { if (IsServer) RollSourcePreviewClientRpc(cardId); }
+
+    [ClientRpc]
+    private void RollSourcePreviewClientRpc(int cardId)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.ShowRollSourcePreviewLocal(ResolveCard(cardId));
+    }
+
     private void Server_OnDiceRolled(int value)
     {
         DiceRolledClientRpc(value);
@@ -2223,7 +2367,11 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // que se tira el dado contra un monstruo, mostrarle a los DEMÁS jugadores (no a quien
         // ataca, que ya ve su propio tablero) una preview de ese monstruo — antes solo el
         // atacante veía contra qué estaba tirando.
-        if (_serverCombatSlot != null && _serverCombatSlot.HasMonster())
+        // Solo durante el combate y contra el MISMO monstruo atacado: una tirada fuera de combate (p. ej. la de Rag Man al morir)
+        // mostraba el monstruo que había quedado en ese espacio (Pooter)
+        var gmc = GameManager.Instance;
+        if (_serverCombatSlot != null && _serverCombatSlot.HasMonster() && gmc != null && gmc.IsInCombatNow
+            && (_serverCombatMonsterAtStart == null || _serverCombatSlot.GetMonsterData() == _serverCombatMonsterAtStart))
         {
             var slots = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
             int slotIndex = slots != null ? slots.IndexOf(_serverCombatSlot) : -1;
@@ -2256,6 +2404,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         if (slots == null || slotIndex < 0 || slotIndex >= slots.Count) return;
         var slot = slots[slotIndex];
         if (slot == null || !slot.HasMonster() || CardPreviewUI.Instance == null) return;
+        if (slot.IsRoomSlot) return; // Gus: su vista previa de habitación es grande y taparía el dado y la cadena de quienes miran
 
         CardPreviewUI.Instance.ShowMonster(slot);
         if (_monsterPreviewHideRoutine != null) StopCoroutine(_monsterPreviewHideRoutine);
@@ -2640,7 +2789,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void Server_OnPlayerLootStateChanged(PlayerData p)
     {
         if (p == null) return;
-        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, p.tempRollBonus, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap, p.tempHealthBonus, p.extraTurns, (p.unlimitedLootPlays ? 1 : 0) | (p.blankCardPending ? 2 : 0) | (p.compostPending > 0 ? 4 : 0) | (Mathf.Clamp(p.crystalBallNumber, 0, 7) << 4) | (p.damageReduceTo1 ? 128 : 0) | (Mathf.Clamp(p.doubleLootStacks, 0, 3) << 8));
+        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, p.tempRollBonus, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap, p.tempHealthBonus, p.extraTurns, (p.unlimitedLootPlays ? 1 : 0) | (p.blankCardPending ? 2 : 0) | (p.compostPending > 0 ? 4 : 0) | (Mathf.Clamp(p.crystalBallNumber, 0, 7) << 4) | (p.damageReduceTo1 ? 128 : 0) | (Mathf.Clamp(p.doubleLootStacks, 0, 3) << 8) | (Mathf.Clamp(p.mustAttackAny, 0, 7) << 10) | (Mathf.Clamp(p.mustAttackDeck, 0, 7) << 13) | (Mathf.Clamp(p.skipTurns, 0, 3) << 16) | (Mathf.Clamp(p.extraAttacksBadge, 0, 15) << 18));
     }
 
     /// <summary>Estado de un objeto tras RESOLVER su eslabón (contadores, alma, tapeo) — sin repetir el aviso de "carta usada".</summary>
@@ -3344,6 +3493,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         var ids = new List<int>();
         foreach (var sl in slots)
         {
+            if (sl != null && sl.IsRoomSlot) continue; // Gus: cada proceso lo arma con el cambio de habitación (siempre va al final)
             if (sl == null) { counts.Add(1); ids.Add(-1); continue; }
             var baseCard = sl.GetBaseMonster();
             var over = sl.GetOverlayMonsters();
@@ -3361,7 +3511,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         var mgr = MonsterSlotManager.Instance;
         var slots = mgr != null ? mgr.GetAllSlots() : null;
         if (slots == null) return;
-        while (slots.Count < counts.Length)
+        while (mgr.GetSlotCount() < counts.Length) // espacios normales (sin el de Gus)
         {
             if (!mgr.AddMonsterSlot(false)) break;
             slots = mgr.GetAllSlots(); // GetAllSlots devuelve una copia
@@ -3374,7 +3524,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
             var over = new List<int>();
             for (int k = 1; k < n && p + k < ids.Length; k++) over.Add(ids[p + k]);
             p += n;
-            if (i >= slots.Count || slots[i] == null) continue;
+            if (i >= slots.Count || slots[i] == null || slots[i].IsRoomSlot) continue;
             ApplySlotStack(mgr, slots[i], baseId, over);
         }
     }
@@ -3431,6 +3581,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         }
         for (int i = 0; i < slots.Count && i < cardIds.Length; i++)
         {
+            if (slots[i] != null && slots[i].IsRoomSlot) continue; // Gus
             var card = ResolveCard(cardIds[i]);
             if (card != null)
             {
@@ -3460,6 +3611,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         {
             int previousHealth = slot.GetMonsterData().health;
             slot.GetMonsterData().health = newHealth;
+            GameManager.MarkRoomHealthSynced(slot.GetMonsterData()); // ya trae el +1 de Red Champions
             slot.UpdateHealthDisplay();
             // MonsterSlotManager.DamageMonster reproduce shake + flash rojo (PlayTakeDamageAnimation)
             // al aplicar daño, pero eso solo corre en el servidor — este snapshot solo sincronizaba
@@ -3500,6 +3652,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
             if (slot != null && slot.HasMonster() && healths[i] >= 0)
             {
                 slot.GetMonsterData().health = healths[i];
+                GameManager.MarkRoomHealthSynced(slot.GetMonsterData()); // ya trae el +1 de Red Champions
                 slot.UpdateHealthDisplay();
             }
         }

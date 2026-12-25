@@ -147,6 +147,8 @@ public class CardDataSO : ScriptableObject
     public bool roomDiscardAtEndOfTurn = false;
     [Tooltip("No puede ser la primera habitación de la partida (sí puede salir después)")]
     public bool roomNotFirst = false;
+    [Tooltip("Battle Royale: evasión de los jugadores atacados (0 = 3)")]
+    public int roomAttackedEvasion = 0;
 
     [Header("Monster - Especiales (eventos, maldiciones, efectos al morir)")]
     [Tooltip("Normal = combate; Event = se resuelve al revelarse y va al descarte; Curse = se da a un jugador al revelarse (sus passiveTriggers actúan mientras la tenga)")]
@@ -183,6 +185,32 @@ public class CardDataSO : ScriptableObject
     public int attackRollBonusIfBroke = 0;
     public int attackRollBonus = 0;
     public int extraLootStep = 0;
+    [Tooltip("Monstruo: no recibe daño de combate con tiradas de ataque entre min y max (Carrion Queen: 4 y 5). 0 = sin efecto")]
+    public int combatImmuneRollMin = 0;
+    public int combatImmuneRollMax = 0;
+    public int othersDiceBonus = 0;
+    public int deathReturnDepth = 0;
+    public int attackGainOnDamage = 0;
+    public int mirrorDamageSeat = 0;
+    public int doubleRewardOnAttackRoll = 0;
+    public int lowHealthAttackBonus = 0;
+    public int combatDamageAllLoseCoins = 0;
+    public int sixHitDamageLeft = 0;
+    public int missRollValue = 0;
+    public int missRollExtraDamage = 0;
+    public int lowHealthDiceAt = 0;
+    public int lowHealthDiceBonus = 0;
+    public int healOnCombatDamage = 0;
+    public int combatHitDamageAttacker = 0;
+    public int missRollDouble = 0;
+    public int combatDamageTargetLosesCoins = 0;
+    public int combatDamageTargetDiscardsLoot = 0;
+    public int diceGainEveryOtherDamage = 0;
+    public int preventDamageRollMax = 0;
+    public bool cannotBeAttacked = false;
+    public bool diesWhenOtherMonsterDies = false;
+    public bool damageAlsoLeftOfActive = false;
+    public int combatDamageOthersDamage = 0;
     public bool entersDeactivated = false;
 
     [Header("Alma global (Bonus Soul)")]
@@ -254,6 +282,31 @@ public class CardDataSO : ScriptableObject
     data.attackBonusIfEmptyHand = attackBonusIfEmptyHand;
     data.attackRollBonusIfBroke = attackRollBonusIfBroke;
     data.attackRollBonus = attackRollBonus;
+    data.combatImmuneRollMin = combatImmuneRollMin;
+    data.combatImmuneRollMax = combatImmuneRollMax;
+    data.othersDiceBonus = othersDiceBonus;
+    data.deathReturnDepth = deathReturnDepth;
+    data.attackGainOnDamage = attackGainOnDamage;
+    data.mirrorDamageSeat = mirrorDamageSeat;
+    data.doubleRewardOnAttackRoll = doubleRewardOnAttackRoll;
+    data.lowHealthAttackBonus = lowHealthAttackBonus;
+    data.combatDamageAllLoseCoins = combatDamageAllLoseCoins;
+    data.sixHitDamageLeft = sixHitDamageLeft;
+    data.missRollValue = missRollValue;
+    data.missRollExtraDamage = missRollExtraDamage;
+    data.lowHealthDiceAt = lowHealthDiceAt;
+    data.lowHealthDiceBonus = lowHealthDiceBonus;
+    data.healOnCombatDamage = healOnCombatDamage;
+    data.combatHitDamageAttacker = combatHitDamageAttacker;
+    data.missRollDouble = missRollDouble;
+    data.combatDamageTargetLosesCoins = combatDamageTargetLosesCoins;
+    data.combatDamageTargetDiscardsLoot = combatDamageTargetDiscardsLoot;
+    data.diceGainEveryOtherDamage = diceGainEveryOtherDamage;
+    data.preventDamageRollMax = preventDamageRollMax;
+    data.cannotBeAttacked = cannotBeAttacked;
+    data.diesWhenOtherMonsterDies = diesWhenOtherMonsterDies;
+    data.damageAlsoLeftOfActive = damageAlsoLeftOfActive;
+    data.combatDamageOthersDamage = combatDamageOthersDamage;
     data.extraLootStep = extraLootStep;
     data.entersDeactivated = entersDeactivated;
     if (entersDeactivated) data.isReady = false;
@@ -265,6 +318,7 @@ public class CardDataSO : ScriptableObject
     data.roomOnTurnStartEffects = roomOnTurnStartEffects != null ? new List<CardEffect>(roomOnTurnStartEffects) : new List<CardEffect>();
     data.roomDiscardAtEndOfTurn = roomDiscardAtEndOfTurn;
     data.roomNotFirst = roomNotFirst;
+    data.roomAttackedEvasion = roomAttackedEvasion;
 
     if (passiveTriggers != null && passiveTriggers.Count > 0)
     {

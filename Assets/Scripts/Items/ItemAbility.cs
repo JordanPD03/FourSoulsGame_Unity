@@ -34,6 +34,9 @@ public class ItemAbility
 
     public List<CardEffect> effects = new List<CardEffect>();
 
+    /// <summary>Icono propio del botón (habilidades de habitación como Bomb Bum); null = el del tipo de costo.</summary>
+    public Sprite buttonIcon;
+
     /// <summary>
     /// Zona de esta habilidad dentro de la IMAGEN de la carta, como fracción 0..1 medida desde
     /// el borde SUPERIOR de la imagen (ej: 0.59 a 0.67 = la fila impresa de esa habilidad).

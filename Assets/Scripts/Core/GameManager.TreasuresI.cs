@@ -14,16 +14,15 @@ public partial class GameManager
     /// <summary>Sacred Heart: la tirada del dueño salió 1; puede cambiarla a 6 (o dejarla).</summary>
     internal void BeginSacredHeart(PlayerData player)
     {
-        var l = Chain.FindRollLinkBelow(Chain.CurrentLink);
-        if (l == null || player == null || NetworkPrototypeHelper.IsRemoteClient || l.rollValue != 1) return;
-        BeginChoice(player, ChoiceSetSacredHeart, 0, idx =>
+        if (player == null || NetworkPrototypeHelper.IsRemoteClient) return;
+        PickRollLink(player, x => x.rollValue == 1 && (x.owner ?? GetCurrentPlayer()) == player, l => BeginChoice(player, ChoiceSetSacredHeart, 0, idx =>
         {
             if (idx != 1 || l.state != ChainLinkState.Pending || l.rollValue != 1) return;
             l.rollValue = Mathf.Clamp(6, 1, Mathf.Max(1, l.sides));
             l.label = $"Tirada: {l.rollValue}";
             OnChainRollChanged?.Invoke(l.id, l.rollValue, false);
             FireRollValueChanged(l);
-        });
+        }));
     }
 
     // ---------------------------------------------------------------- Sack Head
@@ -80,6 +79,8 @@ public partial class GameManager
     {
         if (owner == null || item == null || item.cardType == CardType.Character || item.cardType == CardType.Room) return;
         FireTrigger(TriggerEvent.OnItemActivated, owner);
+        // Cursed Psy Horf (cualquiera) / Gurdy Jr. (solo el jugador atacante: isAttackRoll marca que lo activó quien está en combate)
+        FireMonsterGlobalTriggers(TriggerEvent.OnItemActivated, owner, new TriggerContext { isAttackRoll = isInCombat && combatPlayer == owner });
     }
 
     // ---------------------------------------------------------------- Shadow

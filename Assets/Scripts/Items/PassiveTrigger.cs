@@ -59,6 +59,8 @@ public class TriggerContext
     public PlayerData roller;
     /// <summary>OnAnyRoll: era una tirada de ataque en combate.</summary>
     public bool isAttackRoll;
+    /// <summary>OnAnyRoll de ataque: el monstruo atacado (los monstruos con "el jugador atacante..." solo reaccionan si es él).</summary>
+    public CardData attackTarget;
     /// <summary>OnTakeDamage: el daño mató a su dueño (solo se disparan los efectos con evenIfLethal).</summary>
     public bool lethal;
     /// <summary>Solo en reemplazos: aplica la ganancia FINAL de monedas que decidió el efecto (la original se retuvo).</summary>

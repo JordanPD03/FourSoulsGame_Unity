@@ -255,7 +255,7 @@ public partial class GameManager
             if (board != null && board.characterCardRenderer != null)
             {
                 var ch = board.characterCardRenderer.transform;
-                ch.DOPunchScale(Vector3.one * 0.12f, 0.35f, 6, 0.6f).SetUpdate(true); // golpe en la carta de personaje al recibirla
+                SafeFx.Punch(ch, Vector3.one * 0.12f, 0.35f, 6, 0.6f, unscaled: true); // golpe en la carta de personaje al recibirla (vuelve siempre a su tamaño)
             }
         }
         finally
@@ -354,13 +354,18 @@ public partial class GameManager
     /// <summary>"Busca un objeto de Guppy en el mazo de Tesoros, gánalo, luego mezcla el mazo."</summary>
     private void GrantGuppyItem(PlayerData player)
     {
-        int idx = treasureDeck.FindIndex(c => c != null && c.isGuppy);
-        if (idx < 0) { Debug.Log("[DevilDeal] No hay objetos de Guppy en el mazo de Tesoros."); ShuffleDeck(treasureDeck); return; }
-        var guppy = treasureDeck[idx];
-        treasureDeck.RemoveAt(idx);
-        ShuffleDeck(treasureDeck);
-        treasureDeck.Add(guppy); // la cima del mazo de Tesoros es el final
-        GrantTreasureToPlayer(player);
+        // "Busca": el jugador ve todos los objetos de Guppy del mazo y elige cuál gana
+        var opts = treasureDeck.FindAll(c => c != null && c.isGuppy);
+        if (opts.Count == 0) { ShuffleDeck(treasureDeck); return; }
+        System.Action<CardData> take = guppy =>
+        {
+            if (guppy == null || !treasureDeck.Remove(guppy)) return;
+            ShuffleDeck(treasureDeck);
+            treasureDeck.Add(guppy); // la cima del mazo de Tesoros es el final
+            GrantTreasureToPlayer(player);
+        };
+        if (opts.Count == 1) { take(opts[0]); return; }
+        BeginCardPick(player, opts, i => take(i >= 0 && i < opts.Count ? opts[i] : opts[UnityEngine.Random.Range(0, opts.Count)]), KindGuppyPick); // sin respuesta: uno al azar
     }
 
     // ---------------------------------------------------------------- Efectos globales de monstruos (espacio atacable)
@@ -392,6 +397,7 @@ public partial class GameManager
                 if (trig == null || trig.trigger != ev || trig.effects == null || trig.effects.Count == 0) continue;
                 if (trig.rollValueFilter > 0 && (ctx == null || ctx.amount != trig.rollValueFilter)) continue;
                 if (trig.attackRollOnly && (ctx == null || !ctx.isAttackRoll)) continue;
+                if (trig.onlyOnOwnTurn && subject != GetCurrentPlayer()) continue; // en monstruos: solo lo que haga el jugador activo (Cursed Mom's Hand)
                 var captured = trig; var monster = m;
                 var context = ctx ?? new TriggerContext();
                 var link = new ChainLink { kind = ChainLinkKind.Trigger, owner = subject, card = monster, label = string.IsNullOrEmpty(trig.description) ? monster.cardName : trig.description };
@@ -414,7 +420,7 @@ public partial class GameManager
     private int _rollGlobalsPending;
     internal bool RollGlobalsPending => _rollGlobalsPending > 0;
 
-    private IEnumerator FireRollGlobalsAfterResolution(PlayerData roller, int value, bool attackRoll, List<CardData> monsters = null)
+    private IEnumerator FireRollGlobalsAfterResolution(PlayerData roller, int value, bool attackRoll, List<CardData> monsters = null, CardData attackTarget = null)
     {
         _rollGlobalsPending++;
         try
@@ -427,14 +433,15 @@ public partial class GameManager
             while ((_chain != null && _chain.ResolutionHold != null && _chain.ResolutionHold()) || (attackRoll && _pvpRolling))
                 yield return null;
             if (serial != _turnSerial) yield break; // el turno ya terminó (p.ej. murió y pagó penalizaciones): el efecto "hasta el final del turno" no pasa al siguiente
-            FireRollGlobalsNow(roller, value, attackRoll, monsters);
+            FireRollGlobalsNow(roller, value, attackRoll, monsters, attackTarget);
         }
         finally { _rollGlobalsPending = Mathf.Max(0, _rollGlobalsPending - 1); }
     }
 
-    private void FireRollGlobalsNow(PlayerData roller, int value, bool attackRoll, List<CardData> monsters)
+    private void FireRollGlobalsNow(PlayerData roller, int value, bool attackRoll, List<CardData> monsters, CardData attackTarget = null)
     {
-        FireMonsterGlobalTriggers(TriggerEvent.OnAnyRoll, roller, new TriggerContext { amount = value, isAttackRoll = attackRoll, roller = roller }, monsters);
+        FireRoomRollTriggers(roller, value); // Floor Spikes
+        FireMonsterGlobalTriggers(TriggerEvent.OnAnyRoll, roller, new TriggerContext { amount = value, isAttackRoll = attackRoll, roller = roller, attackTarget = attackRoll ? attackTarget : null }, monsters);
         // Objetos con "cada vez que un jugador tire un N" (Cheese Grater, Charged Baby): de cada jugador, en orden de turno
         foreach (var p in PlayersInTurnOrder())
             if (p != null) FireTrigger(TriggerEvent.OnAnyRoll, p, new TriggerContext { amount = value, isAttackRoll = attackRoll, roller = roller });
@@ -447,13 +454,18 @@ public partial class GameManager
     {
         if (NetworkPrototypeHelper.IsRemoteClient || monster == null || monster.onDeathEffects == null || monster.onDeathEffects.Count == 0) return;
         var owner = killer ?? GetCurrentPlayer();
-        var link = new ChainLink { kind = ChainLinkKind.Trigger, owner = owner, card = monster, label = monster.cardName };
+        int rewardMult = DeathRewardMultiplier(monster);
+        var link = new ChainLink { kind = ChainLinkKind.Trigger, owner = owner, card = monster, label = rewardMult > 1 ? $"{monster.cardName} (recompensa x{rewardMult})" : monster.cardName };
+        link.fizzleAsCancelled = true; // Peep sin The Bloat: X roja como una carta cancelada (Butter Bean)
         link.resolve = () =>
         {
+            foreach (var fx in monster.onDeathEffects)
+                if (fx is MonsterDeathActionEffect mda && !mda.CanTriggerWith(this, owner, null)) return false; // Peep sin The Bloat en el mazo: cancelado
             OnPassiveItemTriggered?.Invoke(owner, monster);
             NextRollCategory = RollCatReward; // las tiradas de "al morir" son recompensas (amarillo en la cadena)
+            CurrentRewardMultiplier = rewardMult;
             try { foreach (var fx in monster.onDeathEffects) fx?.Execute(owner, monster, this, null); }
-            finally { NextRollCategory = -1; }
+            finally { NextRollCategory = -1; CurrentRewardMultiplier = 1; }
             return true;
         };
         PushChainLink(link);
@@ -484,6 +496,7 @@ public partial class GameManager
 
     private void RevertTempDiceBuffs()
     {
+        _damageHitsThisTurn.Clear(); // The Haunt: la cuenta de "cada segunda vez" es por turno
         if (_pendingTempDiceBuffs.Count == 0) return;
         foreach (var kv in _pendingTempDiceBuffs)
         {
@@ -526,6 +539,7 @@ public partial class GameManager
         bool fired;
         try { fired = FireTrigger(TriggerEvent.OnEndOfTurn, ending); }
         finally { _triggerCursesOnly = false; }
+        if (FireRoomEndOfTurnLinks(ending)) fired = true; // Bum-Bo Is Loose! / Butter Fingers
         if (!fired) { _endOfTurnResolving = false; return false; }
         StartCoroutine(EndTurnWhenChainIdle());
         return true;

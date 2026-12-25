@@ -232,7 +232,7 @@ public class DiscardPileUI : MonoBehaviour
 
     private void Update()
     {
-        if (PickHandler != null && _pickable && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape))) PickCancel?.Invoke();
+        if (PickHandler != null && _pickable && (Input.GetMouseButtonDown(1) || ChatUI.EscPressed())) PickCancel?.Invoke();
         // Clic por posición (no depende del collider: otro objeto encima podía tragarse el clic y la pila no se dejaba elegir)
         if (PickHandler != null && _pickable && Input.GetMouseButtonDown(0) && backgroundRenderer != null && Camera.main != null && _pickFrame != Time.frameCount)
         {
@@ -412,20 +412,36 @@ public class DiscardPileUI : MonoBehaviour
         else CardPreviewUI.Instance.ShowCardData(top, grayscale: true);
     }
 
+    private bool _hovered;   // el mouse está encima (la carta de arriba está agrandada a propósito)
+    private bool _topFitted; // baseTopCardScale ya es el tamaño ajustado al fondo (no el Vector3.one inicial)
+
+    private void LateUpdate()
+    {
+        // Red de seguridad: si algo deja la carta de arriba con otro tamaño (p. ej. un tween viejo que terminó después de reajustarla
+        // a una carta nueva), vuelve a su tamaño ajustado. Antes podía quedarse enorme tras usar una carta de Loot.
+        if (!_topFitted || _hovered || worldRenderer == null || !worldRenderer.enabled) return;
+        var t = worldRenderer.transform;
+        if (DOTween.IsTweening(t)) return;
+        if ((t.localScale - baseTopCardScale).sqrMagnitude > 0.000001f) t.localScale = baseTopCardScale;
+    }
+
     private void OnMouseEnter()
     {
         if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
         if (!enableHover) return;
+        if (!_topFitted) return;
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting) return;
         if (worldRenderer == null || !worldRenderer.enabled || worldRenderer.sprite == null) return;
+        _hovered = true;
         worldRenderer.transform.DOKill();
         worldRenderer.transform.DOScale(baseTopCardScale * hoverScale, hoverTweenDuration).SetEase(Ease.OutQuad);
     }
 
     private void OnMouseExit()
     {
+        _hovered = false;
         if (!enableHover) return;
-        if (worldRenderer == null) return;
+        if (worldRenderer == null || !_topFitted) return;
         worldRenderer.transform.DOKill();
         worldRenderer.transform.DOScale(baseTopCardScale, hoverTweenDuration).SetEase(Ease.InQuad);
     }
@@ -435,12 +451,14 @@ public class DiscardPileUI : MonoBehaviour
         if (worldRenderer != null)
         {
             baseTopCardScale = worldRenderer.transform.localScale;
+            _topFitted = fitToBackground;
+            if (_hovered && enableHover && _topFitted) worldRenderer.transform.localScale = baseTopCardScale * hoverScale;
         }
     }
 
     private void ResetHoverScale()
     {
-        if (worldRenderer != null)
+        if (worldRenderer != null && _topFitted)
         {
             worldRenderer.transform.DOKill();
             worldRenderer.transform.localScale = baseTopCardScale;
@@ -460,10 +478,13 @@ public class DiscardPileUI : MonoBehaviour
         if (bgSize.x <= 0f || bgSize.y <= 0f) return;
         if (cardSize.x <= 0f || cardSize.y <= 0f) return;
 
-        // Tamaño actual del TopCard en mundo = cardSize * lossyScale
-        Vector3 lossy = worldRenderer.transform.lossyScale;
-        float currentW = cardSize.x * Mathf.Abs(lossy.x);
-        float currentH = cardSize.y * Mathf.Abs(lossy.y);
+        // Tamaño que tendría el TopCard con escala local 1 (= cardSize * escala del padre). Se calcula aparte de su escala actual:
+        // si estaba a mitad de un tween (hover) o con un tamaño equivocado, el ajuste igual queda exacto.
+        var tr = worldRenderer.transform;
+        tr.DOKill();
+        Vector3 parentLossy = tr.parent != null ? tr.parent.lossyScale : Vector3.one;
+        float currentW = cardSize.x * Mathf.Abs(parentLossy.x);
+        float currentH = cardSize.y * Mathf.Abs(parentLossy.y);
         if (currentW <= 0f || currentH <= 0f) return;
 
         // Objetivo con padding
@@ -474,14 +495,13 @@ public class DiscardPileUI : MonoBehaviour
         float factorY = targetH / currentH;
         float factor = preserveAspect ? Mathf.Min(factorX, factorY) : 1f;
 
-        Vector3 local = worldRenderer.transform.localScale;
         if (preserveAspect)
         {
-            worldRenderer.transform.localScale = local * factor;
+            tr.localScale = new Vector3(factor, factor, 1f);
         }
         else
         {
-            worldRenderer.transform.localScale = new Vector3(local.x * factorX, local.y * factorY, local.z);
+            tr.localScale = new Vector3(factorX, factorY, 1f);
         }
     }
 }

@@ -47,6 +47,7 @@ public partial class GameManager
         var cur = GetCurrentPlayer();
         int n = 0;
         foreach (var c in OwnedItems(cur)) n += Mathf.Max(0, c.monsterDiceOnOwnerTurn);
+        n += RoomMonsterDiceBonus; // White Champions
         return n;
     }
 
@@ -137,7 +138,7 @@ public partial class GameManager
             var s = slots[i];
             if (s == null || !s.HasMonster()) continue;
             var m = s.GetMonsterData();
-            if (m != null && (m.cardType == CardType.Monster || m.cardType == CardType.Boss)) valid.Add(i);
+            if (IsMonsterLike(m)) valid.Add(i); // Gus (habitación atacable) también cuenta como monstruo
         }
         if (valid.Count == 0) return;
         System.Action<int> hit = si =>
@@ -160,9 +161,15 @@ public partial class GameManager
     private const float ShopCurseShowSeconds = 1.0f, ShopCurseSmokeSeconds = 0.7f;
 
     /// <summary>Servidor (cada frame): las maldiciones ocultas solo se consiguen comprando la cima del mazo; si salen en la tienda, rebotan.</summary>
+    /// <summary>Se activa al empezar el primer turno (StartPlayerTurn); se apaga al armar una partida nueva.</summary>
+    internal bool ShopCursesArmed;
+
     private void CheckShopHiddenCurses()
     {
         if (NetworkPrototypeHelper.IsRemoteClient || shopRevealed == null) return;
+        // Recién con la partida empezada (primer turno): durante el armado los clientes todavía no tienen su tienda lista
+        // y se perdían la animación y el cambio (la tienda quedaba distinta para los demás)
+        if (!ShopCursesArmed || SetupIntroRunning) return;
         for (int i = 0; i < shopRevealed.Count; i++)
         {
             var c = shopRevealed[i];
@@ -574,7 +581,7 @@ public partial class GameManager
             var s = slots[i];
             if (s == null || !s.HasMonster()) continue;
             var m = s.GetMonsterData();
-            if (m != null && (m.cardType == CardType.Monster || m.cardType == CardType.Boss) && m.monsterKind == MonsterKind.Normal) valid.Add(i);
+            if (IsMonsterLike(m) && m.monsterKind == MonsterKind.Normal) valid.Add(i);
         }
         return valid;
     }

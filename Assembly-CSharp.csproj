@@ -56,8 +56,10 @@
     <Compile Include="Assets\Scripts\CardEffects\RerollDiceEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_TextEventHandler.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Characters.cs" />
+    <Compile Include="Assets\Scripts\UI\ChatUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\AddCounterEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresF.cs" />
+    <Compile Include="Assets\Scripts\Board\BoardRowLayout.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\EnvMapAnimator.cs" />
     <Compile Include="Assets\Scripts\CardEffects\TreasureJEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamageEachOtherPlayerEffect.cs" />
@@ -68,6 +70,7 @@
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresH.cs" />
     <Compile Include="Assets\Scripts\UI\Board\PlayerBoardDisplay.cs" />
     <Compile Include="Assets\Scripts\CardEffects\PreventNextDamageEffect.cs" />
+    <Compile Include="Assets\Scripts\Targeting\MonsterOrPlayerBoardPicker.cs" />
     <Compile Include="Assets\Scripts\CardEffects\PokerChipEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RoomDrawLootEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\TreasureIEffect.cs" />
@@ -85,6 +88,7 @@
     <Compile Include="Assets\Scripts\Camara\CameraController.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark02.cs" />
     <Compile Include="Assets\Scripts\Targeting\DeckTargetBinder.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\RoomActionEffect.cs" />
     <Compile Include="Assets\Scripts\UI\CardHover.cs" />
     <Compile Include="Assets\Scripts\CardEffects\TreasureHEffect.cs" />
     <Compile Include="Assets\Scripts\UI\TurnPhaseUI.cs" />
@@ -100,9 +104,11 @@
     <Compile Include="Assets\Scripts\Core\GameManager.BonusSouls.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DiscardThenLootEffect.cs" />
     <Compile Include="Assets\Scripts\Core\CardData.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\BombBumEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Tarot.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RoomRollTableEffect.cs" />
     <Compile Include="Assets\Scripts\UI\CardUI.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.RoomsB.cs" />
     <Compile Include="Assets\Scripts\Core\GamePhase.cs" />
     <Compile Include="Assets\Scripts\UI\MonsterDeckUI.cs" />
     <Compile Include="Assets\Scripts\Board\MonsterSlot.cs" />
@@ -114,6 +120,8 @@
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\VertexShakeB.cs" />
     <Compile Include="Assets\Scripts\Targeting\MonsterBoardPicker.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamageAllMonstersEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.RoomsC.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\PreventDamagePointsEffect.cs" />
     <Compile Include="Assets\Scripts\Targeting\TargetingManager.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DeckTopPickOneEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Triggers.cs" />
@@ -127,11 +135,13 @@
     <Compile Include="Assets\Scripts\UI\AboveHandCanvas.cs" />
     <Compile Include="Assets\Scripts\Board\MonsterAuraFx.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\VertexJitter.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.MonstersB.cs" />
     <Compile Include="Assets\Scripts\Data\DeckConfiguration.cs" />
     <Compile Include="Assets\Scripts\CardEffects\LoseCoinsEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_UiFrameRateCounter.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresJ.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\VertexZoom.cs" />
+    <Compile Include="Assets\Scripts\UI\Debug\DebugMenu.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GrantTemporaryAttackEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_TextSelector_B.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GainCoinsIfBrokeEffect.cs" />
@@ -140,6 +150,10 @@
     <Compile Include="Assets\Scripts\Networking\NetworkBootstrap.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\WarpTextExample.cs" />
     <Compile Include="Assets\Scripts\UI\UIPulseBorder.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.MonstersD.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.GameLog.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\MonsterDeathActionEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.RoomsF.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\ShaderPropAnimator.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RechargeSelfEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GoatHeadEffect.cs" />
@@ -153,6 +167,7 @@
     <Compile Include="Assets\Scripts\Core\DeckType.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DiscardCurrentRoomEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\BrokenAnkhEffect.cs" />
+    <Compile Include="Assets\Scripts\Board\SafeFx.cs" />
     <Compile Include="Assets\Scripts\CardEffects\CrystalBallEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_TextInfoDebugTool.cs" />
     <Compile Include="Assets\Scripts\UI\ShopPriceBinder.cs" />
@@ -180,6 +195,7 @@
     <Compile Include="Assets\Scripts\UI\VictoryUI.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark04.cs" />
     <Compile Include="Assets\Scripts\CardEffects\ReplaceAllMonstersEffect.cs" />
+    <Compile Include="Assets\Scripts\Board\CardDealFx.cs" />
     <Compile Include="Assets\Scripts\Targeting\DiscardPileBoardPicker.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\ChatController.cs" />
     <Compile Include="Assets\Scripts\CardEffects\JudgementEffect.cs" />
@@ -203,6 +219,7 @@
     <Compile Include="Assets\Scripts\Targeting\Targetable.cs" />
     <Compile Include="Assets\Scripts\UI\Menu\MainMenuUI.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark01.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\RearrangeLootTopThenLootEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TextMeshSpawner.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DeckTopToDiscardEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\HangedManEffect.cs" />
@@ -220,8 +237,10 @@
     <Compile Include="Assets\Scripts\CardEffects\FingerEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RerollOwnItemEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\ContractFromBelowEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.RoomsD.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark03.cs" />
     <Compile Include="Assets\Scripts\CardEffects\AddShopSlotEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.MonstersC.cs" />
     <Compile Include="Assets\Scripts\CardEffects\FlushEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamageSelfEffect.cs" />
     <Compile Include="Assets\Scripts\Core\ChainManager.cs" />
@@ -230,6 +249,7 @@
     <Compile Include="Assets\Scripts\UI\CardPreviewUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DiscardTopToDeckEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamagePreventRollEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.RoomsG.cs" />
     <Compile Include="Assets\Scripts\Items\ItemAbility.cs" />
     <Compile Include="Assets\Scripts\CardEffects\AllPlayersEffect.cs" />
     <Compile Include="Assets\Scripts\UI\CardPositionTracker.cs" />
@@ -246,6 +266,7 @@
     <Compile Include="Assets\Scripts\Networking\NetworkGameBridge.cs" />
     <Compile Include="Assets\Scripts\CardEffects\BoxEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DiplopiaEffect.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\MonsterCurseEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GiveThisToOtherPlayerEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\ObjectSpin.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_PhoneNumberValidator.cs" />
@@ -265,12 +286,14 @@
     <Compile Include="Assets\Scripts\CardEffects\GainTreasureEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GainCoinsFlatEffect.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_TextEventCheck.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.Debug.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RollUpToEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Rooms.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Monsters.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RollThenDamageEffect.cs" />
     <Compile Include="Assets\Scripts\Targeting\TargetingTypes.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GrantExtraAttackEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.RoomsE.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresD.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GainCoinsEffect.cs" />
     <Compile Include="Assets\Scripts\Core\EffectStackManager.cs" />

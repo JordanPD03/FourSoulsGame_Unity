@@ -61,7 +61,7 @@ public class DiscardBrowserUI : MonoBehaviour
         if (_soulsPlayer != null)
         {
             if (PlayerList().Count != _lastCount) Rebuild();
-            if (Input.GetKeyDown(KeyCode.Escape)) Close();
+            if (ChatUI.EscPressed()) Close();
             if (Input.GetMouseButtonDown(0) && Time.frameCount != _openedFrame && !PointerOverPanel()) Close();
             return;
         }
@@ -69,7 +69,7 @@ public class DiscardBrowserUI : MonoBehaviour
         int count = GameManager.Instance.GetDiscardCount(_pile);
         var top = GameManager.Instance.GetTopDiscard(_pile);
         if (count != _lastCount || top != _lastTop) Rebuild();
-        if (Input.GetKeyDown(KeyCode.Escape)) Close();
+        if (ChatUI.EscPressed()) Close();
         // Clic en cualquier lugar fuera del panel lateral lo cierra (no el mismo frame en que se abrió)
         if (Input.GetMouseButtonDown(0) && Time.frameCount != _openedFrame && !PointerOverPanel()) Close();
     }

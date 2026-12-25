@@ -18,7 +18,9 @@ public class PlayerItemPreview : MonoBehaviour
     public PlayerData Owner => ownerPlayer;
     private Sprite spriteData;
     private Vector3 originalScale;
+    #pragma warning disable CS0414 // guardado en escena/prefab, ya no se usa
     private bool isHovering = false;
+    #pragma warning restore CS0414
     private bool _scaleCaptured; // el escalado base se toma UNA vez: Initialize se repite en cada refresh y, con la carta en hover, tomaba la escala ya agrandada
     private PlayerData ownerPlayer;
 
@@ -28,6 +30,9 @@ public class PlayerItemPreview : MonoBehaviour
         _scaleCaptured = true;
         originalScale = transform.localScale;
     }
+
+    /// <summary>Tamaño normal del objeto en el tablero (sin hover ni resaltado).</summary>
+    public Vector3 RestScale { get { CaptureScale(); return originalScale; } }
 
     public void Initialize(CardData data)
     {

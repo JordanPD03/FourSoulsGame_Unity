@@ -202,6 +202,7 @@ public class WorldTargetable : MonoBehaviour
                             int slotIdx = slotsList != null ? slotsList.IndexOf(slot) : -1;
                             if (slotIdx >= 0)
                             {
+                                if (gm.SlotCannotBeAttacked(slot, hint: true)) return; // Stoney
                                 NetworkGameBridge.Instance?.RequestAttackServerRpc(slotIdx);
                                 return;
                             }
@@ -351,6 +352,7 @@ public class WorldTargetable : MonoBehaviour
     /// </summary>
     public void Highlight(bool highlight)
     {
+        SafeFx.SettleColor(spriteRenderer); // un destello a medias (daño, curación...) no debe quedar como "color normal"
         if (highlight && !isHighlighted && spriteRenderer != null) colorBeforeHighlight = spriteRenderer.color;
         bool wasHighlighted = isHighlighted;
         isHighlighted = highlight;

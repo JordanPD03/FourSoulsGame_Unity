@@ -25,6 +25,14 @@ public abstract class CardEffect : ScriptableObject
     /// </summary>
     public void Execute(PlayerData player, CardData card, GameManager gameManager, TargetSelection target = null)
     {
+        if (this is RollModifierEffect && gameManager != null)
+        {
+            // La tirada elegida al jugarlo (en la cadena) es la que modifica
+            gameManager.SetPreferredRollTarget(target);
+            try { ExecuteInternal(player, card, gameManager, target); }
+            finally { gameManager.SetPreferredRollTarget(null); }
+            return;
+        }
         ExecuteInternal(player, card, gameManager, target);
     }
 

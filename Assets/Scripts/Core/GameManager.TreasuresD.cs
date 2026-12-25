@@ -191,8 +191,6 @@ public partial class GameManager
     internal void BeginDadsLostCoin(PlayerData owner, CardData coin)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || owner == null || coin == null) return;
-        var rl = Chain.FindRollLinkBelow(Chain.CurrentLink);
-        if (rl == null || rl.state != ChainLinkState.Pending) return;
-        BeginCardDecision(owner, coin, yes => { if (yes) RerollRollLink(rl); }, KindDadsLostCoin);
+        PickRollLink(owner, x => x.rollValue == 1, rl => BeginCardDecision(owner, coin, yes => { if (yes) RerollRollLink(rl); }, KindDadsLostCoin));
     }
 }

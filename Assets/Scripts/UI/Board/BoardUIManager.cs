@@ -120,7 +120,7 @@ public class BoardUIManager : MonoBehaviour
     private void EnsurePreviewManager()
     {
         // Garantiza que exista un CardPreviewManager en escena para mostrar previews
-        if (FindObjectOfType<CardPreviewManager>() != null) return;
+        if (FindFirstObjectByType<CardPreviewManager>() != null) return;
         var go = new GameObject("CardPreviewManager");
         go.transform.SetParent(transform, worldPositionStays: false);
         go.AddComponent<CardPreviewManager>();

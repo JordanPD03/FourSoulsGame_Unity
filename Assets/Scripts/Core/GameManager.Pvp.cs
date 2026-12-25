@@ -24,20 +24,13 @@ public partial class GameManager
     public bool IsInCombatNow => isInCombat;
 
     // ---------------------------------------------------------------- Aviso local (solo en esta pantalla)
-    private string _localHint;
-    private float _localHintUntil;
+    // Por ahora los avisos NO se dibujan en pantalla (tapaban paneles y cartas): solo quedan en la consola.
+    // Más adelante se reemplazarán por sonidos u otra forma menos invasiva.
 
-    /// <summary>Muestra un aviso corto centrado solo en esta pantalla (p.ej. "termina el combate antes de pasar el turno").</summary>
+    /// <summary>Aviso corto para esta pantalla (p.ej. "termina el combate antes de pasar el turno"). Hoy: solo log en la consola.</summary>
     public void ShowLocalHint(string message, float seconds = 2f)
     {
-        _localHint = message;
-        _localHintUntil = Time.unscaledTime + seconds;
-    }
-
-    private void OnGUI()
-    {
-        if (string.IsNullOrEmpty(_localHint) || Time.unscaledTime > _localHintUntil) return;
-        NetworkGameBridge.DrawCenterMessage(_localHint);
+        if (!string.IsNullOrEmpty(message)) Debug.Log($"[Aviso] {message}");
     }
 
     /// <summary>¿Hay un ataque en curso que impide terminar el turno? Muestra el aviso si es así.</summary>
@@ -45,14 +38,18 @@ public partial class GameManager
     {
         if (!isInCombat && !pvpInProgress)
         {
-            if (!ForcedAttackBlocks(GetCurrentPlayer())) return false;
+            var cur = GetCurrentPlayer();
+            if (MandatoryAttackBlocks(cur)) { ShowLocalHint(MandatoryAttackHint(cur) + " antes de pasar el turno"); return true; } // Ambush / Conquest
+            if (!ForcedAttackBlocks(cur)) return false;
             ShowLocalHint(ForcedAttackHint + " antes de pasar el turno"); // Monster Manual
             return true;
         }
         ShowLocalHint(isInCombat ? "Estás atacando a un monstruo: termina el combate antes de pasar el turno" : "Estás atacando a un jugador: termina el ataque antes de pasar el turno");
         return true;
     }
-    public int PlayerEvasion(PlayerData p) => BattleRoyaleHitRequirement;
+    public int PlayerEvasion(PlayerData p) => CurrentPvpEvasion;
+    /// <summary>Evasión de los jugadores atacados según la versión de Battle Royale en juego (+3, +4 o +5).</summary>
+    public int CurrentPvpEvasion => currentRoom != null && currentRoom.roomAttackedEvasion > 0 ? currentRoom.roomAttackedEvasion : BattleRoyaleHitRequirement;
 
     /// <summary>Acción de UI (doble clic o botón "Atacar" de la preview): ataca a 'target' o pide la siguiente tirada. En red remota lo valida el servidor.</summary>
     public void UiAttackPlayer(PlayerData target)
@@ -92,6 +89,9 @@ public partial class GameManager
             return true;
         }
         if (!CanAttackPlayer(attacker, target)) return false;
+        if (BlindRageBlocksOtherAttack(attacker)) return false; // Blind Rage: primero el mazo
+        if (TryInnerEyeBeforeAttack(attacker)) return false;    // Blessing of the Inner Eye
+        if (TaxBlocksAttack(attacker)) return false;            // Tax for the Mighty
         ConsumeAttack(attacker, false);
         pvpInProgress = true;
         _pvpTarget = target;
@@ -123,10 +123,10 @@ public partial class GameManager
             yield return new WaitUntil(() => roll.HasValue);
             _pvpRolling = false;
 
-            bool hit = roll.Value >= BattleRoyaleHitRequirement;
+            bool hit = roll.Value >= CurrentPvpEvasion;
             int damage = attacker.attackDamage + combatRollAttackBonus;
             ClearRollAttackBonus();
-            Debug.Log($"[GameManager][DIAG] Ataque a jugador: {attacker.playerName} -> {target.playerName}, tirada={roll.Value}, requiere={BattleRoyaleHitRequirement}+, impacta={hit}, daño={damage}");
+            Debug.Log($"[GameManager][DIAG] Ataque a jugador: {attacker.playerName} -> {target.playerName}, tirada={roll.Value}, requiere={CurrentPvpEvasion}+, impacta={hit}, daño={damage}");
 
             if (attacker.health <= 0 || target.health <= 0) break; // la cadena de respuestas mató a alguien antes de aplicar la tirada
 
@@ -329,6 +329,8 @@ public partial class GameManager
             if (p == null || p == dead || p.health <= 0) continue;
             FireTrigger(TriggerEvent.OnOtherPlayerDeath, p);
         }
+        FireBloodMoney(dead);
+        FireSpoilsOfWar(dead); // Spoils of War
     }
 
     /// <summary>
@@ -377,15 +379,24 @@ public partial class GameManager
     /// Suma/resta a attackDamage el "+N ataque" de los objetos de cada jugador. Solo el servidor (u offline) lo calcula:
     /// attackDamage ya viaja a los clientes por OnPlayerAttackChanged.
     /// </summary>
+    /// <summary>+N de ataque que dan ahora los objetos de 'p' (Ipecac, Brimstone...).</summary>
+    internal static int PassiveAttackBonusOf(PlayerData p)
+    {
+        if (p == null) return 0;
+        int bonus = 0;
+        foreach (var it in p.passiveItems) bonus += AttackBonusOf(it, p);
+        foreach (var it in p.activeItems) bonus += AttackBonusOf(it, p);
+        bonus += RoomAttackBonusOf(p); // Samson's Blessing / Might for the Meek
+        return bonus;
+    }
+
     private void ReconcilePassiveAttack()
     {
         if (players == null || NetworkPrototypeHelper.IsRemoteClient) return;
         foreach (var p in players)
         {
             if (p == null) continue;
-            int bonus = 0;
-            foreach (var it in p.passiveItems) bonus += AttackBonusOf(it, p);
-            foreach (var it in p.activeItems) bonus += AttackBonusOf(it, p);
+            int bonus = PassiveAttackBonusOf(p); // objetos + habitación
             int delta = bonus - p.attackBonusApplied;
             if (delta == 0) continue;
             p.attackBonusApplied = bonus;

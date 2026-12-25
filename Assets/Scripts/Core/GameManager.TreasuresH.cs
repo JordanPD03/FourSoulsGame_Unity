@@ -377,7 +377,7 @@ public partial class GameManager
         if (players == null) return opts;
         foreach (var o in players)
         {
-            if (o == null || o == owner) continue;
+            if (o == null || o == owner || o.health <= 0 || IsRoundOneDead(o)) continue; // muerto (p. ej. en esta misma cadena): ya no es objetivo
             foreach (var c in GetDonatableItems(o, null)) if (!c.hiddenCurse && !IsCurse(c)) opts.Add(new KeyValuePair<PlayerData, CardData>(o, c));
         }
         return opts;

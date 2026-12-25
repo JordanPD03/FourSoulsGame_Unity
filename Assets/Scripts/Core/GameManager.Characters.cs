@@ -154,6 +154,7 @@ public partial class GameManager
         {
             int i = pile.FindLastIndex(c => c != null && c.cardId == card.cardId);
             if (i >= 0) pile.RemoveAt(i);
+            if (mode == 1 && type == CardType.Monster) ResetMonsterToPrinted(card); // del descarte a la cima del mazo: vuelve sano
         }
         if (mode == 2) { QueueLootFlightFromDiscard(card); RefreshDiscardPileTop(type); return; } // Compost: el vuelo lo hace el looteo
         StartCoroutine(PileMoveVisualRoutine(mode, card, type));
@@ -501,6 +502,10 @@ public partial class GameManager
         if (c == null) return false;
         if (c.isSingleUse) return false;
         if (c.preventsDamageWithCounters) return false;
+        if (c.cardName == "The Chest") return false; // se vuelve un alma al destruirse: no tiene sentido como eterno
+        if (c.hiddenCurse || IsCurse(c)) return false; // Baby Haunt / Daddy Haunt: son maldiciones (se pasan a otro jugador)
+        // Se destruyen solos al usarlos (Box!, Pandora's Box, Chaos Card, Glass Cannon, Mom's Shovel, The D4): un eterno no puede destruirse
+        if (!string.IsNullOrEmpty(c.description) && c.description.ToLowerInvariant().Contains("destruye esto")) return false;
         return true;
     }
 

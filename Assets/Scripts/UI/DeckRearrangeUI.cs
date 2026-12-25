@@ -50,6 +50,9 @@ public class DeckRearrangeUI : MonoBehaviour
     // ---------------------------------------------------------------- API
 
     /// <summary>Paso 2: ordenar las cartas de la cima (cima -> fondo en el orden original).</summary>
+    /// <summary>Nombre de la carta que origina la próxima ordenación (Sleight of Hand, Blessing of the Inner Eye...): lo fija el aviso de mirar el mazo.</summary>
+    public static string NextSourceName;
+
     public void ShowOrder(DeckType deck, List<CardData> cards, bool pickOne = false)
     {
         _pickOne = pickOne;
@@ -61,7 +64,7 @@ public class DeckRearrangeUI : MonoBehaviour
         _badges.Clear();
 
         string deckName = deck == DeckType.Loot ? "Loot" : deck == DeckType.Treasure ? "Tesoros" : deck == DeckType.Room ? "Habitaciones" : "Monstruos";
-        _title.text = pickOne ? $"Mazo de {deckName}: elige la carta de la cima" : $"Sleight of Hand: mazo de {deckName}";
+        _title.text = pickOne ? $"Mazo de {deckName}: elige la carta de la cima" : $"{(string.IsNullOrEmpty(NextSourceName) ? "Sleight of Hand" : NextSourceName)}: mazo de {deckName}";
         _hint.text = pickOne ? "Elige 1 carta: queda arriba del mazo y las demás van al fondo" : "Haz clic en las cartas en el orden que quieres: la 1 queda arriba del mazo";
 
         for (int i = 0; i < cards.Count; i++) AddCardSlot(i, cards[i]);

@@ -18,6 +18,10 @@ public class RoomUI : MonoBehaviour
     private RectTransform _previewRoot;
     private Image _previewImage;
     private float _previewOpenedAt;
+    private CardData _previewShownRoom;
+    // Gus (habitación atacable): botón ATACAR debajo de la carta en la vista previa
+    private Button _previewAttackBtn;
+    private System.Action _onPreviewAttack;
     private RectTransform _previewBorder;
     private WorldTargetable _cardTarget;
     private float _autoHideAt = -1f; // aviso automático (habitación que entra en juego): se cierra sola aunque quien la abrió se haya desactivado
@@ -37,23 +41,27 @@ public class RoomUI : MonoBehaviour
     private void Update()
     {
         if (!_subscribed) TrySubscribe();
-        if (_previewRoot != null && _previewRoot.gameObject.activeSelf && Input.GetKeyDown(KeyCode.Escape)) HidePreview();
+        if (_previewRoot != null && _previewRoot.gameObject.activeSelf && ChatUI.EscPressed()) HidePreview();
         if (_autoHideAt > 0f && (Time.unscaledTime >= _autoHideAt || CardPreviewUI.LocalPanelOpen)) { _autoHideAt = -1f; HidePreview(); } // un aviso no tapa un panel de decisión
         // Cualquier clic la cierra (aunque otra capa, como una selección de objetivo, tape el botón del fondo)
         if (_previewRoot != null && _previewRoot.gameObject.activeSelf && Time.unscaledTime - _previewOpenedAt > 0.15f
-            && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1))) HidePreview();
+            && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1)) && !PointerOverPreviewAttack()) HidePreview();
         UpdateButtons();
+        UpdateGoalBadge();
         if (_cardGO != null && _cardGO.activeSelf) SwapDeckTargetable();
+        bool roomIsMonster = MonsterSlotManager.Instance != null && MonsterSlotManager.Instance.RoomSlot != null; // Gus: su carta de monstruo ocupa este lugar
+        if (_cardSR != null) _cardSR.enabled = !roomIsMonster;
         if (_cardGO != null)
         {
             var col = _cardGO.GetComponent<BoxCollider2D>();
-            if (col != null) col.enabled = !(TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting);
+            if (col != null) col.enabled = !roomIsMonster && !(TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting);
         }
     }
 
     private void OnDestroy()
     {
-        if (_subscribed && GameManager.Instance != null) GameManager.Instance.OnRoomChanged -= HandleRoomChanged;
+        if (_subscribed && GameManager.Instance != null) { GameManager.Instance.OnRoomChanged -= HandleRoomChanged; GameManager.Instance.OnSocialGoalsChanged -= HandleSocialGoalsChanged; }
+        if (_goalBadge != null) Destroy(_goalBadge.gameObject);
         if (Instance == this) Instance = null;
     }
 
@@ -62,6 +70,7 @@ public class RoomUI : MonoBehaviour
         var gm = GameManager.Instance;
         if (gm == null) return;
         gm.OnRoomChanged += HandleRoomChanged;
+        gm.OnSocialGoalsChanged += HandleSocialGoalsChanged;
         _subscribed = true;
         if (gm.CurrentRoom != null) HandleRoomChanged(null, gm.CurrentRoom, true);
     }
@@ -262,6 +271,11 @@ public class RoomUI : MonoBehaviour
                 number = string.IsNullOrEmpty(a.label) ? "Usar" : a.label;
                 break;
         }
+        if (a.buttonIcon != null) // Bomb Bum: icono de bomba en lugar del de costo
+        {
+            bg = new Color(0.22f, 0.22f, 0.26f, 0.95f);
+            icon = a.buttonIcon; lootBack = false; number = "";
+        }
 
         var go = new GameObject("RoomAbilityBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button),
             typeof(LayoutElement), typeof(HorizontalLayoutGroup));
@@ -281,7 +295,8 @@ public class RoomUI : MonoBehaviour
         le.preferredHeight = lootBack ? 58f : 48f;
         le.minWidth = 84f;
         var h = go.GetComponent<HorizontalLayoutGroup>();
-        h.padding = new RectOffset(10, 12, 4, 4);
+        bool iconOnly = icon != null && number.Length == 0; // solo icono (Eternal Chest, Bomb Bum): centrado, sin hueco del número
+        h.padding = iconOnly ? new RectOffset(11, 11, 4, 4) : new RectOffset(10, 12, 4, 4);
         h.spacing = 6f;
         h.childAlignment = TextAnchor.MiddleCenter;
         h.childControlWidth = true;
@@ -314,8 +329,9 @@ public class RoomUI : MonoBehaviour
         var outline = Resources.Load<Material>("Fonts/boi SDF Outline");
         if (outline != null) t.fontSharedMaterial = outline;
         var tle = tgo.GetComponent<LayoutElement>();
-        tle.preferredWidth = icon != null ? Mathf.Max(22f, number.Length * 20f) : Mathf.Max(120f, number.Length * 12f);
+        tle.preferredWidth = icon != null ? (number.Length == 0 ? 0f : Mathf.Max(22f, number.Length * 20f)) : Mathf.Max(120f, number.Length * 12f);
         tle.preferredHeight = 36f;
+        if (iconOnly) tgo.SetActive(false);
 
         // Al pasar el mouse se explica qué hace (nombre de la habilidad)
         if (!string.IsNullOrEmpty(a.label))
@@ -377,8 +393,63 @@ public class RoomUI : MonoBehaviour
     }
 
     /// <summary>Vista previa de una habitación: la carta en horizontal, con su proporción real. Clic fuera o ESC la cierra.</summary>
+    private bool PointerOverPreviewAttack()
+    {
+        if (_previewAttackBtn == null || !_previewAttackBtn.gameObject.activeInHierarchy || !Input.GetMouseButtonDown(0)) return false;
+        return RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_previewAttackBtn.transform, Input.mousePosition, null); // canvas overlay: sin cámara
+    }
+
+    private void EnsurePreviewAttackButton()
+    {
+        if (_previewAttackBtn != null || _previewRoot == null) return;
+        var go = new GameObject("AttackBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(_previewRoot, false);
+        var rt = (RectTransform)go.transform;
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(260f, 72f);
+        var img = go.GetComponent<Image>();
+        img.color = new Color(0.8f, 0.12f, 0.12f, 1f);
+        _previewAttackBtn = go.GetComponent<Button>();
+        _previewAttackBtn.targetGraphic = img;
+        var cb = _previewAttackBtn.colors;
+        cb.disabledColor = new Color(0.45f, 0.45f, 0.45f, 0.75f);
+        _previewAttackBtn.colors = cb;
+        _previewAttackBtn.onClick.AddListener(() => { var a = _onPreviewAttack; HidePreview(); a?.Invoke(); });
+        var tgo = new GameObject("Label", typeof(RectTransform));
+        tgo.transform.SetParent(go.transform, false);
+        var trt = (RectTransform)tgo.transform;
+        trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one; trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
+        var t = tgo.AddComponent<TextMeshProUGUI>();
+        t.text = "ATACAR";
+        t.alignment = TextAlignmentOptions.Center;
+        t.fontSize = 36f;
+        t.color = Color.white;
+        t.raycastTarget = false;
+        var outline = Resources.Load<Material>("Fonts/boi SDF Outline");
+        if (outline != null) t.fontSharedMaterial = outline;
+    }
+
+    /// <summary>Vista previa de Gus (habitación que se ataca): la de habitación, con el botón ATACAR debajo (onAttack null = sin botón).</summary>
+    public void ShowPreview(CardData room, float autoHideSeconds, System.Action onAttack, bool attackInteractable)
+    {
+        ShowPreview(room, autoHideSeconds);
+        if (_previewRoot == null) return;
+        _onPreviewAttack = onAttack;
+        if (onAttack == null) { if (_previewAttackBtn != null) _previewAttackBtn.gameObject.SetActive(false); return; }
+        EnsurePreviewAttackButton();
+        if (_previewAttackBtn == null) return;
+        float cardH = _previewImage != null ? _previewImage.rectTransform.sizeDelta.y : 700f;
+        ((RectTransform)_previewAttackBtn.transform).anchoredPosition = new Vector2(0f, -(cardH * 0.5f + 60f));
+        _previewAttackBtn.interactable = attackInteractable;
+        _previewAttackBtn.gameObject.SetActive(true);
+        _previewAttackBtn.transform.SetAsLastSibling();
+    }
+
     public void ShowPreview(CardData room, float autoHideSeconds = 0f)
     {
+        _onPreviewAttack = null;
+        if (_previewAttackBtn != null) _previewAttackBtn.gameObject.SetActive(false);
         if (room == null || !EnsureOverlay()) return;
         _autoHideAt = autoHideSeconds > 0f ? Time.unscaledTime + autoHideSeconds : -1f;
         if (_previewRoot == null)
@@ -426,10 +497,15 @@ public class RoomUI : MonoBehaviour
         if (w > 1300f) { w = 1300f; h = w / aspect; }
         _previewImage.rectTransform.sizeDelta = new Vector2(w, h);
         if (_previewBorder != null) _previewBorder.sizeDelta = new Vector2(w + 20f, h + 20f);
+        RefreshPreviewGoals(room, false);
 
+        if (_previewClosing) { _previewClosing = false; _previewImage.rectTransform.DOKill(); if (_previewBorder != null) _previewBorder.DOKill(); }
+        bool alreadyShown = _previewRoot.gameObject.activeSelf && _previewShownRoom == room; // misma habitación a la vista: sin volver a animar
+        _previewShownRoom = room;
         _previewOpenedAt = Time.unscaledTime;
         _previewRoot.gameObject.SetActive(true);
         _previewRoot.SetAsLastSibling();
+        if (alreadyShown) return;
         _previewImage.rectTransform.DOKill();
         _previewImage.rectTransform.localScale = Vector3.one * 0.85f;
         _previewImage.rectTransform.DOScale(1f, 0.18f).SetEase(Ease.OutBack).SetUpdate(true).SetLink(_previewImage.gameObject);
@@ -439,7 +515,222 @@ public class RoomUI : MonoBehaviour
     public void HidePreview()
     {
         _autoHideAt = -1f;
-        if (_previewRoot != null) _previewRoot.gameObject.SetActive(false);
+        if (_previewRoot == null || !_previewRoot.gameObject.activeSelf || _previewClosing) return;
+        // Misma salida que la vista previa de cartas: la carta se achica hacia adentro y recién entonces se cierra
+        _previewClosing = true;
+        _previewShownRoom = null;
+        var root = _previewRoot;
+        if (_previewAttackBtn != null) _previewAttackBtn.gameObject.SetActive(false);
+        var img = _previewImage != null ? _previewImage.rectTransform : null;
+        float dur = CardPreviewUI.Instance != null ? CardPreviewUI.Instance.animationDuration : 0.2f;
+        System.Action done = () => { _previewClosing = false; if (root != null) root.gameObject.SetActive(false); };
+        if (img == null) { done(); return; }
+        img.DOKill();
+        if (_previewBorder != null) { _previewBorder.DOKill(); _previewBorder.DOScale(0f, dur).SetEase(Ease.InBack).SetUpdate(true).SetLink(_previewBorder.gameObject); }
+        img.DOScale(0f, dur).SetEase(Ease.InBack).SetUpdate(true).SetLink(img.gameObject).OnComplete(() => done());
+    }
+
+    private bool _previewClosing;
+
+    // ---------------------------------------------------------------- Social Goals!: metas tachadas + barras de progreso (preview) y contador (tablero)
+
+    // Posición de cada meta sobre la carta (fracción del ancho desde la izquierda / del alto desde arriba): inicio y fin del texto, renglón(es)
+    private static readonly float[] GoalX0 = { 0.258f, 0.300f, 0.222f, 0.281f, 0.283f };
+    private static readonly float[] GoalX1 = { 0.760f, 0.700f, 0.792f, 0.678f, 0.721f };
+    private static readonly float[][] GoalRows = { new[] { 0.416f }, new[] { 0.501f }, new[] { 0.575f, 0.621f }, new[] { 0.691f }, new[] { 0.771f } };
+    private const int GoalWithoutBar = 2; // la meta 3 (dar monedas) no lleva barra
+
+    private RectTransform _goalsRoot;
+    private readonly List<RectTransform>[] _goalStrikes = new List<RectTransform>[GameManager.SocialGoalCount];
+    private readonly RectTransform[] _goalBars = new RectTransform[GameManager.SocialGoalCount];
+    private readonly Image[] _goalFills = new Image[GameManager.SocialGoalCount];
+    private readonly TextMeshProUGUI[] _goalLabels = new TextMeshProUGUI[GameManager.SocialGoalCount];
+    private readonly int[] _goalShown = new int[GameManager.SocialGoalCount];
+    private TextMeshPro _goalBadge;
+    private SpriteRenderer _goalBadgeCircle;
+
+    private void HandleSocialGoalsChanged(int packed)
+    {
+        if (IsPreviewOpen && _previewShownRoom != null) RefreshPreviewGoals(_previewShownRoom, true);
+    }
+
+    private static bool IsSocialGoals(CardData room) => room != null && room.roomPassive == RoomPassive.SocialGoals;
+
+    private void EnsureGoalsOverlay()
+    {
+        if (_goalsRoot != null || _previewImage == null) return;
+        var go = new GameObject("SocialGoals", typeof(RectTransform));
+        go.transform.SetParent(_previewImage.transform, false);
+        _goalsRoot = (RectTransform)go.transform;
+        _goalsRoot.anchorMin = Vector2.zero; _goalsRoot.anchorMax = Vector2.one;
+        _goalsRoot.offsetMin = Vector2.zero; _goalsRoot.offsetMax = Vector2.zero;
+        var font = Resources.Load<TMP_FontAsset>("Fonts/boi SDF");
+        for (int g = 0; g < GameManager.SocialGoalCount; g++)
+        {
+            _goalStrikes[g] = new List<RectTransform>();
+            foreach (float row in GoalRows[g])
+            {
+                var s = new GameObject($"Strike{g + 1}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                s.transform.SetParent(_goalsRoot, false);
+                var rt = (RectTransform)s.transform;
+                rt.anchorMin = new Vector2(GoalX0[g] - 0.012f, 1f - row);
+                rt.anchorMax = new Vector2(GoalX1[g] + 0.012f, 1f - row);
+                rt.pivot = new Vector2(0f, 0.5f);
+                rt.sizeDelta = new Vector2(0f, 6f);
+                rt.anchoredPosition = Vector2.zero;
+                var img = s.GetComponent<Image>();
+                img.color = Color.black;
+                img.raycastTarget = false;
+                s.SetActive(false);
+                _goalStrikes[g].Add(rt);
+            }
+            if (g == GoalWithoutBar) continue;
+            // Barra pequeña a la derecha de la meta, con "n/m" encima
+            var bar = new GameObject($"Bar{g + 1}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            bar.transform.SetParent(_goalsRoot, false);
+            var brt = (RectTransform)bar.transform;
+            brt.anchorMin = brt.anchorMax = new Vector2(GoalX1[g] + 0.02f, 1f - GoalRows[g][0] - 0.012f);
+            brt.pivot = new Vector2(0f, 0.5f);
+            brt.sizeDelta = new Vector2(78f, 12f);
+            var bimg = bar.GetComponent<Image>();
+            bimg.color = new Color(0.1f, 0.1f, 0.1f, 0.85f);
+            bimg.raycastTarget = false;
+            var fill = new GameObject("Fill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            fill.transform.SetParent(brt, false);
+            var frt = (RectTransform)fill.transform;
+            frt.anchorMin = new Vector2(0f, 0f); frt.anchorMax = new Vector2(0f, 1f);
+            frt.pivot = new Vector2(0f, 0.5f);
+            frt.offsetMin = new Vector2(2f, 2f); frt.offsetMax = new Vector2(2f, -2f);
+            var fimg = fill.GetComponent<Image>();
+            fimg.color = new Color(0.3f, 0.85f, 0.3f, 1f);
+            fimg.raycastTarget = false;
+            var lab = new GameObject("Count", typeof(RectTransform));
+            lab.transform.SetParent(brt, false);
+            var lrt = (RectTransform)lab.transform;
+            lrt.anchorMin = new Vector2(0f, 1f); lrt.anchorMax = new Vector2(1f, 1f);
+            lrt.pivot = new Vector2(0.5f, 0f);
+            lrt.sizeDelta = new Vector2(0f, 26f);
+            lrt.anchoredPosition = new Vector2(0f, 1f);
+            var t = lab.AddComponent<TextMeshProUGUI>();
+            if (font != null) t.font = font;
+            t.fontSize = 22f;
+            t.alignment = TextAlignmentOptions.Center;
+            t.color = Color.black;
+            t.raycastTarget = false;
+            t.textWrappingMode = TextWrappingModes.NoWrap;
+            _goalBars[g] = brt;
+            _goalFills[g] = fimg;
+            _goalLabels[g] = t;
+            bar.SetActive(false);
+        }
+    }
+
+    /// <summary>Preview: tacha las metas completadas y muestra la barra de las que avanzaron (solo si avanzaron y aún no están completas).</summary>
+    private void RefreshPreviewGoals(CardData room, bool animate)
+    {
+        bool social = IsSocialGoals(room) && GameManager.Instance != null && GameManager.Instance.CurrentRoom == room; // la del descarte no muestra progreso
+        if (!social) { if (_goalsRoot != null) _goalsRoot.gameObject.SetActive(false); return; }
+        EnsureGoalsOverlay();
+        if (_goalsRoot == null) return;
+        _goalsRoot.gameObject.SetActive(true);
+        _goalsRoot.SetAsLastSibling();
+        var gm = GameManager.Instance;
+        for (int g = 0; g < GameManager.SocialGoalCount; g++)
+        {
+            int n = gm != null ? gm.SocialGoalProgress(g) : 0;
+            int target = GameManager.SocialGoalTargets[g];
+            bool done = n >= target;
+            bool wasDone = _goalShown[g] >= target;
+            bool advanced = n != _goalShown[g];
+            _goalShown[g] = n;
+            foreach (var s in _goalStrikes[g])
+            {
+                if (s == null) continue;
+                s.DOKill();
+                s.gameObject.SetActive(done);
+                if (done && animate && !wasDone) { s.localScale = new Vector3(0f, 1f, 1f); s.DOScaleX(1f, 0.35f).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(s.gameObject); }
+                else s.localScale = Vector3.one;
+            }
+            var bar = _goalBars[g];
+            if (bar == null) continue;
+            bool showBar = n > 0 && !done;
+            bar.gameObject.SetActive(showBar);
+            if (!showBar) continue;
+            _goalLabels[g].text = $"{n}/{target}";
+            float inner = Mathf.Max(0f, bar.sizeDelta.x - 4f);
+            var frt = _goalFills[g].rectTransform;
+            float w = inner * Mathf.Clamp01(n / (float)target);
+            frt.DOKill();
+            if (animate && advanced) frt.DOSizeDelta(new Vector2(w, frt.sizeDelta.y), 0.3f).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(frt.gameObject);
+            else frt.sizeDelta = new Vector2(w, frt.sizeDelta.y);
+            if (animate && advanced) { bar.DOKill(true); bar.DOPunchScale(Vector3.one * 0.15f, 0.3f, 6, 0.6f).SetUpdate(true).SetLink(bar.gameObject); }
+        }
+    }
+
+    /// <summary>Tablero: contador de metas completadas sobre la carta de Social Goals (aparece desde la primera).</summary>
+    private void UpdateGoalBadge()
+    {
+        var gm = GameManager.Instance;
+        int done = gm != null && IsSocialGoals(_shown) ? gm.SocialGoalsCompleted : 0;
+        bool show = done > 0 && _cardGO != null && _cardGO.activeSelf && _cardSR != null && _cardSR.enabled && _cardSR.sprite != null;
+        if (!show) { if (_goalBadge != null && _goalBadge.gameObject.activeSelf) _goalBadge.gameObject.SetActive(false); return; }
+        if (_goalBadge == null)
+        {
+            var go = new GameObject("SocialGoalsBadge");
+            _goalBadge = go.AddComponent<TextMeshPro>();
+            _goalBadge.alignment = TextAlignmentOptions.Center;
+            _goalBadge.color = Color.white;
+            _goalBadge.fontStyle = FontStyles.Bold;
+            _goalBadge.rectTransform.sizeDelta = new Vector2(10f, 10f);
+            var mat = _goalBadge.fontMaterial;
+            mat.EnableKeyword(ShaderUtilities.Keyword_Outline);
+            mat.SetColor(ShaderUtilities.ID_OutlineColor, Color.black);
+            mat.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.35f);
+            mat.SetFloat(ShaderUtilities.ID_OutlineSoftness, 0f);
+            _goalBadge.UpdateMeshPadding();
+            var circle = new GameObject("Circle");
+            circle.transform.SetParent(go.transform, false);
+            _goalBadgeCircle = circle.AddComponent<SpriteRenderer>();
+            _goalBadgeCircle.sprite = PlayerBoardDisplay.GetCounterCircleSprite();
+            _goalBadgeCircle.color = new Color(0.15f, 0.6f, 0.2f, 0.9f);
+        }
+        if (!_goalBadge.gameObject.activeSelf) _goalBadge.gameObject.SetActive(true);
+        var b = _cardSR.bounds;
+        float diameter = Mathf.Min(b.size.x, b.size.y) * 0.42f;
+        // Esquina superior derecha de la carta
+        _goalBadge.transform.position = new Vector3(b.max.x - diameter * 0.45f, b.max.y - diameter * 0.45f, _cardGO.transform.position.z - 0.5f);
+        _goalBadge.fontSize = Mathf.Max(1.5f, diameter * 4f);
+        _goalBadgeCircle.transform.localScale = new Vector3(diameter, diameter, 1f);
+        _goalBadgeCircle.transform.localPosition = new Vector3(0f, 0f, 0.01f);
+        _goalBadgeCircle.sortingLayerID = _cardSR.sortingLayerID;
+        _goalBadgeCircle.sortingOrder = _cardSR.sortingOrder + 19;
+        var r = _goalBadge.GetComponent<Renderer>();
+        if (r != null) { r.sortingLayerID = _cardSR.sortingLayerID; r.sortingOrder = _cardSR.sortingOrder + 20; }
+        string text = $"{done}/{GameManager.SocialGoalsNeeded}";
+        if (_goalBadge.text != text)
+        {
+            bool grew = !string.IsNullOrEmpty(_goalBadge.text);
+            _goalBadge.text = text;
+            if (grew) { _goalBadge.transform.DOKill(true); _goalBadge.transform.DOPunchScale(Vector3.one * 0.35f, 0.4f, 6, 0.6f).SetUpdate(true).SetLink(_goalBadge.gameObject); }
+        }
+    }
+
+    /// <summary>Pulso rojo sobre la carta de la habitación (Tax for the Mighty: no te deja atacar por las monedas).</summary>
+    public void PulseDenied()
+    {
+        if (_cardSR == null || _cardGO == null || !_cardGO.activeSelf) return;
+        var sr = _cardSR;
+        var t = _cardGO.transform;
+        sr.DOKill(true);
+        t.DOKill(true);
+        var red = new Color(1f, 0.25f, 0.25f, 1f);
+        var seq = DOTween.Sequence().SetLink(_cardGO).SetUpdate(true);
+        for (int i = 0; i < 2; i++)
+        {
+            seq.Append(sr.DOColor(red, 0.12f));
+            seq.Append(sr.DOColor(Color.white, 0.18f));
+        }
+        t.DOPunchScale(Vector3.one * 0.08f, 0.5f, 6, 0.6f).SetUpdate(true).SetLink(_cardGO);
     }
 
     /// <summary>Clic sobre la carta de habitación: vista previa grande.</summary>

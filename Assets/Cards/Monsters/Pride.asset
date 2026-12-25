@@ -1,0 +1,57 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Pride
+  m_EditorClassIdentifier: 
+  cardId: 695
+  cardName: "Pride"
+  cardType: 2
+  description: "Cuando un ataque sea declarado sobre esto, el jugador activo elige un jugador. Ese jugador descarta 2 cartas de Loot."
+  frontSprite: {fileID: 21300000, guid: d409353e13da0a0478e5c1bbd2c7a4fd, type: 3}
+  backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
+  health: 2
+  diceRequirement: 4
+  attackDamage: 1
+  rewardCoins: 5
+  rewardLootCards: 0
+  rewardTreasure: 0
+  rewardSoulsMin: 1
+  rewardSoulsMax: 1
+  effects: []
+  hasCombatTrigger: 0
+  combatTriggerRollValue: 0
+  combatTriggerAttackerDamage: 0
+  combatTriggerMonsterHeal: 0
+  isUnique: 1
+  canPlayOnOtherTurn: 0
+  isSingleUse: 1
+  isPassive: 0
+  isEternal: 0
+  autoAssignBackSprite: 1
+  lootConvertsToTreasure: 0
+  lootTreasureResult: {fileID: 0}
+  treasureDestroyable: 0
+  monsterRank: 0
+  bossSouls: 0
+  monsterKind: 0
+  onRevealEffects: []
+  onDeathEffects: []
+  passiveTriggers:
+  - trigger: 10
+    oncePerTurn: 0
+    onlyOnOwnTurn: 0
+    replacesGain: 0
+    rollValueFilter: 0
+    attackRollOnly: 0
+    effects:
+    - {fileID: 11400000, guid: 7a44c0de00000000000000000000005c, type: 2}
+    description: "Pride: el jugador activo elige quién descarta 2 cartas de Loot"

@@ -16,6 +16,9 @@ public class PlayerData
     // Monstruos que otorgaron un alma al ser derrotados (esas cartas no van al descarte, se
     // quedan asociadas a este jugador para mostrarlas al hacer click en el icono de almas).
     public List<CardData> soulCards = new List<CardData>();
+    // Mom! (+2 almas): almas de más que vale una carta de soulCards (cardId -> extra). Al destruir/robar un alma
+    // de esa carta solo se quita una y la carta se queda mostrándose mientras le quede alguna.
+    public Dictionary<int, int> extraSoulsOnCard = new Dictionary<int, int>();
     
     // Stats de Four Souls
     public int health = 2;
@@ -55,12 +58,20 @@ public class PlayerData
     public int extraLootPlaysGranted = 0;
     // Servidor: ataques extra de objetos (Champion Belt, Bum-Bo!) ya sumados este turno
     public int extraAttacksGranted = 0;
+    /// <summary>Ataques adicionales opcionales ("puede atacar una vez adicional") concedidos este turno (servidor).</summary>
+    public int optionalExtraAttacks = 0;
+    /// <summary>Indicador de espada dorada: ataques adicionales opcionales que aún puede usar (15 = ilimitados). Se replica.</summary>
+    public int extraAttacksBadge = 0;
     /// <summary>Compost activados por este jugador que aún no se usaron (el próximo looteo de cualquiera sale del descarte). Se replica.</summary>
     public int compostPending = 0;
     /// <summary>Crystal Ball: número elegido para la próxima tirada (0 = ninguno). Se replica.</summary>
     public int crystalBallNumber = 0;
     /// <summary>Two of Clubs: copias activas este turno (cada una duplica lo que lootea). Se replica.</summary>
     public int doubleLootStacks = 0;
+    /// <summary>Ataques obligatorios este turno (Conquest: cualquiera / Ambush: al mazo de monstruos). Se replica.</summary>
+    public int mustAttackAny = 0;
+    public int mustAttackDeck = 0;
+    public int skipTurns = 0;            // Famine: turnos que se salta (el próximo que le toque)
     /// <summary>The Sun: turnos extra que jugará al terminar el actual.</summary>
     public int extraTurns = 0;
     /// <summary>Solo servidor: de qué cartas viene cada bufo de tirada (cada una sale como eslabón en la cadena tras tirar).</summary>
@@ -81,6 +92,7 @@ public class PlayerData
         coins = 3;
         attackDamage = 1;
         souls = 0;
+        if (extraSoulsOnCard == null) extraSoulsOnCard = new Dictionary<int, int>(); else extraSoulsOnCard.Clear();
     }
     
     /// <summary>

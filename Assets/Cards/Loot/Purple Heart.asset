@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Purple Heart
+  m_EditorClassIdentifier: 
+  cardId: 107
+  cardName: "Purple Heart"
+  cardType: 0
+  description: "Trinket - al inicio de tu turno, mira la carta de la cima del mazo de Monstruos. Puedes ponerla en el fondo."
+  frontSprite: {fileID: 21300000, guid: 7a43c0de000000000000000000000015, type: 3}
+  backSprite: {fileID: 21300000, guid: db6ac5ca53e217747acbbfe3f6b66ea3, type: 3}
+  health: 0
+  diceRequirement: 0
+  attackDamage: 0
+  rewardCoins: 0
+  rewardLootCards: 0
+  rewardTreasure: 0
+  rewardSoulsMin: 0
+  rewardSoulsMax: 0
+  effects: []
+  hasCombatTrigger: 0
+  combatTriggerRollValue: 0
+  combatTriggerAttackerDamage: 0
+  isUnique: 0
+  canPlayOnOtherTurn: 0
+  isSingleUse: 0
+  lootBecomesItem: 1
+  passiveTriggers:
+  - trigger: 1
+    oncePerTurn: 0
+    onlyOnOwnTurn: 1
+    replacesGain: 0
+    rollValueFilter: 0
+    attackRollOnly: 0
+    effects:
+    - {fileID: 11400000, guid: 7a44c0de00000000000000000000006e, type: 2}
+    description: "Purple Heart"
+  isPassive: 1

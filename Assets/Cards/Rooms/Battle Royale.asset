@@ -15,7 +15,7 @@ MonoBehaviour:
   cardId: 2007
   cardName: Battle Royale
   cardType: 4
-  description: "El jugador activo puede atacar a otros jugadores. Los jugadores atacados solo reciben daño con una tirada de 3 o más. Si un jugador muere habiendo sido atacado este turno, da su objeto destruido al jugador activo."
+  description: "El jugador activo puede atacar a otros jugadores. Los jugadores atacados tienen +3 de evasión. Cuando un jugador muera, si fue atacado este turno, le da al jugador activo el objeto que fuera a destruir por la pena de muerte."
   frontSprite: {fileID: 21300000, guid: 369044700e96f4d4d9946b3c7d9493b8, type: 3}
   backSprite: {fileID: 21300000, guid: 33f9769330f424a4a89a71968ee2559a, type: 3}
   health: 0

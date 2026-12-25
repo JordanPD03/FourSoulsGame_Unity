@@ -7,13 +7,17 @@ public class GrantExtraAttackEffect : CardEffect
     public int count = 1;
     [Tooltip("El ataque extra solo puede usarse contra el mazo de monstruos (Big Spider)")]
     public bool deckOnly = false;
+    [Tooltip("\"Debe atacar\": no puede terminar el turno hasta usar estos ataques (Ambush, Conquest)")]
+    public bool mandatory = false;
 
     protected override void ExecuteInternal(PlayerData player, CardData card, GameManager gameManager, TargetSelection target)
     {
         if (gameManager == null) return;
         var who = gameManager.GetCurrentPlayer() ?? player;
-        gameManager.GrantExtraAttack(who, count, deckOnly);
+        gameManager.GrantExtraAttack(who, count, deckOnly, mandatory);
     }
 
-    public override string GetDescription() => $"El jugador activo puede atacar {count} vez(ces) adicional(es)";
+    public override string GetDescription() => mandatory
+        ? (deckOnly ? $"El jugador activo debe atacar al mazo de monstruos {count} vez(ces) este turno" : $"El jugador activo debe atacar {count} vez(ces) adicional(es)")
+        : $"El jugador activo puede atacar {count} vez(ces) adicional(es)";
 }

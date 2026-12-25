@@ -55,6 +55,9 @@ public class TurnAnnouncerUI : MonoBehaviour
         if (container == null) container = GetComponent<RectTransform>();
         if (canvasGroup == null) canvasGroup = GetComponent<CanvasGroup>();
 
+        // Sin el texto de ejemplo de la escena ("Turno de Jugador1"): si algo muestra el banner antes del primer anuncio, no se ve un nombre falso
+        if (turnText != null) turnText.text = "";
+
         // Estado inicial oculto
         if (canvasGroup != null)
         {

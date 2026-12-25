@@ -26,8 +26,8 @@ public partial class GameManager
     {
         var list = new List<CardData>();
         if (p == null) return list;
-        foreach (var c in p.activeItems) if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul && c.cardType != CardType.Character) list.Add(c);
-        foreach (var c in p.passiveItems) if (c != null && !c.isEternal && !c.hiddenCurse && c.cardType != CardType.Soul && c.cardType != CardType.Character) list.Add(c);
+        foreach (var c in p.activeItems) if (c != null && !c.isEternal && c.cardType != CardType.Soul && c.cardType != CardType.Character) list.Add(c);
+        foreach (var c in p.passiveItems) if (c != null && !c.isEternal && c.cardType != CardType.Soul && c.cardType != CardType.Character) list.Add(c);
         return list;
     }
 
@@ -113,7 +113,7 @@ public partial class GameManager
         if (all == null) return list;
         for (int i = 0; i < all.Count && i < 30; i++)
         {
-            if (all[i] == null) continue;
+            if (all[i] == null || all[i].IsRoomSlot) continue; // Gus: no se le pone nada encima
             if (isInCombat && all[i] == combatSlot) continue; // "que no esté siendo atacado"
             list.Add(i);
         }

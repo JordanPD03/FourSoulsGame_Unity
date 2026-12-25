@@ -29,7 +29,7 @@ public class HealEffect : CardEffect
 
         if (actualHeal > 0)
         {
-            player.health = Mathf.Min(player.health + actualHeal, player.maxHealth);
+            gameManager.HealPlayer(player, actualHeal); // por GameManager: actualiza el tablero y llega a los demás jugadores
             // Debug.Log($"[HealEffect] {player.playerName} recuperó {actualHeal} de vida (ahora: {player.health}/{player.maxHealth})");
         }
         else

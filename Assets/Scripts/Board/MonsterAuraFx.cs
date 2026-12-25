@@ -34,7 +34,7 @@ public class MonsterAuraFx : MonoBehaviour
     private void LateUpdate()
     {
         // Baby Haunt: el +1 al dado depende del turno; se refresca el número cuando cambia
-        int db = MonsterSlot.DiceBonus();
+        int db = slot != null && slot.CurrentMonster != null ? MonsterSlot.DiceBonusFor(slot.CurrentMonster) : 0;
         if (db != _shownDiceBonus && slot != null && slot.CurrentMonster != null) { _shownDiceBonus = db; slot.UpdateDiceDisplay(); }
 
         var card = CardRenderer(out var monster);

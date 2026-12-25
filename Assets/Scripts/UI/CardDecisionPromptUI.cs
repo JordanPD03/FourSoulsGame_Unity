@@ -119,6 +119,7 @@ public class CardDecisionPromptUI : MonoBehaviour
     public void Hide()
     {
         _waitDeadline = 0f;
+        ClearPreviewLift();
         if (_root != null) _root.gameObject.SetActive(false);
     }
 
@@ -304,8 +305,64 @@ public class CardDecisionPromptUI : MonoBehaviour
         ShowPicker(sprites, title, cancelText, onPick);
     }
 
-    /// <summary>Igual, con las imágenes ya resueltas. cancelText null = sin botón de cancelar (elección obligatoria).</summary>
-    public void ShowPicker(System.Collections.Generic.List<Sprite> cards, string title, string cancelText, Action<int> onPick)
+    /// <summary>Solo mirar (The World / Mom's Eye): cuadrícula de 5 columnas con scroll lateral; clic en una carta = vista previa; "Ok" cierra.</summary>
+    public void ShowCardViewer(System.Collections.Generic.List<CardData> cards, string title, string okText, Action onDone)
+    {
+        if (cards == null) return;
+        var sprites = new System.Collections.Generic.List<Sprite>();
+        foreach (var c in cards) sprites.Add(SpriteOf(c));
+        ShowPicker(sprites, title, okText ?? "Ok", _ => onDone?.Invoke(), cards);
+    }
+
+    private void PreviewFromPicker(CardData card)
+    {
+        if (card == null || CardPreviewUI.Instance == null) return;
+        CardPreviewUI.Instance.ShowCardData(card);
+        // La vista previa por encima de este panel: este panel tiene su propio canvas anidado (orden alto) y la preview
+        // vive en el canvas raíz, así que se le da al contenedor de la preview un canvas anidado por encima mientras el panel esté abierto
+        var cont = CardPreviewUI.Instance.previewContainer;
+        if (cont == null) return;
+        var rootCanvas = cont.GetComponentInParent<Canvas>(true);
+        if (rootCanvas != null) rootCanvas = rootCanvas.rootCanvas;
+        Transform top = cont;
+        while (top != null && top.parent != null && (rootCanvas == null || top.parent != rootCanvas.transform)) top = top.parent;
+        if (top == null || top == _root || (rootCanvas != null && top == rootCanvas.transform)) return;
+        if (_previewLift != null && _previewLift.transform == top) return;
+        ClearPreviewLift();
+        _previewLiftAddedCanvas = top.GetComponent<Canvas>() == null;
+        _previewLiftAddedRaycaster = top.GetComponent<GraphicRaycaster>() == null;
+        AboveHandCanvas.Apply(top.gameObject, 150); // este panel usa 100
+        _previewLift = top.GetComponent<AboveHandCanvas>();
+    }
+
+    private AboveHandCanvas _previewLift;
+    private bool _previewLiftAddedCanvas, _previewLiftAddedRaycaster;
+
+    /// <summary>Quita el canvas temporal que subía la vista previa por encima de este panel.</summary>
+    private void ClearPreviewLift()
+    {
+        if (_previewLift == null) return;
+        var go = _previewLift.gameObject;
+        Destroy(_previewLift);
+        _previewLift = null;
+        if (_previewLiftAddedRaycaster) { var gr = go.GetComponent<GraphicRaycaster>(); if (gr != null) Destroy(gr); }
+        var c = go.GetComponent<Canvas>();
+        if (c != null)
+        {
+            if (_previewLiftAddedCanvas) StartCoroutine(DestroyCanvasNextFrame(c)); // el raycaster depende del canvas: se borra después
+            else c.overrideSorting = false;
+        }
+    }
+
+    private System.Collections.IEnumerator DestroyCanvasNextFrame(Canvas c)
+    {
+        yield return null;
+        if (c != null) Destroy(c);
+    }
+
+    /// <summary>Igual, con las imágenes ya resueltas. cancelText null = sin botón de cancelar (elección obligatoria).
+    /// viewCards != null: solo mirar (siempre en cuadrícula; clic = vista previa; el botón cierra).</summary>
+    public void ShowPicker(System.Collections.Generic.List<Sprite> cards, string title, string cancelText, Action<int> onPick, System.Collections.Generic.List<CardData> viewCards = null)
     {
         if (!EnsureUI() || cards == null) return;
         _answered = false;
@@ -324,7 +381,7 @@ public class CardDecisionPromptUI : MonoBehaviour
         foreach (Transform child in _pickRow.transform) Destroy(child.gameObject);
         // Más de 5 cartas (The Shovel con un descarte grande): cuadrícula de 5 columnas con scroll vertical a un lado
         const int Cols = 5;
-        bool grid = cards.Count > Cols;
+        bool grid = cards.Count > Cols || viewCards != null;
         Transform pickParent = grid ? BuildPickGrid(Cols, cards.Count) : _pickRow.transform;
         for (int i = 0; i < cards.Count; i++)
         {
@@ -335,15 +392,82 @@ public class CardDecisionPromptUI : MonoBehaviour
             img.sprite = cards[i];
             img.preserveAspect = true;
             go.GetComponent<Button>().targetGraphic = img;
-            go.GetComponent<Button>().onClick.AddListener(() => AnswerPick(index, onPick));
+            if (viewCards != null) go.GetComponent<Button>().onClick.AddListener(() => PreviewFromPicker(index < viewCards.Count ? viewCards[index] : null));
+            else go.GetComponent<Button>().onClick.AddListener(() => AnswerPick(index, onPick));
             var le = go.GetComponent<LayoutElement>();
             if (grid) { le.preferredWidth = GridCardW; le.preferredHeight = GridCardH; }
             else { le.preferredWidth = 330f; le.preferredHeight = 460f; }
-            UIPulseBorder.Apply(go, 6f);
+            if (viewCards == null) UIPulseBorder.Apply(go, 6f); // solo mirar: sin borde de "elige"
         }
         _pickRow.SetActive(true);
         _root.gameObject.SetActive(true);
         _root.SetAsLastSibling();
+    }
+
+    /// <summary>
+    /// Elegir VARIAS cartas en orden (We Need To Go Deeper!): mismo panel que el de elegir una, pero cada clic marca/desmarca la carta
+    /// y le pone encima su número (1 = la primera elegida). "confirmText" confirma la selección (puede ir vacía).
+    /// </summary>
+    public void ShowMultiOrderPicker(System.Collections.Generic.List<CardData> cards, string title, string confirmText, Action<System.Collections.Generic.List<int>> onDone)
+    {
+        if (!EnsureUI() || cards == null) return;
+        var order = new System.Collections.Generic.List<int>();
+        var badges = new System.Collections.Generic.List<GameObject>();
+        System.Action refresh = null;
+        ShowPicker(cards, title, confirmText ?? "Confirmar", _ => { });
+        _onAnswer = _ => onDone?.Invoke(new System.Collections.Generic.List<int>(order));
+        // Rehacer los clics de cada carta: marcar/desmarcar en vez de responder
+        var picks = new System.Collections.Generic.List<Button>();
+        foreach (var b in _pickRow.GetComponentsInChildren<Button>(true)) if (b.gameObject.name == "Pick") picks.Add(b);
+        for (int i = 0; i < picks.Count; i++)
+        {
+            int index = i;
+            var btn = picks[i];
+            btn.onClick.RemoveAllListeners();
+            btn.onClick.AddListener(() =>
+            {
+                if (_answered) return;
+                if (order.Contains(index)) order.Remove(index); else order.Add(index);
+                refresh?.Invoke();
+            });
+            // Número encima de la carta (oculto mientras no esté elegida)
+            var badge = new GameObject("OrderBadge", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
+            badge.transform.SetParent(btn.transform, false);
+            badge.GetComponent<LayoutElement>().ignoreLayout = true;
+            var brt = (RectTransform)badge.transform;
+            brt.anchorMin = brt.anchorMax = new Vector2(0.5f, 1f);
+            brt.pivot = new Vector2(0.5f, 0.5f);
+            brt.sizeDelta = new Vector2(78f, 78f);
+            brt.anchoredPosition = new Vector2(0f, -10f);
+            var bimg = badge.GetComponent<Image>();
+            bimg.color = new Color(0.12f, 0.62f, 0.22f, 0.95f);
+            bimg.raycastTarget = false;
+            var tgo = new GameObject("Num", typeof(RectTransform), typeof(TextMeshProUGUI));
+            tgo.transform.SetParent(badge.transform, false);
+            var trt = (RectTransform)tgo.transform;
+            trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one; trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
+            var tmp = tgo.GetComponent<TextMeshProUGUI>();
+            if (_title != null) tmp.font = _title.font;
+            tmp.fontSize = 52f;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = Color.white;
+            tmp.raycastTarget = false;
+            badge.SetActive(false);
+            badges.Add(badge);
+        }
+        refresh = () =>
+        {
+            for (int i = 0; i < badges.Count; i++)
+            {
+                int pos = order.IndexOf(i);
+                badges[i].SetActive(pos >= 0);
+                if (pos >= 0) badges[i].GetComponentInChildren<TextMeshProUGUI>(true).text = (pos + 1).ToString();
+                var img = picks[i].GetComponent<Image>();
+                if (img != null) img.color = pos >= 0 ? Color.white : new Color(0.8f, 0.8f, 0.8f, 1f);
+            }
+            _noLabel.text = order.Count > 0 ? $"{confirmText ?? "Confirmar"} ({order.Count})" : (confirmText ?? "Confirmar");
+        };
+        refresh();
     }
 
     private const float GridCardW = 230f, GridCardH = 320f, GridGap = 22f;

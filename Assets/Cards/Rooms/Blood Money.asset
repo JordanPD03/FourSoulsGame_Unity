@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Blood Money
+  m_EditorClassIdentifier: 
+  cardId: 2015
+  cardName: "Blood Money"
+  cardType: 4
+  description: "Cada vez que un jugador muera, cada otro jugador gana 4¢."
+  frontSprite: {fileID: 21300000, guid: 6901207edbb620843995516980f7e422, type: 3}
+  backSprite: {fileID: 21300000, guid: 33f9769330f424a4a89a71968ee2559a, type: 3}
+  health: 0
+  diceRequirement: 0
+  attackDamage: 0
+  rewardCoins: 0
+  rewardLootCards: 0
+  rewardTreasure: 0
+  rewardSoulsMin: 0
+  rewardSoulsMax: 0
+  effects: []
+  hasCombatTrigger: 0
+  combatTriggerRollValue: 0
+  combatTriggerAttackerDamage: 0
+  combatTriggerMonsterHeal: 0
+  isUnique: 0
+  canPlayOnOtherTurn: 0
+  isSingleUse: 0
+  isPassive: 0
+  isEternal: 0
+  autoAssignBackSprite: 0
+  lootConvertsToTreasure: 0
+  lootTreasureResult: {fileID: 0}
+  treasureDestroyable: 0
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 0
+  counters: 0
+  abilities: []
+  roomPassive: 10
+  roomOnEnterEffects: []
+  roomOnTurnStartEffects: []
+  roomDiscardAtEndOfTurn: 0
+  monsterRank: 0
+  bossSouls: 0
+  roomAttackedEvasion: 0
