@@ -187,7 +187,7 @@ public partial class GameManager
         var cards = new List<CardData>(owner.hand);
         if (cards.Count == 0) { ViewNextHand(viewer, queue, i + 1, then, srcFlag); return; }
         int ownerCode = players.IndexOf(owner) + srcFlag; // srcFlag 100: Mom's Eye (solo cambia el título)
-        _cardDecision = new CardDecision { player = viewer, card = cards[0], options = cards, onPick = _ => ViewNextHand(viewer, queue, i + 1, then, srcFlag), kind = KindViewHand, swapTheirCount = ownerCode, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = viewer, card = cards[0], options = cards, onPick = _ => ViewNextHand(viewer, queue, i + 1, then, srcFlag), kind = KindViewHand, swapTheirCount = ownerCode, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(viewer, cards[0], true);
         ShowCardDecisionLocal(viewer, cards[0], KindViewHand, cards, null, null, new[] { ownerCode });
@@ -349,7 +349,7 @@ public partial class GameManager
             }
             else GainShopItemFree(player, shopSlots[idx - fromPlayers.Count]);
         };
-        _cardDecision = new CardDecision { player = player, card = first, itemOptions = fromPlayers, shopSlotOptions = shopSlots, onPick = onPick, kind = KindDevilSteal, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = player, card = first, itemOptions = fromPlayers, shopSlotOptions = shopSlots, onPick = onPick, kind = KindDevilSteal, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(player, first, true);
         ShowCardDecisionLocal(player, first, KindDevilSteal, null, null, fromPlayers, CardDecisionOptionIds);

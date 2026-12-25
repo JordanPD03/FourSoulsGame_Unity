@@ -268,7 +268,7 @@ public partial class GameManager
         {
             yield return new WaitForSeconds(0.3f);
             float w = 0f;
-            while (TreasureRevealActive && w < 8f) { w += Time.unscaledDeltaTime; yield return null; }
+            while (TreasureRevealActive && w < 8f) { w += GameClock.DeltaTime; yield return null; }
             yield return new WaitForSeconds(0.5f);
         }
         KeyMasterRoll(p, left);

@@ -409,7 +409,7 @@ public partial class GameManager : MonoBehaviour
             System.Collections.Generic.List<CardType> expired = null;
             foreach (var kvp in _discardSuppressStartTime)
             {
-                if (Time.unscaledTime - kvp.Value > DiscardSuppressWatchdogSeconds)
+                if (GameClock.Now - kvp.Value > DiscardSuppressWatchdogSeconds)
                 {
                     (expired ??= new System.Collections.Generic.List<CardType>()).Add(kvp.Key);
                 }
@@ -462,8 +462,8 @@ public partial class GameManager : MonoBehaviour
             if (TurnBusyForExpiredEnd()) _expiredIdleSince = -1f;
             else
             {
-                if (_expiredIdleSince < 0f) _expiredIdleSince = Time.unscaledTime;
-                else if (Time.unscaledTime - _expiredIdleSince >= 0.75f) { _expiredIdleSince = -1f; EndCurrentTurn(); }
+                if (_expiredIdleSince < 0f) _expiredIdleSince = GameClock.Now;
+                else if (GameClock.Now - _expiredIdleSince >= 0.75f) { _expiredIdleSince = -1f; EndCurrentTurn(); }
             }
         }
 
@@ -569,8 +569,8 @@ public partial class GameManager : MonoBehaviour
             || (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
             || (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.HasPendingSelection);
         if (busy) { _timerStuckSince = -1f; return; }
-        if (_timerStuckSince < 0f) { _timerStuckSince = Time.unscaledTime; return; }
-        if (Time.unscaledTime - _timerStuckSince < 2f) return;
+        if (_timerStuckSince < 0f) { _timerStuckSince = GameClock.Now; return; }
+        if (GameClock.Now - _timerStuckSince < 2f) return;
         Debug.LogWarning($"[GameManager][DIAG] Temporizador pausado sin nada en curso (pausas={turnTimerPauseCount}): se reanuda.");
         ResetTurnTimerPause();
         _timerStuckSince = -1f;
@@ -708,6 +708,7 @@ public partial class GameManager : MonoBehaviour
         // Llenar los slots iniciales de monstruos ahora que los mazos existen
         if (MonsterSlotManager.Instance != null)
         {
+            MonsterSlot.MuteRevealUntil = Time.unscaledTime + 1f; // reparto inicial (a la vez que las almas bonus): sin rugidos
             MonsterSlotManager.Instance.FillInitialSlots();
         }
 
@@ -872,7 +873,7 @@ public partial class GameManager : MonoBehaviour
         }
 
         // Cobrar el precio actual (10, o 5 con Blessing of Steam)
-        if (price > 0) ChangePlayerCoins(player, -price);
+        if (price > 0) PayCoins(player, price);
 
         // Entregar carta al jugador (tesoro activo o pasivo), siempre cargada
         ResetItemForPlay(card);
@@ -907,7 +908,7 @@ public partial class GameManager : MonoBehaviour
         var card = DrawTopTreasure();
         if (card == null) { reason = "No hay cartas en el mazo de tesoros"; return false; }
 
-        if (deckPrice > 0) ChangePlayerCoins(player, -deckPrice);
+        if (deckPrice > 0) PayCoins(player, deckPrice);
         // El tesoro no aparece en el tablero hasta que termina la animación de revelado (la rutina reanuda el refresh)
         if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var buyBoard) && buyBoard != null) buyBoard.SuppressItemRefresh(true);
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
@@ -1388,12 +1389,12 @@ public partial class GameManager : MonoBehaviour
 
     // Compost: el próximo vuelo de Loot sale de la cima del DESCARTE (boca arriba), no del mazo
     private readonly Queue<KeyValuePair<CardData, float>> _lootFlightFromDiscard = new Queue<KeyValuePair<CardData, float>>();
-    internal void QueueLootFlightFromDiscard(CardData card) { if (card != null) _lootFlightFromDiscard.Enqueue(new KeyValuePair<CardData, float>(card, Time.unscaledTime)); }
+    internal void QueueLootFlightFromDiscard(CardData card) { if (card != null) _lootFlightFromDiscard.Enqueue(new KeyValuePair<CardData, float>(card, GameClock.Now)); }
 
     private void ApplyLootFlightOrigin(RectTransform layer, RectTransform rt, Image img)
     {
         // Un aviso viejo (en esta pantalla no hubo vuelo para ese looteo) no debe desviar vuelos posteriores
-        while (_lootFlightFromDiscard.Count > 0 && Time.unscaledTime - _lootFlightFromDiscard.Peek().Value > 3f) _lootFlightFromDiscard.Dequeue();
+        while (_lootFlightFromDiscard.Count > 0 && GameClock.Now - _lootFlightFromDiscard.Peek().Value > 3f) _lootFlightFromDiscard.Dequeue();
         if (_lootFlightFromDiscard.Count == 0 || layer == null || rt == null) return;
         var card = _lootFlightFromDiscard.Dequeue().Key;
         var screen = TryGetDiscardPileScreenCenter(CardType.Loot);
@@ -1829,7 +1830,7 @@ public partial class GameManager : MonoBehaviour
         s_treasureRevealCount++;
         // Si se están repartiendo cartas de Loot (recompensa de lootear), el tesoro se revela cuando terminan
         float lw = 0f;
-        while (LootDealActive && lw < 6f) { lw += Time.unscaledDeltaTime; yield return null; }
+        while (LootDealActive && lw < 6f) { lw += GameClock.DeltaTime; yield return null; }
         try { yield return TreasureRevealInner(item, board); }
         finally { s_treasureRevealCount = Mathf.Max(0, s_treasureRevealCount - 1); }
     }
@@ -1893,7 +1894,8 @@ public partial class GameManager : MonoBehaviour
         yield return root.transform.DOScale(1f, 0.35f).SetEase(Ease.OutBack).WaitForCompletion();
         yield return new WaitForSeconds(0.2f);
 
-        // 2) Tiembla, brilla y se vuelve blanca
+        // 2) Tiembla, brilla y se vuelve blanca. Sonido: el comienzo de "power up 4" como subida (igual que las almas globales)
+        var buildup = AudioManager.PlayHandle("power up 4");
         var em = sparks.emission;
         em.rateOverTime = 8f;
         float rate = 8f;
@@ -1903,6 +1905,8 @@ public partial class GameManager : MonoBehaviour
         white.DOFade(0.95f, 1.3f).SetEase(Ease.InQuad);
         yield return AcceleratingTremble(root.transform, 1.3f, cardSize.x * 0.035f, 8f).WaitForCompletion(); // temblor que empieza lento y se acelera
         root.transform.localRotation = Quaternion.identity;
+        AudioManager.StopHandle(buildup, 0.12f);
+        AudioManager.Play("choir", 0.9f, 0f, 0.2f);
 
         // 3) Se da vuelta: se cierra de lado, cambia al frente (estallido de chispas) y se abre ya revelada
         yield return root.transform.DOScaleX(0f, 0.12f).SetEase(Ease.InQuad).WaitForCompletion();
@@ -2282,7 +2286,7 @@ public partial class GameManager : MonoBehaviour
         else
         {
             _discardVisualSuppressCount[type] = 1;
-            _discardSuppressStartTime[type] = Time.unscaledTime;
+            _discardSuppressStartTime[type] = GameClock.Now;
         }
     }
 
@@ -2435,6 +2439,7 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public void StartPlayerTurn(int playerIndex)
     {
+        NotifyTurnStartingForSave(playerIndex); // autoguardado silencioso (antes de cualquier efecto del turno)
         ShopCursesArmed = true; // ya empezó la partida: las maldiciones de la tienda pueden volver al mazo (todos ven la animación)
         _endTurnTriggersFired = false; _endOfTurnResolving = false; _endTurnHandChecked = false;
         ResetPurchases(); ClearDoubleLoot(); ClearMandatoryAttacks(); // compras del turno; Two of Clubs y los ataques obligatorios duran el turno
@@ -2698,7 +2703,7 @@ public partial class GameManager : MonoBehaviour
                 float timeout = 30f + 10f * (excess - 1);
                 while (awaitingLootDiscardSelection && elapsed < timeout)
                 {
-                    elapsed += Time.unscaledDeltaTime;
+                    elapsed += GameClock.DeltaTime;
                     yield return null;
                 }
                 if (awaitingLootDiscardSelection)
@@ -2745,7 +2750,7 @@ public partial class GameManager : MonoBehaviour
                 float flightWait = 0f;
                 while (ShouldSuppressDiscardVisuals(CardType.Loot) && flightWait < 3f)
                 {
-                    flightWait += Time.unscaledDeltaTime;
+                    flightWait += GameClock.DeltaTime;
                     yield return null;
                 }
             }
@@ -3077,7 +3082,7 @@ public partial class GameManager : MonoBehaviour
 
         // Lost Soul: al entrar en juego se convierte en un alma (deja de ser objeto)
         bool becomesSoul = !card.isSingleUse && card.sourceScriptableObject != null && card.sourceScriptableObject.effects != null && card.sourceScriptableObject.effects.Exists(e => e is LootBecomesSoulEffect);
-        if (becomesSoul && SoulGainBlocked) { ShowLocalHint("All Hallows' Eve: no se puede ganar el alma"); DiscardCancelledLoot(player, card); } // Lost Soul: no puede volverse alma, va al descarte
+        if (becomesSoul && SoulGainBlocked) { DenyHint("All Hallows' Eve: no se puede ganar el alma", player); DiscardCancelledLoot(player, card); } // Lost Soul: no puede volverse alma, va al descarte
         else if (becomesSoul)
         {
             card.cardType = CardType.Soul;
@@ -3164,10 +3169,10 @@ public partial class GameManager : MonoBehaviour
         // Tirada que no lanzó el jugador a propósito (recompensa o efecto de un monstruo, habitación, maldición): antes del dado
         // se muestra un momento la carta, para que se sepa para qué es (p.ej. entre la tirada de ataque y la de recompensa)
         if (!isAttackRoll && ShouldPreviewRollSource(rollSource) && !NetworkPrototypeHelper.IsRemoteClient && diceRollerUI != null
-            && !(rollSource == _lastRollPreviewCard && Time.unscaledTime - _lastRollPreviewAt < 6f)) // varias tiradas seguidas de la misma carta (Gus, Key Master): solo la primera
+            && !(rollSource == _lastRollPreviewCard && GameClock.Now - _lastRollPreviewAt < 6f)) // varias tiradas seguidas de la misma carta (Gus, Key Master): solo la primera
         {
             _lastRollPreviewCard = rollSource;
-            _lastRollPreviewAt = Time.unscaledTime;
+            _lastRollPreviewAt = GameClock.Now;
             _rollsInFlight++; // la cadena y el combate ya esperan a esta tirada
             PauseTurnTimer();
             StartCoroutine(RollAfterSourcePreview(sides, value, onResult, roller, isAttackRoll, category, rollSource));
@@ -3478,7 +3483,7 @@ public partial class GameManager : MonoBehaviour
             Debug.LogWarning("[GameManager] Ya estás colocando un monstruo del mazo");
             return false;
         }
-        if (ForcedAttackBlocks(player) && DeckOnlyAttacks(player) <= 0) { ShowLocalHint(ForcedAttackHint); return false; } // Monster Manual
+        if (ForcedAttackBlocks(player) && DeckOnlyAttacks(player) <= 0) { DenyHint(ForcedAttackHint, player); return false; } // Monster Manual
         if (TryInnerEyeBeforeAttack(player)) return false; // Blessing of the Inner Eye: primero mira el mazo; el ataque se declara al volver a atacar
 
         // Revelar y tomar la carta superior del mazo de Monstruos
@@ -4305,6 +4310,7 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public void PlayMonsterDiscardFlight(CardData monsterCard, Vector3 startWorldPos)
     {
+        AudioManager.PlayAny(GameAudioHooks.IsBoss(monsterCard) ? GameAudioHooks.DeathLargeSfx : GameAudioHooks.DeathSmallSfx, 1f, 0.03f, 0.1f);
         // OJO: NO suprimir acá — DiscardMonster ya suprime antes de agregar a la pila y
         // disparar OnCardDiscarded (para que la pila no se pinte antes de que el vuelo llegue),
         // y este método siempre corre después de eso en el mismo flujo (local en el servidor, o
@@ -5045,7 +5051,7 @@ public partial class GameManager : MonoBehaviour
                 SpendCounters(owner, item, ability.costAmount);
                 break;
             case ItemActivationCostType.PayCoins:
-                ChangePlayerCoins(owner, -ability.costAmount);
+                PayCoins(owner, ability.costAmount);
                 break;
             case ItemActivationCostType.PayHealth:
                 PayHealthCost(owner, ability.costAmount, ability.healthCostCountsAsDamage);
@@ -5389,7 +5395,7 @@ public partial class GameManager : MonoBehaviour
         if (owner == null || _deckRearrange != null) return;
         var cards = PeekDeckTop(deck, count > 0 ? count : DeckPeekCount);
         if (cards.Count == 0) { Debug.Log("[GameManager] Sleight of Hand: el mazo elegido está vacío."); return; }
-        _deckRearrange = new DeckRearrangeSession { player = owner, deck = deck, peeked = cards, pickOne = pickOne, deadline = Time.unscaledTime + DeckRearrangeTimeoutSeconds };
+        _deckRearrange = new DeckRearrangeSession { player = owner, deck = deck, peeked = cards, pickOne = pickOne, deadline = GameClock.Now + DeckRearrangeTimeoutSeconds };
         PauseTurnTimer();
         int srcId = source != null ? source.cardId : -1;
         OnDeckPeekAnnounce?.Invoke(owner, (int)deck, true, srcId);
@@ -5450,7 +5456,7 @@ public partial class GameManager : MonoBehaviour
 
     private void UpdateDeckRearrangeTimeout()
     {
-        if (_deckRearrange != null && Time.unscaledTime > _deckRearrange.deadline)
+        if (_deckRearrange != null && GameClock.Now > _deckRearrange.deadline)
         {
             Debug.LogWarning("[GameManager] Sleight of Hand: tiempo agotado, se conserva el orden del mazo.");
             EndDeckRearrange();
@@ -5844,7 +5850,7 @@ public partial class GameManager : MonoBehaviour
             float waited = 0f;
             while (waited < 10f && (isInCombat || (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)))
             {
-                waited += Time.unscaledDeltaTime;
+                waited += GameClock.DeltaTime;
                 yield return null;
             }
             if (GetCurrentPlayer() == player) EndCurrentTurn();
@@ -5854,6 +5860,19 @@ public partial class GameManager : MonoBehaviour
     /// <summary>
     /// Modifica las monedas de un jugador
     /// </summary>
+    /// <summary>Un jugador PAGÓ monedas (compra, costo de un objeto o habitación, impuesto): suena "coininsert". Servidor → clientes.</summary>
+    public event Action<PlayerData> OnCoinsPaid;
+
+    /// <summary>Pago de monedas: las resta como siempre y avisa del pago (sonido).</summary>
+    public void PayCoins(PlayerData player, int amount)
+    {
+        if (player == null || amount <= 0) return;
+        ChangePlayerCoins(player, -amount);
+        if (!NetworkPrototypeHelper.IsRemoteClient) OnCoinsPaid?.Invoke(player);
+    }
+
+    public void Network_MirrorCoinsPaid(int playerIndex) { if (playerIndex >= 0 && playerIndex < players.Count) OnCoinsPaid?.Invoke(players[playerIndex]); }
+
     public void ChangePlayerCoins(PlayerData player, int amount)
     {
         if (player == null) return;
@@ -6128,8 +6147,8 @@ public partial class GameManager : MonoBehaviour
     /// <summary>Espera a que el alma termine de volar (o la animación de alma global) y declara la victoria.</summary>
     private System.Collections.IEnumerator DeclareWinnerWhenSettled(PlayerData p)
     {
-        float end = Time.unscaledTime + 4f;
-        while ((SoulFlightActive || _bonusSoulAwarding) && Time.unscaledTime < end) yield return null;
+        float end = GameClock.Now + 4f;
+        while ((SoulFlightActive || _bonusSoulAwarding) && GameClock.Now < end) yield return null;
         yield return new WaitForSecondsRealtime(0.3f);
         if (p != null && p.souls >= soulsToWin) DeclareWinner(p);
     }
@@ -6221,7 +6240,7 @@ public partial class GameManager : MonoBehaviour
         }
         if (Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsCardDecisionOpen) return false; // hay algo en la cadena: no se puede atacar hasta que se resuelva
         bool deckAttack = _combatIsDeckAttack;
-        if (!deckAttack && ForcedAttackBlocksSlot(player, slot)) { ShowLocalHint(ForcedAttackHint); return false; } // Monster Manual
+        if (!deckAttack && ForcedAttackBlocksSlot(player, slot)) { DenyHint(ForcedAttackHint, player); return false; } // Monster Manual
         if (deckAttack ? GetRemainingAttacks(player) <= 0 : GetRemainingFreeAttacks(player) <= 0)
         {
             Debug.LogWarning("[GameManager] No tienes ataques restantes este turno (los extra de Big Spider solo valen contra el mazo)");
@@ -6517,7 +6536,7 @@ public partial class GameManager : MonoBehaviour
         float chainWait = 0f;
         while ((Chain.IsRunning || IsCardDecisionOpen) && chainWait < 120f)
         {
-            chainWait += Time.unscaledDeltaTime;
+            chainWait += GameClock.DeltaTime;
             yield return null;
         }
 
@@ -6528,7 +6547,7 @@ public partial class GameManager : MonoBehaviour
         float orderWait = 0f;
         while (_deathPenaltyInProgress || (orderWait < 3f && !FirstInDeathOrder(player)))
         {
-            if (!_deathPenaltyInProgress) orderWait += Time.unscaledDeltaTime; // red de seguridad: alguien en la cola que nunca llega a pagar
+            if (!_deathPenaltyInProgress) orderWait += GameClock.DeltaTime; // red de seguridad: alguien en la cola que nunca llega a pagar
             yield return null;
         }
         _deathOrderQueue.Remove(player);
@@ -6658,7 +6677,7 @@ public partial class GameManager : MonoBehaviour
             float lootElapsed = 0f;
             while (!selectionCompleted && awaitingLootDiscardSelection && lootElapsed < lootTimeout)
             {
-                lootElapsed += Time.unscaledDeltaTime;
+                lootElapsed += GameClock.DeltaTime;
                 yield return null;
             }
             // Si se agotó el tiempo, elegir una carta al azar
@@ -6789,7 +6808,7 @@ public partial class GameManager : MonoBehaviour
             float itemElapsed = 0f;
             while (!itemSelectionCompleted && awaitingItemDiscardSelection && itemElapsed < itemTimeout)
             {
-                itemElapsed += Time.unscaledDeltaTime;
+                itemElapsed += GameClock.DeltaTime;
                 yield return null;
             }
             // Si se agotó el tiempo, elegir un objeto al azar

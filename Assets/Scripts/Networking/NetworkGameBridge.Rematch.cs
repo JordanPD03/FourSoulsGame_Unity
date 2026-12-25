@@ -109,6 +109,8 @@ public partial class NetworkGameBridge
     private void ReturnToMenuClientRpc()
     {
         if (IsServer) return;
-        NetworkBootstrap.LeaveGame(false);
+        var gm = GameManager.Instance;
+        if (gm != null && !gm.IsGameOver && PauseMenuUI.Instance != null) NetworkBootstrap.LeaveGameWithNotice("El host salió de la partida.");
+        else NetworkBootstrap.LeaveGame(false);
     }
 }

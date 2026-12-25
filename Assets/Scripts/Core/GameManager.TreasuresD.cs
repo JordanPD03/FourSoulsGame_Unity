@@ -99,7 +99,7 @@ public partial class GameManager
             if (src == null || (!owner.activeItems.Contains(diplopia) && !owner.passiveItems.Contains(diplopia))) return;
             MakeItemCopy(owner, diplopia, src);
         };
-        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindDiplopiaPick, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindDiplopiaPick, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(owner, first, true);
         ShowCardDecisionLocal(owner, first, KindDiplopiaPick, null, null, opts, CardDecisionOptionIds);
@@ -171,7 +171,7 @@ public partial class GameManager
         _cardDecision = new CardDecision
         {
             player = owner, card = cards[0], options = cards, kind = KindDeadBirdHand, swapTheirCount = vi,
-            deadline = Time.unscaledTime + CardDecisionTimeoutSeconds,
+            deadline = GameClock.Now + CardDecisionTimeoutSeconds,
             onPick = idx =>
             {
                 if (idx < 0 || idx >= cards.Count) return;

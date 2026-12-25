@@ -149,6 +149,7 @@ public class DiceRollerUI : MonoBehaviour
         // Si no hay sprites suficientes o sides>sprites, usaremos texto numérico
         bool useNumeric = diceFaceSprites == null || diceFaceSprites.Count < Mathf.Min(6, sides);
 
+        AudioManager.Play("dice_roll", 1f, 0.06f, 0.15f);
         // Pequeño shake
         if (windowRoot != null)
         {
@@ -171,6 +172,7 @@ public class DiceRollerUI : MonoBehaviour
         // Resultado final: el forzado (si vino uno) o uno al azar como siempre
         int result = forcedResult ?? UnityEngine.Random.Range(1, sides + 1);
         ApplyFace(result, useNumeric);
+        AudioManager.Play("dice_land", 1f, 0.03f, 0.1f);
 
         // Pop del resultado
         if (diceImage != null && diceImage.enabled)

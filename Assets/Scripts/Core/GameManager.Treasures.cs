@@ -224,6 +224,7 @@ public partial class GameManager
     private System.Collections.IEnumerator ShopCurseFlightRoutine(CardData card, Vector2 from, float delay)
     {
         yield return new WaitForSeconds(delay); // sale de entre el humo
+        AudioManager.Play(GameAudioHooks.SfxToDeck, 0.9f, 0.05f, 0.08f); // viaja al mazo
         RectTransform layer = animationLayer;
         if (layer == null && playerHandUI != null)
         {

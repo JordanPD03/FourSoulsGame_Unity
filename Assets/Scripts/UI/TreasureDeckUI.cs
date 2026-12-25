@@ -186,6 +186,7 @@ public class TreasureDeckUI : MonoBehaviour
             Debug.LogWarning($"[TreasureDeckUI] No se pudo comprar: {reason}");
             ShowFeedback(reason ?? "No se pudo comprar");
             AnimateInvalidPurchase();
+            GameManager.Instance.PlayDeniedFor();
             // Si falla la compra, restaurar el flag
             if (targetBoard != null)
             {

@@ -132,7 +132,7 @@ public partial class GameManager
         float waited = 0f;
         while ((Chain.IsRunning || _pendingDamageReplacements > 0 || IsCardDecisionOpen) && waited < 90f)
         {
-            waited += Time.unscaledDeltaTime;
+            waited += GameClock.DeltaTime;
             yield return null;
         }
         if (isInCombat) EndCombat(monsterDefeated: false, playerDefeated: false);

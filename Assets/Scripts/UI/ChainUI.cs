@@ -104,6 +104,7 @@ public class ChainUI : MonoBehaviour
 
     // Selección de eslabón (cartas de cancelar)
     private bool _selecting;
+    public bool IsSelecting => _selecting;
     private Action<int> _onLinkChosen;
 
     private static Sprite s_chainSprite;

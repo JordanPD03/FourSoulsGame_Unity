@@ -422,7 +422,7 @@ public partial class GameManager
             if (src == null || (!owner.activeItems.Contains(clay) && !owner.passiveItems.Contains(clay))) return;
             MakeClayCopy(owner, clay, src);
         };
-        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindModelingClay, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindModelingClay, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(owner, first, true);
         ShowCardDecisionLocal(owner, first, KindModelingClay, null, null, opts, CardDecisionOptionIds);

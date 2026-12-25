@@ -227,6 +227,7 @@ public class TreasureShopManager : MonoBehaviour
         else
         {
             ShowFeedback(reason ?? "No se pudo comprar del mazo");
+            GameManager.Instance.PlayDeniedFor();
         }
     }
 

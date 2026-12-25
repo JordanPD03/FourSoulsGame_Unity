@@ -81,6 +81,8 @@ public partial class NetworkGameBridge : NetworkBehaviour
         {
             NetworkManager.OnClientConnectedCallback += HandleClientConnected;
             NetworkManager.OnClientDisconnectCallback += Server_HandleClientDisconnectedRematch;
+            NetworkManager.OnClientDisconnectCallback += Server_HandleClientDisconnectedInGame;
+            Server_ReadPendingLoad();
 
             var gm = GameManager.Instance;
             if (gm != null)
@@ -95,13 +97,22 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
                 // Recortar a la cantidad de jugadores elegida en NetworkBootstrap antes de
                 // arrancar nada (afecta cuántos índices de jugador hay para asignar).
-                gm.TrimPlayersTo(NetworkBootstrap.DesiredPlayerCount);
+                gm.TrimPlayersTo(_loadSnap != null ? _loadSnap.players.Count : NetworkBootstrap.DesiredPlayerCount);
                 // En red, esto ya no dispara CharacterSelectionUI (ver GameManager.InitializeGame).
                 gm.InitializeGame();
             }
 
-            // El host siempre es el primer jugador
-            AssignPlayerIndex(NetworkManager.ServerClientId);
+            if (_loadSnap != null) Server_BeginLoadMode(); // partida guardada: cada uno vuelve a su asiento (por el ID de su PC)
+            else
+            {
+                // El host siempre es el primer jugador
+                AssignPlayerIndex(NetworkManager.ServerClientId);
+                Server_RegisterMachine(NetworkManager.ServerClientId, SaveFiles.MachineId);
+            }
+        }
+        else
+        {
+            RegisterMachineServerRpc(SaveFiles.MachineId); // el servidor reconoce esta PC (guardados / reconexión)
         }
     }
 
@@ -111,6 +122,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         {
             NetworkManager.OnClientConnectedCallback -= HandleClientConnected;
             NetworkManager.OnClientDisconnectCallback -= Server_HandleClientDisconnectedRematch;
+            NetworkManager.OnClientDisconnectCallback -= Server_HandleClientDisconnectedInGame;
         }
         UnsubscribeAllMirrors();
         base.OnNetworkDespawn();
@@ -119,7 +131,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void Update()
     {
         // Atajo para pruebas rápidas: barra espaciadora termina el turno (si es el mío).
-        if (Input.GetKeyDown(KeyCode.Space) && !ChatUI.IsTyping && NetworkPrototypeHelper.IsMyTurn() && GameManager.Instance != null && !GameManager.Instance.WarnIfAttackBlocksEndTurn())
+        if (Input.GetKeyDown(KeyCode.Space) && !ChatUI.IsTyping && !GameClock.Paused && !PauseMenuUI.IsOpen && NetworkPrototypeHelper.IsMyTurn() && GameManager.Instance != null && !GameManager.Instance.WarnIfAttackBlocksEndTurn())
         {
             if (NetworkPrototypeHelper.IsRemoteClient)
             {
@@ -138,7 +150,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // cualquier otra carta con objetivo por el resto de la partida.
         if (IsServer && _pendingTargetPlay != null)
         {
-            _pendingTargetPlay.elapsedSeconds += Time.unscaledDeltaTime;
+            _pendingTargetPlay.elapsedSeconds += GameClock.DeltaTime;
             if (_pendingTargetPlay.elapsedSeconds > PendingTargetPlayTimeoutSeconds)
             {
                 Debug.LogWarning($"[NetworkGameBridge][DIAG] Selección de objetivo pendiente (jugador {_pendingTargetPlay.playerIndex}) expiró sin respuesta (probable cancelación local); se libera para no bloquear futuras jugadas.");
@@ -152,7 +164,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // se entera.
         if (IsServer && _pendingItemActivation != null)
         {
-            _pendingItemActivation.elapsedSeconds += Time.unscaledDeltaTime;
+            _pendingItemActivation.elapsedSeconds += GameClock.DeltaTime;
             if (_pendingItemActivation.elapsedSeconds > PendingItemActivationTimeoutSeconds)
             {
                 Debug.LogWarning($"[NetworkGameBridge][DIAG] Activación de objeto pendiente (jugador {_pendingItemActivation.playerIndex}) expiró sin respuesta (probable cancelación local); se libera.");
@@ -165,7 +177,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // de un objeto multi-habilidad (ej: The Bone).
         if (IsServer && _pendingAbilityActivation != null)
         {
-            _pendingAbilityActivation.elapsedSeconds += Time.unscaledDeltaTime;
+            _pendingAbilityActivation.elapsedSeconds += GameClock.DeltaTime;
             if (_pendingAbilityActivation.elapsedSeconds > PendingItemActivationTimeoutSeconds)
             {
                 Debug.LogWarning($"[NetworkGameBridge][DIAG] Activación de habilidad pendiente (jugador {_pendingAbilityActivation.playerIndex}) expiró sin respuesta (probable cancelación local); se libera.");
@@ -180,7 +192,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // otro ataque al mazo de monstruos por el resto de la partida.
         if (IsServer && _pendingDeckOverlay != null)
         {
-            _pendingDeckOverlay.elapsedSeconds += Time.unscaledDeltaTime;
+            _pendingDeckOverlay.elapsedSeconds += GameClock.DeltaTime;
             if (_pendingDeckOverlay.elapsedSeconds > PendingDeckOverlayTimeoutSeconds)
             {
                 Debug.LogWarning($"[NetworkGameBridge][DIAG] Colocación de overlay del mazo de monstruos expiró sin respuesta; se libera para no bloquear futuros ataques al mazo.");
@@ -240,12 +252,15 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     private void HandleClientConnected(ulong clientId)
     {
+        // Cargando un guardado o partida ya en curso (reconexión): el asiento se decide cuando llega el ID de su PC
+        if (_loadSnap != null || _gameRunning) return;
         AssignPlayerIndex(clientId);
     }
 
     private void AssignPlayerIndex(ulong clientId)
     {
         if (clientIdToPlayerIndex.ContainsKey(clientId)) return;
+        if (_gameRunning) return; // partida en curso: solo vuelve quien se desconectó (ver Server_RegisterMachine)
 
         var gm = GameManager.Instance;
         int maxPlayers = gm != null ? gm.GetAllPlayers().Count : 4;
@@ -398,6 +413,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // reflejarían dos veces (una por el mirror, otra porque el cliente corrió su
         // propio ContinueGameSetup de forma independiente y determinista).
         SubscribeGameplayMirrors();
+        StartCoroutine(Server_AutosaveWhenIdle()); // primer guardado de la partida (el primer turno empezó antes de suscribirse)
         SendChatHistory(); // el registro del reparto inicial (habitación, primer turno...) no pasaba por los mirrors: se manda entero
     }
 
@@ -637,6 +653,8 @@ public partial class NetworkGameBridge : NetworkBehaviour
     {
         var gm = GameManager.Instance;
         if (gm == null) return;
+        _gameRunning = true;
+        gm.OnTurnStartingForSave += Server_OnTurnStartingForSave;
         gm.OnPhaseChanged += Server_OnPhaseChanged;
         gm.OnPlayerTurnChanged += Server_OnPlayerTurnChanged;
         gm.OnCardDrawn += Server_OnCardDrawn;
@@ -721,6 +739,8 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnFamineCountsChanged += Server_OnFamineCountsChanged;
         gm.OnSocialGoalsChanged += Server_OnSocialGoalsChanged;
         gm.OnGameLog += Server_OnGameLog;
+        gm.OnActionDenied += Server_OnActionDenied;
+        gm.OnCoinsPaid += Server_OnCoinsPaid;
         gm.OnMirrorBuffChanged += Server_OnMirrorBuffChanged;
         gm.OnRoomDeniedPulse += Server_OnRoomDeniedPulse;
         gm.OnHandToHandFlight += Server_OnHandToHandFlight;
@@ -815,6 +835,9 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnFamineCountsChanged -= Server_OnFamineCountsChanged;
         gm.OnSocialGoalsChanged -= Server_OnSocialGoalsChanged;
         gm.OnGameLog -= Server_OnGameLog;
+        gm.OnActionDenied -= Server_OnActionDenied;
+        gm.OnTurnStartingForSave -= Server_OnTurnStartingForSave;
+        gm.OnCoinsPaid -= Server_OnCoinsPaid;
         gm.OnMirrorBuffChanged -= Server_OnMirrorBuffChanged;
         gm.OnRoomDeniedPulse -= Server_OnRoomDeniedPulse;
         gm.OnHandToHandFlight -= Server_OnHandToHandFlight;
@@ -2002,6 +2025,24 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     // ---------------- Chat: registro de la partida, mensajes y dar monedas
 
+    private void Server_OnCoinsPaid(PlayerData p) { if (IsServer && IsSpawned && p != null) CoinsPaidClientRpc(p.playerId); }
+
+    [ClientRpc]
+    private void CoinsPaidClientRpc(int playerIndex)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.Network_MirrorCoinsPaid(playerIndex);
+    }
+
+    private void Server_OnActionDenied(int playerIndex) { if (IsServer && IsSpawned) ActionDeniedClientRpc(playerIndex); }
+
+    [ClientRpc]
+    private void ActionDeniedClientRpc(int playerIndex)
+    {
+        if (IsServer || LocalPlayerIndex != playerIndex) return;
+        AudioManager.Play(GameManager.SfxDenied, 0.8f, 0f, 0.25f);
+    }
+
     private void Server_OnGameLog(string line) { if (IsServer && IsSpawned) GameLogClientRpc(line); }
 
     [ClientRpc]
@@ -2987,7 +3028,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void LocalHintClientRpc(string message, ClientRpcParams rpcParams = default)
     {
         if (IsServer) return;
-        GameManager.Instance.ShowLocalHint(message);
+        GameManager.Instance.DenyHint(message); // es un "no puedes hacer eso" para este jugador: suena el buzz
     }
 
     /// <summary>Diplopia: el objeto pasa a ser copia de srcCardId (o deja de serlo con -1).</summary>
@@ -3297,6 +3338,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // Overlay propio (no depende de CharacterSelectionUI) para el mensaje de "esperando
         // a que los demás elijan personaje" — así se ve seguro, pase lo que pase con el
         // panel de selección original.
+        if (DrawSaveMessages()) return;
         if (_awaitingOtherPlayersCharacterChoice)
         {
             DrawCenterMessage("Esperando a que los demás jugadores elijan su personaje...");

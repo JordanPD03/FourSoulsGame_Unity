@@ -96,6 +96,7 @@ public partial class GameManager
     /// <summary>Solo visual: la carta vuela de un mazo a su descarte (mode 0) o del descarte a su mazo (mode 1).</summary>
     internal System.Collections.IEnumerator PileFlightRoutine(int mode, CardData card, CardType? pileType = null)
     {
+        if (mode == 1) AudioManager.Play(GameAudioHooks.SfxToDeck, 0.9f, 0.05f, 0.08f); // vuelve al mazo
         RectTransform layer = animationLayer;
         if (layer == null && playerHandUI != null)
         {
@@ -269,7 +270,7 @@ public partial class GameManager
         CardData chosen = null; bool got = false;
         BeginLootDiscardSelection(player, c => { chosen = c; got = true; }, 1, promptKind);
         float elapsed = 0f;
-        while (!got && awaitingLootDiscardSelection && elapsed < 30f) { elapsed += Time.unscaledDeltaTime; yield return null; }
+        while (!got && awaitingLootDiscardSelection && elapsed < 30f) { elapsed += GameClock.DeltaTime; yield return null; }
         if (!got)
         {
             OnLootDiscardSelectionTimedOut?.Invoke(player);
@@ -389,7 +390,7 @@ public partial class GameManager
             // Que termine el vuelo de descarte (y se actualice la pila) ANTES de lootear: si no, ambas animaciones se pisan
             yield return new WaitForSeconds(slideDuration + 0.3f);
             float wait = 0f;
-            while (ShouldSuppressDiscardVisuals(CardType.Loot) && wait < 3f) { wait += Time.unscaledDeltaTime; yield return null; }
+            while (ShouldSuppressDiscardVisuals(CardType.Loot) && wait < 3f) { wait += GameClock.DeltaTime; yield return null; }
         }
         GiveLootCards(player, 1);
     }

@@ -54,7 +54,7 @@ public partial class GameManager
         var chosenList = new System.Collections.Generic.List<CardData>();
         BeginLootDiscardSelection(player, sel => { if (sel != null && !chosenList.Contains(sel)) chosenList.Add(sel); }, n);
         float elapsed = 0f, timeout = 30f + 10f * (n - 1);
-        while (awaitingLootDiscardSelection && elapsed < timeout) { elapsed += UnityEngine.Time.unscaledDeltaTime; yield return null; }
+        while (awaitingLootDiscardSelection && elapsed < timeout) { elapsed += GameClock.DeltaTime; yield return null; }
         if (awaitingLootDiscardSelection) OnLootDiscardSelectionTimedOut?.Invoke(player);
         awaitingLootDiscardSelection = false;
         lootSelectionPlayer = null;
@@ -85,7 +85,7 @@ public partial class GameManager
         }
         yield return new UnityEngine.WaitForSeconds(slideDuration + 0.3f);
         float wait = 0f;
-        while (ShouldSuppressDiscardVisuals(CardType.Loot) && wait < 3f) { wait += UnityEngine.Time.unscaledDeltaTime; yield return null; }
+        while (ShouldSuppressDiscardVisuals(CardType.Loot) && wait < 3f) { wait += GameClock.DeltaTime; yield return null; }
     }
 
     // ---------------------------------------------------------------- Lote C: Delirium, Dark One, Death, Dank Globin
@@ -306,7 +306,7 @@ public partial class GameManager
                 // Espera a que la animación del tesoro anterior (revelado grande + vuelo al tablero) termine del todo
                 yield return new WaitForSeconds(0.3f);
                 float w = 0f;
-                while (TreasureRevealActive && w < 12f) { w += Time.unscaledDeltaTime; yield return null; }
+                while (TreasureRevealActive && w < 12f) { w += GameClock.DeltaTime; yield return null; }
                 yield return new WaitForSeconds(0.25f);
                 if (_treasureQueue.Count == 0) break;
                 var next = _treasureQueue[0];

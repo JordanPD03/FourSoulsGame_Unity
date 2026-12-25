@@ -160,6 +160,11 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
         bool isDouble = (now - lastClickTime) <= doubleClickThreshold;
         lastClickTime = now;
 
+        // Doble clic en una carta de Loot que ahora no se puede jugar: buzz
+        if (isDouble && cardData != null && cardData.cardType == CardType.Loot && GameManager.Instance != null
+            && !NetworkPrototypeHelper.CanPlayLootNow() && !GameManager.Instance.IsAwaitingLootDiscardSelection() && !GameManager.Instance.IsAwaitingItemDiscardSelection())
+            GameManager.Instance.PlayDeniedFor();
+
         // Si doble click y es Loot, intentar jugarla inmediatamente (si es legal)
         if (isDouble && cardData != null && cardData.cardType == CardType.Loot && GameManager.Instance != null
             && NetworkPrototypeHelper.CanPlayLootNow())

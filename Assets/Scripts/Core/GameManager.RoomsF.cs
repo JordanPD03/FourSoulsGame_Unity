@@ -151,12 +151,12 @@ public partial class GameManager
         if (tax <= 0 || NetworkPrototypeHelper.IsRemoteClient) return false;
         if (p.coins < tax)
         {
-            ShowLocalHint($"Tax for the Mighty: necesitas {tax}¢ para atacar");
+            DenyHint($"Tax for the Mighty: necesitas {tax}¢ para atacar", p);
             if (RoomUI.Instance != null) RoomUI.Instance.PulseDenied(); // pulso rojo sobre la habitación: por eso no puede atacar
             OnRoomDeniedPulse?.Invoke();
             return true;
         }
-        ChangePlayerCoins(p, -tax);
+        PayCoins(p, tax);
         foreach (var o in PlayersInTurnOrder()) if (o != null && o != p) ChangePlayerCoins(o, 2);
         return false;
     }
@@ -241,7 +241,7 @@ public partial class GameManager
             bool done = false;
             BeginItemPick(p, opts, i => { pick = opts[i >= 0 && i < opts.Count ? i : Random.Range(0, opts.Count)].Value; done = true; }, KindShadowOfWar);
             float w = 0f;
-            while (!done && w < 90f) { w += Time.unscaledDeltaTime; yield return null; }
+            while (!done && w < 90f) { w += GameClock.DeltaTime; yield return null; }
             if (pick == null) pick = opts[0].Value;
         }
         if (pick != null && (p.activeItems.Contains(pick) || p.passiveItems.Contains(pick)))

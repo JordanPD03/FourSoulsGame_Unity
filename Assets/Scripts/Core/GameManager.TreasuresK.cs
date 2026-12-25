@@ -59,7 +59,7 @@ public partial class GameManager
             // Una a la vez: esperar a que la carta nueva termine de revelarse y de volar al tablero antes de la siguiente
             yield return new WaitForSeconds(0.3f);
             float w = 0f;
-            while (TreasureRevealActive && w < 8f) { w += Time.unscaledDeltaTime; yield return null; }
+            while (TreasureRevealActive && w < 8f) { w += GameClock.DeltaTime; yield return null; }
             yield return new WaitForSeconds(1.0f);
         }
     }
@@ -97,7 +97,7 @@ public partial class GameManager
             int s = shopSlots[i - opts.Count];
             if (shopRevealed != null && s < shopRevealed.Count && shopRevealed[s] != null) DiscardShopSlot(s);
         };
-        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindD20Item, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindD20Item, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(owner, first, true);
         ShowCardDecisionLocal(owner, first, KindD20Item, null, null, opts, CardDecisionOptionIds);

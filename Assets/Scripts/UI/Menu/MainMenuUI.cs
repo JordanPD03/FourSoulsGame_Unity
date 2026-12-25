@@ -15,7 +15,7 @@ public class MainMenuUI : MonoBehaviour
     [Tooltip("Escena de la partida que se carga al pulsar Jugar")]
     public string gameSceneName = "MainScene";
 
-    private RectTransform _mainGroup, _optionsGroup, _playGroup, _hostGroup, _joinGroup, _ipGroup, _current;
+    private RectTransform _mainGroup, _optionsGroup, _playGroup, _hostGroup, _joinGroup, _ipGroup, _loadGroup, _current;
 
     // Lista de salas LAN (pantalla Unirse)
     private const int MaxRoomRows = 4;
@@ -122,9 +122,15 @@ public class MainMenuUI : MonoBehaviour
 
         // Jugar → Hostear sala / Unirse a sala
         _playGroup = NewScreen(root, "JUGAR");
-        AddOption(_playGroup, "Hostear sala", 0.43f, () => SwitchTo(_hostGroup), 480f);
-        AddOption(_playGroup, "Unirse a sala", 0.345f, () => SwitchTo(_joinGroup), 480f);
-        AddOption(_playGroup, "Volver", 0.26f, () => SwitchTo(_mainGroup));
+        AddOption(_playGroup, "Hostear sala", 0.45f, () => SwitchTo(_hostGroup), 480f);
+        AddOption(_playGroup, "Cargar partida", 0.375f, () => SwitchTo(_loadGroup), 520f);
+        AddOption(_playGroup, "Unirse a sala", 0.30f, () => SwitchTo(_joinGroup), 480f);
+        AddOption(_playGroup, "Volver", 0.225f, () => SwitchTo(_mainGroup));
+
+        // Cargar partida → lista de guardados (el host la abre y espera a que entren todos los de esa partida)
+        _loadGroup = NewScreen(root, "CARGAR PARTIDA");
+        BuildSaveTable(_loadGroup);
+        AddOption(_loadGroup, "Volver", 0.08f, () => SwitchTo(_playGroup));
 
         // Hostear → configuración de la sala (por ahora: cantidad de jugadores)
         _hostGroup = NewScreen(root, "CONFIGURAR SALA");
@@ -156,13 +162,16 @@ public class MainMenuUI : MonoBehaviour
         // Panel de opciones (mismo estilo)
         _optionsGroup = NewScreen(root, "OPCIONES");
         TMP_Text fullscreenLabel = null;
-        fullscreenLabel = AddOption(_optionsGroup, FullscreenText(), 0.43f, () =>
+        fullscreenLabel = AddOption(_optionsGroup, FullscreenText(), 0.445f, () =>
         {
             Screen.fullScreen = !Screen.fullScreen;
             // el cambio se aplica al terminar el frame: se muestra el valor que va a quedar
             if (fullscreenLabel != null) fullscreenLabel.text = FullscreenText(!Screen.fullScreen);
         });
-        AddOption(_optionsGroup, "Volver", 0.33f, () => SwitchTo(_mainGroup));
+        // Volumen: barra de 0% a 100% en pasos de 10% (cada paso suena "click")
+        AddVolumeRow(_optionsGroup, "Música", 0.375f, AudioManager.MusicVolume, AudioManager.SetMusicVolume);
+        AddVolumeRow(_optionsGroup, "Efectos", 0.275f, AudioManager.SfxVolume, AudioManager.SetSfxVolume);
+        AddOption(_optionsGroup, "Volver", 0.16f, () => SwitchTo(_mainGroup));
 
         // Fundido desde negro + entrada del logo y las opciones
         var fadeRt = NewRect("Fade", root, typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
@@ -178,6 +187,7 @@ public class MainMenuUI : MonoBehaviour
         if (leftHalf != null)
         {
             d = OpenSkullIntro(leftHalf, rightHalf, bgImg);
+            d = Mathf.Max(d, _introSoundsEnd); // el título sale cuando terminó el golpe de las cadenas (ballandchain)
             _fade.blocksRaycasts = true; // nada clickeable hasta que termine
             DOVirtual.DelayedCall(d + 0.6f, () => { if (!_leaving) _fade.blocksRaycasts = false; }).SetUpdate(true);
         }
@@ -185,6 +195,7 @@ public class MainMenuUI : MonoBehaviour
         var logoImgFade = logo.GetComponent<Image>();
         logoImgFade.color = new Color(1f, 1f, 1f, 0f);
         logoImgFade.DOFade(1f, 0.45f).SetDelay(d + 0.15f).SetUpdate(true);
+        DOVirtual.DelayedCall(d + 0.15f, () => AudioManager.PlayMusic(AudioManager.MenuTrack, 1.5f)).SetUpdate(true); // la música empieza con el título
         logo.localScale = Vector3.one * 0.85f;
         logo.DOScale(1f, 0.9f).SetEase(Ease.OutBack).SetDelay(d + 0.2f).SetUpdate(true);
         logo.DOAnchorPosY(10f, 2.4f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetDelay(d + 1.1f).SetUpdate(true); // flota suave
@@ -205,7 +216,24 @@ public class MainMenuUI : MonoBehaviour
             OpenJoinOnStart = false;
             DOVirtual.DelayedCall(d + 0.3f, () => SwitchTo(_joinGroup)).SetUpdate(true);
         }
+
+        // Aviso pendiente (p. ej. no se pudo abrir la sala): abajo, unos segundos
+        if (!string.IsNullOrEmpty(Notice))
+        {
+            var note = NewText(root, Notice, 30f);
+            Notice = null;
+            note.rectTransform.anchorMin = new Vector2(0.15f, 0.02f);
+            note.rectTransform.anchorMax = new Vector2(0.85f, 0.12f);
+            note.rectTransform.offsetMin = note.rectTransform.offsetMax = Vector2.zero;
+            note.textWrappingMode = TextWrappingModes.Normal;
+            note.color = new Color(1f, 0.55f, 0.5f, 0f);
+            note.DOFade(1f, 0.4f).SetDelay(d + 0.6f).SetUpdate(true);
+            note.DOFade(0f, 0.8f).SetDelay(d + 8f).SetUpdate(true);
+        }
     }
+
+    /// <summary>Mensaje que se muestra la próxima vez que se abre el menú.</summary>
+    public static string Notice;
 
     // ---- Dibujos laterales (parallax) ----
     private RawImage _doodles;
@@ -270,6 +298,8 @@ public class MainMenuUI : MonoBehaviour
 
     /// <summary>Calavera entera → tiembla → se parte y las mitades se deslizan a los lados → aparece el fondo abierto.
     /// Devuelve cuándo termina (segundos).</summary>
+    private float _introSoundsEnd;
+
     private float OpenSkullIntro(RectTransform left, RectTransform right, Image openBg)
     {
         // flotar 2s → tensarse (se juntan un poco y tiemblan, como una cuerda tirante) → se abren de golpe con rebote →
@@ -300,6 +330,13 @@ public class MainMenuUI : MonoBehaviour
             left.anchorMin = lMin - new Vector2(lx, 0f); left.anchorMax = lMax - new Vector2(lx, 0f);
             right.anchorMin = rMin + new Vector2(rx, 0f); right.anchorMax = rMax + new Vector2(rx, 0f);
         };
+        // Sonidos: cadenas que traquetean mientras tiembla (se corta al soltarse), se rompen al abrirse y golpean al llegar a su sitio
+        AudioSource rattle = null;
+        DOVirtual.DelayedCall(hold, () => rattle = AudioManager.PlayHandle("chains_rattle")).SetUpdate(true);
+        DOVirtual.DelayedCall(openAt, () => { AudioManager.StopHandle(rattle, 0.1f); AudioManager.Play("chains_break", 1f, 0f, 0f); }).SetUpdate(true);
+        DOVirtual.DelayedCall(settledAt, () => AudioManager.Play("ballandchainhit3", 1f, 0f, 0f)).SetUpdate(true);
+        _introSoundsEnd = settledAt + AudioManager.ClipLength("ballandchainhit3") - 0.1f;
+
         var openSeq = DOTween.Sequence().SetUpdate(true).SetDelay(hold);
         openSeq.Append(DOVirtual.Float(0f, -0.025f, tension, v => apply(v)).SetEase(Ease.InQuad));         // se tensa
         openSeq.Append(DOVirtual.Float(-0.025f, 1f, snap, v => apply(v)).SetEase(Ease.OutBack, 1.9f));    // se suelta de golpe
@@ -390,6 +427,63 @@ public class MainMenuUI : MonoBehaviour
         LoadGame();
     }
 
+    private static string VolumeText(string what, float v) => $"{what}: {Mathf.RoundToInt(v * 100f)}%";
+
+    /// <summary>Fila de volumen: texto "Música: 60%" y debajo una barra con 11 marcas (0..100%, de 10 en 10).</summary>
+    private void AddVolumeRow(RectTransform parent, string what, float y, float value, System.Action<float> set)
+    {
+        var label = NewText(parent, VolumeText(what, value), 46f);
+        label.rectTransform.anchorMin = label.rectTransform.anchorMax = new Vector2(0.5f, y);
+        label.rectTransform.sizeDelta = new Vector2(600f, 60f);
+
+        var root = NewRect("Slider_" + what, parent, typeof(Slider));
+        root.anchorMin = root.anchorMax = new Vector2(0.5f, y - 0.045f);
+        root.sizeDelta = new Vector2(460f, 22f);
+        var bg = NewRect("Background", root, typeof(CanvasRenderer), typeof(Image));
+        Stretch(bg);
+        bg.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.18f);
+        // marcas de cada 10%
+        for (int i = 0; i <= 10; i++)
+        {
+            var tick = NewRect("Tick" + i, root, typeof(CanvasRenderer), typeof(Image));
+            tick.anchorMin = tick.anchorMax = new Vector2(i / 10f, 0.5f);
+            tick.sizeDelta = new Vector2(3f, i % 5 == 0 ? 30f : 18f);
+            var ti = tick.GetComponent<Image>();
+            ti.color = new Color(1f, 1f, 1f, 0.45f);
+            ti.raycastTarget = false;
+        }
+        var fillArea = NewRect("FillArea", root);
+        Stretch(fillArea);
+        var fill = NewRect("Fill", fillArea, typeof(CanvasRenderer), typeof(Image));
+        fill.sizeDelta = Vector2.zero;
+        var fi = fill.GetComponent<Image>();
+        fi.color = new Color(1f, 0.84f, 0.2f, 0.9f);
+        fi.raycastTarget = false;
+        var handleArea = NewRect("HandleArea", root);
+        Stretch(handleArea);
+        var handle = NewRect("Handle", handleArea, typeof(CanvasRenderer), typeof(Image));
+        handle.sizeDelta = new Vector2(22f, 22f);
+        var hi = handle.GetComponent<Image>();
+        hi.color = Color.white;
+
+        var s = root.GetComponent<Slider>();
+        s.fillRect = fill;
+        s.handleRect = handle;
+        s.targetGraphic = hi;
+        s.direction = Slider.Direction.LeftToRight;
+        s.minValue = 0f; s.maxValue = 10f;
+        s.wholeNumbers = true;
+        s.value = Mathf.Round(value * 10f);
+        var nav = s.navigation; nav.mode = Navigation.Mode.None; s.navigation = nav;
+        s.onValueChanged.AddListener(v =>
+        {
+            float vol = v / 10f;
+            set(vol);
+            label.text = VolumeText(what, vol);
+            AudioManager.Play("click", 0.8f, 0f, 0.02f); // un click por cada nodo (con el volumen de efectos nuevo)
+        });
+    }
+
     private static string FullscreenText() => FullscreenText(Screen.fullScreen);
     private static string FullscreenText(bool on) => "Pantalla completa: " + (on ? "Sí" : "No");
 
@@ -403,6 +497,7 @@ public class MainMenuUI : MonoBehaviour
         img.color = new Color(1f, 1f, 1f, 0f); // invisible, pero recibe el mouse
         var btn = btnRt.GetComponent<Button>();
         btn.transition = Selectable.Transition.None;
+        btn.onClick.AddListener(() => AudioManager.Play("click", 0.8f, 0.03f));
         btn.onClick.AddListener(onClick);
 
         var text = NewText(btnRt, label, 54f);
@@ -421,6 +516,7 @@ public class MainMenuUI : MonoBehaviour
         var from = _current;
         _current = to;
         if (to == _joinGroup) { LanDiscovery.StartListening(); _roomsRefresh = 0f; RefreshRooms(); }
+        if (to == _loadGroup) RefreshSaves();
         else if (from == _joinGroup) LanDiscovery.StopListening();
         var fromCg = GroupOf(from);
         var toCg = GroupOf(to);
@@ -545,6 +641,131 @@ public class MainMenuUI : MonoBehaviour
         }
     }
 
+    // ---------------- Partidas guardadas ----------------
+
+    private const int MaxSaveRows = 5;
+    private class SaveRow { public RectTransform rt; public Image bg; public TMP_Text date, who, souls; public MenuRowHover hover; public SaveInfo info; public GameObject del; }
+    private readonly SaveRow[] _saveRows = new SaveRow[MaxSaveRows];
+    private TMP_Text _savesStatus;
+
+    private void BuildSaveTable(RectTransform parent)
+    {
+        const float width = 900f, rowH = 52f, headerH = 40f;
+        var table = NewRect("SaveTable", parent, typeof(CanvasRenderer), typeof(Image));
+        table.anchorMin = table.anchorMax = new Vector2(0.5f, 0.49f);
+        table.pivot = new Vector2(0.5f, 1f);
+        table.sizeDelta = new Vector2(width, headerH + rowH * MaxSaveRows + 16f);
+        var tableImg = table.GetComponent<Image>();
+        tableImg.color = new Color(0f, 0f, 0f, 0.55f);
+        tableImg.raycastTarget = false;
+
+        var header = NewRect("Header", table);
+        header.anchorMin = new Vector2(0f, 1f); header.anchorMax = new Vector2(1f, 1f);
+        header.pivot = new Vector2(0.5f, 1f);
+        header.sizeDelta = new Vector2(0f, headerH);
+        var grey = new Color(0.65f, 0.65f, 0.65f);
+        Cell(header, "Guardado", 0.02f, 0.36f, 24f, TextAlignmentOptions.Left).color = grey;
+        Cell(header, "Personaje", 0.36f, 0.76f, 24f, TextAlignmentOptions.Center).color = grey;
+        Cell(header, "Almas", 0.76f, 0.91f, 24f, TextAlignmentOptions.Center).color = grey;
+
+        for (int i = 0; i < MaxSaveRows; i++)
+        {
+            var row = new SaveRow();
+            row.rt = NewRect("Save_" + i, table, typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            row.rt.anchorMin = new Vector2(0f, 1f); row.rt.anchorMax = new Vector2(1f, 1f);
+            row.rt.pivot = new Vector2(0.5f, 1f);
+            row.rt.offsetMin = new Vector2(8f, 0f); row.rt.offsetMax = new Vector2(-8f, 0f);
+            row.rt.sizeDelta = new Vector2(-16f, rowH - 6f);
+            row.rt.anchoredPosition = new Vector2(0f, -(headerH + i * rowH));
+            row.bg = row.rt.GetComponent<Image>();
+            row.bg.color = new Color(1f, 1f, 1f, 0.06f);
+            var btn = row.rt.GetComponent<Button>();
+            btn.transition = Selectable.Transition.None;
+            var captured = row;
+            btn.onClick.AddListener(() => OnSaveClicked(captured));
+            row.date = Cell(row.rt, "", 0.015f, 0.36f, 26f, TextAlignmentOptions.Left);
+            row.who = Cell(row.rt, "", 0.36f, 0.76f, 24f, TextAlignmentOptions.Center);
+            row.souls = Cell(row.rt, "", 0.76f, 0.91f, 24f, TextAlignmentOptions.Center);
+            row.hover = row.rt.gameObject.AddComponent<MenuRowHover>();
+            row.hover.bg = row.bg;
+            row.hover.labels = new[] { row.date, row.who, row.souls };
+
+            // Borrar (con confirmación: un segundo clic)
+            var del = NewRect("Delete", row.rt, typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            del.anchorMin = new Vector2(0.93f, 0.1f); del.anchorMax = new Vector2(0.995f, 0.9f);
+            del.offsetMin = del.offsetMax = Vector2.zero;
+            del.GetComponent<Image>().color = new Color(0.6f, 0.1f, 0.1f, 0.5f);
+            var delText = NewText(del, "X", 28f);
+            Stretch(delText.rectTransform);
+            var delBtn = del.GetComponent<Button>();
+            delBtn.transition = Selectable.Transition.None;
+            delBtn.onClick.AddListener(() => OnSaveDelete(captured, delText));
+            row.del = del.gameObject;
+            row.rt.gameObject.SetActive(false);
+            _saveRows[i] = row;
+        }
+
+        _savesStatus = Cell(table, "", 0f, 1f, 28f, TextAlignmentOptions.Center);
+        _savesStatus.rectTransform.anchorMin = new Vector2(0f, 0f);
+        _savesStatus.rectTransform.anchorMax = new Vector2(1f, 1f);
+        _savesStatus.rectTransform.offsetMax = new Vector2(0f, -headerH);
+        _savesStatus.color = new Color(0.7f, 0.7f, 0.7f);
+    }
+
+    /// <summary>Nombre legible del personaje: "TheForgotten" → "The Forgotten".</summary>
+    private static string CharName(int ch) => System.Text.RegularExpressions.Regex.Replace(((CharacterType)ch).ToString(), "(?<=[a-z])(?=[A-Z])", " ");
+
+    private static string SaveTitle(SaveInfo s) => s.writeTime.ToString("dd-MM-yyyy HH:mm");
+
+    private void RefreshSaves()
+    {
+        var saves = SaveFiles.List();
+        for (int i = 0; i < MaxSaveRows; i++)
+        {
+            var row = _saveRows[i];
+            if (row == null) continue;
+            var s = i < saves.Count ? saves[i] : null;
+            row.info = s;
+            row.rt.gameObject.SetActive(s != null);
+            row.hover.ResetVisual();
+            if (s == null) continue;
+            row.date.text = SaveTitle(s);
+            // El personaje (y las almas) del jugador de esta PC; si esta PC no estaba en la partida, los de todos
+            var mine = s.snap.players.Find(p => p != null && !string.IsNullOrEmpty(p.machineId) && p.machineId == SaveFiles.MachineId);
+            if (mine != null)
+            {
+                row.who.text = CharName(mine.character);
+                row.souls.text = mine.souls.ToString();
+            }
+            else
+            {
+                var chars = new System.Collections.Generic.List<string>();
+                var souls = new System.Collections.Generic.List<string>();
+                foreach (var p in s.snap.players) { chars.Add(CharName(p.character)); souls.Add(p.souls.ToString()); }
+                row.who.text = string.Join(", ", chars);
+                row.souls.text = string.Join(" / ", souls);
+            }
+            var delText = row.del.GetComponentInChildren<TMP_Text>();
+            if (delText != null) delText.text = "X";
+        }
+        if (_savesStatus != null) _savesStatus.text = saves.Count == 0 ? "No hay partidas guardadas." : "";
+    }
+
+    private void OnSaveClicked(SaveRow row)
+    {
+        if (_leaving || row == null || row.info == null) return;
+        if (!NetworkBootstrap.RequestHostLoad(row.info.path)) { RefreshSaves(); return; }
+        LoadGame();
+    }
+
+    private void OnSaveDelete(SaveRow row, TMP_Text label)
+    {
+        if (_leaving || row == null || row.info == null) return;
+        if (label.text != "¿?") { label.text = "¿?"; return; } // primer clic: pide confirmar
+        SaveFiles.Delete(row.info.path);
+        RefreshSaves();
+    }
+
     private void OnRoomClicked(RoomRow row)
     {
         if (_leaving || row == null || row.room == null || !row.room.CanJoin) return;
@@ -564,7 +785,8 @@ public class MainMenuUI : MonoBehaviour
         if (_leaving) return;
         _leaving = true;
         _fade.blocksRaycasts = true;
-        _fade.DOFade(1f, 0.5f).SetUpdate(true).OnComplete(() => SceneManager.LoadScene(gameSceneName));
+        AudioManager.StopMusic(0.5f); // la música del menú se apaga con el fundido a negro; la del tablero entra sola al cargar
+        _fade.DOFade(1f, 0.55f).SetUpdate(true).OnComplete(() => SceneManager.LoadScene(gameSceneName));
     }
 
     private void OnQuit()
@@ -623,10 +845,15 @@ public class MenuOptionHover : MonoBehaviour, IPointerEnterHandler, IPointerExit
     public TMP_Text label;
     private static readonly Color Normal = Color.white;
     private static readonly Color Hover = new Color(1f, 0.84f, 0.2f);
+    private static float s_lastHoverY = float.NaN;
 
     public void OnPointerEnter(PointerEventData eventData)
     {
         if (label == null) return;
+        // Sonido al pasar por una opción: "option_up" si está más arriba que la anterior, "option_down" si está más abajo
+        float y = transform.position.y;
+        AudioManager.Play(!float.IsNaN(s_lastHoverY) && y > s_lastHoverY ? "option_up" : "option_down", 0.9f, 0.02f, 0.03f);
+        s_lastHoverY = y;
         Tint(Hover, 0.12f);
         var t = label.rectTransform;
         t.DOKill(true);

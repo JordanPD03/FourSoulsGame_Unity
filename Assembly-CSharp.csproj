@@ -50,6 +50,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Assets\Scripts\CardEffects\RollGainCoinsEffect.cs" />
+    <Compile Include="Assets\Scripts\Audio\GameAudioHooks.cs" />
     <Compile Include="Assets\Scripts\Data\CharacterDataSO.cs" />
     <Compile Include="Assets\Scripts\CardEffects\KillPlayerEffect.cs" />
     <Compile Include="Assets\Scripts\UI\DiscardBrowserUI.cs" />
@@ -72,6 +73,7 @@
     <Compile Include="Assets\Scripts\CardEffects\PreventNextDamageEffect.cs" />
     <Compile Include="Assets\Scripts\Targeting\MonsterOrPlayerBoardPicker.cs" />
     <Compile Include="Assets\Scripts\CardEffects\PokerChipEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.Save.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RoomDrawLootEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\TreasureIEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\EmpressEffect.cs" />
@@ -87,6 +89,7 @@
     <Compile Include="Assets\Scripts\CardEffects\BlankCardEffect.cs" />
     <Compile Include="Assets\Scripts\Camara\CameraController.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark02.cs" />
+    <Compile Include="Assets\Scripts\Core\Save\GameSnapshot.cs" />
     <Compile Include="Assets\Scripts\Targeting\DeckTargetBinder.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RoomActionEffect.cs" />
     <Compile Include="Assets\Scripts\UI\CardHover.cs" />
@@ -132,6 +135,7 @@
     <Compile Include="Assets\Scripts\UI\PlayerHandUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\SetRollValueEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DagazEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameClock.cs" />
     <Compile Include="Assets\Scripts\UI\AboveHandCanvas.cs" />
     <Compile Include="Assets\Scripts\Board\MonsterAuraFx.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\VertexJitter.cs" />
@@ -149,6 +153,7 @@
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\SkewTextExample.cs" />
     <Compile Include="Assets\Scripts\Networking\NetworkBootstrap.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\WarpTextExample.cs" />
+    <Compile Include="Assets\Scripts\Audio\UiClickSounds.cs" />
     <Compile Include="Assets\Scripts\UI\UIPulseBorder.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.MonstersD.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.GameLog.cs" />
@@ -183,6 +188,7 @@
     <Compile Include="Assets\Scripts\CardEffects\PreventDamageInstanceCapEffect.cs" />
     <Compile Include="Assets\Scripts\Data\CardDataSO.cs" />
     <Compile Include="Assets\Scripts\CardEffects\CambionConceptionEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\Save\SaveFiles.cs" />
     <Compile Include="Assets\Scripts\Items\ItemActivationType.cs" />
     <Compile Include="Assets\Scripts\UI\DeckRearrangeUI.cs" />
     <Compile Include="Assets\Scripts\UI\Board\BoardUIManager.cs" />
@@ -237,6 +243,7 @@
     <Compile Include="Assets\Scripts\CardEffects\FingerEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RerollOwnItemEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\ContractFromBelowEffect.cs" />
+    <Compile Include="Assets\Scripts\Audio\AudioManager.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.RoomsD.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\Benchmark03.cs" />
     <Compile Include="Assets\Scripts\CardEffects\AddShopSlotEffect.cs" />
@@ -252,6 +259,7 @@
     <Compile Include="Assets\Scripts\Core\GameManager.RoomsG.cs" />
     <Compile Include="Assets\Scripts\Items\ItemAbility.cs" />
     <Compile Include="Assets\Scripts\CardEffects\AllPlayersEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\WindowTitle.cs" />
     <Compile Include="Assets\Scripts\UI\CardPositionTracker.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Runes.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\DropdownSample.cs" />
@@ -294,6 +302,7 @@
     <Compile Include="Assets\Scripts\Targeting\TargetingTypes.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GrantExtraAttackEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.RoomsE.cs" />
+    <Compile Include="Assets\Scripts\Networking\NetworkGameBridge.Save.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresD.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GainCoinsEffect.cs" />
     <Compile Include="Assets\Scripts\Core\EffectStackManager.cs" />
@@ -309,6 +318,7 @@
     <Compile Include="Assets\Scripts\UI\PanelMinimizeUtil.cs" />
     <Compile Include="Assets\Scripts\Targeting\WorldTargetable.cs" />
     <Compile Include="Assets\Scripts\UI\TreasureDeckUI.cs" />
+    <Compile Include="Assets\Scripts\UI\PauseMenuUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\CheeseGraterEffect.cs" />
     <Compile Include="Assets\Scripts\Board\TreasureSlot.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RollModifierEffect.cs" />
@@ -326,6 +336,7 @@
     <None Include="Assets\TextMesh Pro\Shaders\TMPro_Mobile.cginc" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF SSD.shader" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF-Surface-Mobile.shader" />
+    <None Include="Assets\Resources\Audio\LEEME.txt" />
     <None Include="Assets\TextMesh Pro\Shaders\SDFFunctions.hlsl" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF-Surface.shader" />
     <None Include="Assets\TextMesh Pro\Sprites\EmojiOne Attribution.txt" />

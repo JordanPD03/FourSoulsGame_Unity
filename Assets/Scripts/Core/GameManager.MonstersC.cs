@@ -203,8 +203,8 @@ public partial class GameManager
             bool done = false;
             TargetSelection chosen = null;
             RequestTargetFor(active, source, allowed, sel => { chosen = sel; done = true; });
-            float deadline = Time.unscaledTime + 60f;
-            while (!done && Time.unscaledTime < deadline) yield return null;
+            float deadline = GameClock.Now + 60f;
+            while (!done && GameClock.Now < deadline) yield return null;
             if (chosen == null) yield break; // canceló: el resto del daño se pierde
             ApplyOneDamageToSelection(chosen);
             yield return new WaitForSeconds(0.35f);
@@ -302,7 +302,9 @@ public partial class GameManager
         for (int i = 0; i < all.Count && i < 30; i++)
         {
             if (all[i] == null || !mgr.IsSlotActive(i)) continue;
-            if (isInCombat && all[i] == combatSlot) continue;
+            // el espacio del combate solo cuenta como "atacado" si sigue teniendo monstruo: al matar a Peep su espacio queda vacío
+            // (el combate termina después de resolver su efecto) y es justo ahí donde va The Bloat
+            if (isInCombat && all[i] == combatSlot && all[i].HasMonster()) continue;
             if (emptyOnly && all[i].HasMonster()) continue;
             list.Add(i);
         }
@@ -345,7 +347,7 @@ public partial class GameManager
     private System.Collections.IEnumerator PlaceSearchedWhenFreed(string name, MonsterSlot slot, CardData dying)
     {
         float w = 0f;
-        while (w < 30f && slot != null && slot.HasMonster() && slot.CurrentMonster == dying) { w += Time.unscaledDeltaTime; yield return null; }
+        while (w < 30f && slot != null && slot.HasMonster() && slot.CurrentMonster == dying) { w += GameClock.DeltaTime; yield return null; }
         if (!MonsterDeckHas(name)) yield break;
         var all = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
         int si = all != null && slot != null ? all.IndexOf(slot) : -1;

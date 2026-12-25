@@ -979,10 +979,17 @@ public class MonsterSlot : MonoBehaviour
     /// <summary>
     /// Animación cuando el monstruo recibe daño
     /// </summary>
+    private float _lastDamageAnimAt = -10f;
+
     public void PlayTakeDamageAnimation()
     {
         var topObj = GetTopCardObject();
         if (topObj == null) return;
+        // Algunos efectos animan antes de aplicar el daño y DamageMonster vuelve a animar: un solo golpe por instancia de daño
+        if (Time.unscaledTime - _lastDamageAnimAt < 0.45f) return;
+        _lastDamageAnimAt = Time.unscaledTime;
+        if (GameAudioHooks.ExplosiveSourceNow()) GameAudioHooks.PlayExplosion(); // daño de una explosión
+        AudioManager.PlayAny(GameAudioHooks.MonsterGruntSfx, 1f, 0.05f, 0.05f);
 
         // Sacudida + destello rojo, blindados: siempre vuelven a la posición y color de reposo (aunque se encadenen golpes)
         SafeFx.Shake(topObj.transform, 0.3f, new Vector3(0.1f, 0.05f, 0f), 20);
@@ -998,6 +1005,7 @@ public class MonsterSlot : MonoBehaviour
     {
         var atkObj = GetTopCardObject();
         if (atkObj == null) return;
+        // (sin sonido propio: ya suena el daño que recibe el jugador)
 
         // Embestida blindada: vuelve siempre a su posición/rotación de reposo (antes, un ataque cortado a medias la dejaba corrida)
         SafeFx.Lunge(atkObj.transform, new Vector3(0.3f, 0f, 0f), -10f, 0.15f, 0.2f);
@@ -1037,6 +1045,9 @@ public class MonsterSlot : MonoBehaviour
     /// <summary>
     /// Animación cuando se coloca un monstruo en el slot: sale del mazo de Monstruos boca abajo, llega al espacio y se da vuelta.
     /// </summary>
+    /// <summary>Hasta este momento (Time.unscaledTime) las cartas que aparecen en los espacios no suenan (al cargar una partida).</summary>
+    public static float MuteRevealUntil;
+
     private void PlaySpawnAnimation()
     {
         if (monsterCardObject == null) return;
@@ -1049,7 +1060,14 @@ public class MonsterSlot : MonoBehaviour
         var sr = cardObj.GetComponent<SpriteRenderer>();
         if (sr == null) sr = cardObj.GetComponentInChildren<SpriteRenderer>();
         var obj = cardObj;
-        CardDealFx.Deal(cardObj.transform, sr, IsRoomSlot ? DeckType.Room : DeckType.Monster, () => { RecalcCollider(obj); afterDeal?.Invoke(); });
+        var dealt = CurrentMonster; // la carta que sale ahora del mazo
+        bool mute = Time.unscaledTime < MuteRevealUntil; // armando el tablero de un guardado: sin rugidos
+        CardDealFx.Deal(cardObj.transform, sr, IsRoomSlot ? DeckType.Room : DeckType.Monster, () =>
+        {
+            RecalcCollider(obj);
+            if (!IsRoomSlot && !mute) GameAudioHooks.PlayMonsterRevealed(dealt != null ? dealt : CurrentMonster); // ruge / maldición / evento / cofre
+            afterDeal?.Invoke();
+        });
     }
 
     /// <summary>Reajusta el collider de la carta a su tamaño final (tras la animación de entrada).</summary>

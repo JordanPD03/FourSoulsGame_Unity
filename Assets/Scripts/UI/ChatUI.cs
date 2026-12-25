@@ -328,6 +328,7 @@ public class ChatUI : MonoBehaviour
         var btn = go.GetComponent<Button>();
         btn.targetGraphic = bg;
         btn.onClick.AddListener(() => { Deselect(); SetOpen(!_open); if (_open) FocusInput(); });
+        AboveHandCanvas.Apply(go, 60); // el chat se puede usar con la partida en pausa (el aviso de pausa queda debajo)
         if (chatIcon == null) // sin icono: texto
         {
             var label = NewText(_button, "Label", 24f, Color.white, TextAlignmentOptions.Center);

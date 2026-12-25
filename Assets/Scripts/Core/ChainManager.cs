@@ -90,7 +90,7 @@ public class ChainManager
     /// <summary>Jugadores que deben pasar para cerrar una ventana ya abierta (todos los vivos). Si es null, solo los que pueden responder.</summary>
     public Func<List<PlayerData>> GetPassers = null;
     /// <summary>Reloj (inyectable para tests).</summary>
-    public Func<float> Now = () => Time.unscaledTime;
+    public Func<float> Now = () => GameClock.Now;
     /// <summary>Alguien está eligiendo un objetivo: la ventana no se cierra mientras tanto (lo provee GameManager).</summary>
     public Func<bool> IsSomeoneBusy = () => false;
     /// <summary>Si devuelve true tras resolver un eslabón, la resolución espera (p.ej. un efecto que necesita que el jugador elija algo, como Sleight of Hand).</summary>

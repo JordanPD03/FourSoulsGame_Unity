@@ -74,7 +74,7 @@ public partial class GameManager
         Network_MirrorDiscardingNotice(p, true); // el host, si no es quien descarta
         BeginLootDiscardSelection(p, sel => { if (sel != null && !chosenList.Contains(sel)) chosenList.Add(sel); }, max, 4);
         float elapsed = 0f, timeout = 60f;
-        while (awaitingLootDiscardSelection && !_lootDiscardFinishRequested && elapsed < timeout) { elapsed += Time.unscaledDeltaTime; yield return null; }
+        while (awaitingLootDiscardSelection && !_lootDiscardFinishRequested && elapsed < timeout) { elapsed += GameClock.DeltaTime; yield return null; }
         if (awaitingLootDiscardSelection && !_lootDiscardFinishRequested) OnLootDiscardSelectionTimedOut?.Invoke(p); // limpia la selección del cliente
         _lootDiscardFinishRequested = false;
         awaitingLootDiscardSelection = false; lootSelectionPlayer = null; onLootDiscardSelected = null; pendingLootSelectionCandidate = null;
@@ -101,7 +101,7 @@ public partial class GameManager
         if (chosenList.Count == 0) yield break;
         yield return new WaitForSeconds(slideDuration + 0.3f);
         float wait = 0f;
-        while (ShouldSuppressDiscardVisuals(CardType.Loot) && wait < 3f) { wait += Time.unscaledDeltaTime; yield return null; }
+        while (ShouldSuppressDiscardVisuals(CardType.Loot) && wait < 3f) { wait += GameClock.DeltaTime; yield return null; }
         GiveLootCards(p, chosenList.Count);
     }
 

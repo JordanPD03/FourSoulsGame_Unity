@@ -1,0 +1,78 @@
+SONIDOS DEL JUEGO
+=================
+
+Coloca los archivos (.wav, .ogg o .mp3) con EXACTAMENTE estos nombres (sin la extensión).
+Si falta alguno, simplemente no suena: se pueden ir agregando de a poco.
+
+Variantes al azar: además de "nombre", puedes poner "nombre_2", "nombre_3"... (hasta _9)
+y cada vez se elige uno distinto (p.ej. dice_roll, dice_roll_2, dice_roll_3).
+
+
+SFX/  (efectos cortos)
+---------------------
+dice_roll       al empezar a rodar un dado
+dice_land       cuando el dado cae y muestra el resultado
+card_draw       al robar / lootear una carta
+card_play       al jugar una carta de Loot
+item_use        al activar un objeto o habilidad
+cancel          cuando se cancela un efecto en la cadena
+pickup_penny_02 al ganar monedas
+coin_loss       al perder / pagar monedas
+Hurt_grunt (+_1, _2…, uno al azar) un jugador recibe daño
+heal            un jugador se cura
+Isaac_dies_new (+_1, _2…, uno al azar) un jugador muere
+attack          al declarar un ataque contra un monstruo
+monster_hit     un monstruo recibe daño
+monster_attack  un monstruo golpea
+monster_death   un monstruo muere (vuela al descarte)
+treasure        al ganar un tesoro (cuando se revela)
+purchase        al comprar en la tienda
+Dogma_angel_transform_end  al ganar un alma (de cualquier fuente)
+room            al entrar una habitación nueva
+turn_start      empieza el turno de otro jugador
+your_turn       empieza TU turno
+chat            llega un mensaje de otro jugador
+thumbs up       un jugador recibe un bufo (+tirada, +ataque, +vida temporal, turno/ataque/loot extra...)
+thumbs down     un jugador recibe un debufo (-tirada, -ataque, saltar turno, ataque obligatorio...)
+soul_heart      un jugador consigue una prevención de daño (escudo, prevenir N, reducir a 1...)
+error_buzz      una acción no permitida (no puede pasar el turno, atacar, comprar, jugar esa carta...)
+battery charge     un objeto se recarga (vuelve a estar listo)
+battery discharge  un objeto se gira al usarlo
+coininsert      un jugador paga monedas (compra, costo de objeto o habitación, impuesto)
+power up 4      intro de almas globales: subida mientras tiemblan (solo esa parte)
+superholy       intro de almas globales: cada carta revelada
+click           al pulsar una opción del menú principal; en la partida, al pasar el mouse y al hacer clic en botones y cartas
+boss explosions 0 / 1 / boss expolsions 2   daño por explosión (bombas, Troll Bombs, The Tower, Bob's Brain, Mr. Boom…), uno al azar
+option_up       al pasar el mouse a una opción que está MÁS ARRIBA que la anterior
+option_down     al pasar el mouse a una opción que está más abajo (o la primera)
+chains_rattle   intro del menú: mientras tiembla la calavera (se corta cuando se suelta)
+chains_break    intro del menú: cuando la calavera se parte
+ballandchainhit3  intro del menú: cuando las mitades llegan a su sitio (el título sale al terminar este sonido)
+
+
+Music/  (pistas largas, se repiten en bucle)
+--------------------------------------------
+tittle_theme    menú principal (empieza cuando aparece el título, después de la intro)
+Mudeth-Innocence-Glitched-_Basement_   durante la partida
+boss            mientras se pelea contra un jefe (vuelve a "game" al terminar)
+victory         pantalla de victoria (suena una vez)
+
+
+Volumen: Menú principal > Opciones > Música / Efectos (cada clic sube 20%).
+
+
+Añadidos:
+book page turn          al robar (lootear) una carta
+pickup_penny_02         ganar monedas: suena 1, 2, 3 o como máximo 4 veces seguidas según cuántas
+monster grunt*          un monstruo recibe daño (uno al azar de los 10)
+death burst small*      muere un monstruo común (al azar)
+death_burst_large_*     muere un jefe (al azar)
+power up 4 + choir      se revela un tesoro boca abajo (comprado del mazo o ganado): subida y coro al darse vuelta
+power up 7              comprar un objeto de la tienda
+menu_scroll             pasar el mouse por encima de botones y cartas (el clic sigue siendo "click")
+castleportcullis        empieza un ataque contra un jefe
+metaldooropen           termina un ataque contra un jefe
+door heavy open/close   empieza / termina un ataque contra un monstruo común
+slotspawn 0/1/2         recompensa de algo pagado con monedas o dando un objeto (Beggar, Slot Machine, Donation Machine...), al azar
+unlock                  se pasa a otra habitación
+blood bank touched      se paga vida por un efecto (Blood Donation, Devil Beggar, Guppy's Paw)

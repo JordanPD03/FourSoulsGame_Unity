@@ -84,7 +84,7 @@ public partial class GameManager
     private IEnumerator MonsterPreventRollFallback(System.Func<bool> isDone, System.Action apply)
     {
         float t = 0f;
-        while (!isDone() && t < 120f) { t += Time.unscaledDeltaTime; yield return null; }
+        while (!isDone() && t < 120f) { t += GameClock.DeltaTime; yield return null; }
         if (!isDone()) apply(); // la tirada nunca llegó: se aplica el daño original
     }
 
@@ -105,7 +105,7 @@ public partial class GameManager
     {
         var m = slot != null ? slot.GetMonsterData() : null;
         if (m == null || !m.cannotBeAttacked) return false;
-        if (hint) ShowLocalHint($"{m.cardName} no puede ser atacado");
+        if (hint) DenyHint($"{m.cardName} no puede ser atacado");
         return true;
     }
 
@@ -229,7 +229,7 @@ public partial class GameManager
         int[] order = null;
         BeginCardPick(chooser, opts, i => { order = TakePickListAnswer(); pick = i; }, KindDeeperMonster);
         float t = 0f;
-        while (!pick.HasValue && t < CardDecisionTimeoutSeconds + 5f) { t += Time.unscaledDeltaTime; yield return null; }
+        while (!pick.HasValue && t < CardDecisionTimeoutSeconds + 5f) { t += GameClock.DeltaTime; yield return null; }
         if (!pick.HasValue || pick.Value < 0 || order == null || order.Length == 0) yield break;
         var chosen = new List<CardData>();
         foreach (int idx in order)

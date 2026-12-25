@@ -40,7 +40,7 @@ public partial class GameManager
         _cardDecision = new CardDecision
         {
             player = owner, card = first, itemOptions = new List<KeyValuePair<PlayerData, CardData>>(), shopSlotOptions = slots,
-            onPick = m => { mask = m; answered = true; }, kind = KindRestock, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds
+            onPick = m => { mask = m; answered = true; }, kind = KindRestock, deadline = GameClock.Now + CardDecisionTimeoutSeconds
         };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(owner, first, true);
@@ -152,9 +152,9 @@ public partial class GameManager
             BroadcastVoteProgress(0, voters.Count);
             var me = GetPlayer(NetworkGameBridge.Instance.LocalPlayerIndex);
             if (me != null && voters.Contains(me)) BeginDetonatorVoteLocal(codes);
-            float end = Time.unscaledTime + DetonatorVoteSeconds;
+            float end = GameClock.Now + DetonatorVoteSeconds;
             int shown = 0;
-            while (_detVotes.Count < voters.Count && Time.unscaledTime < end)
+            while (_detVotes.Count < voters.Count && GameClock.Now < end)
             {
                 if (_detVotes.Count != shown) { shown = _detVotes.Count; BroadcastVoteProgress(shown, voters.Count); }
                 yield return null;
@@ -167,8 +167,8 @@ public partial class GameManager
             {
                 int before = _detVotes.Count;
                 BeginDetonatorVoteLocal(codes, v);
-                float end = Time.unscaledTime + DetonatorVoteSeconds;
-                while (_detVotes.Count == before && Time.unscaledTime < end) yield return null;
+                float end = GameClock.Now + DetonatorVoteSeconds;
+                while (_detVotes.Count == before && GameClock.Now < end) yield return null;
             }
         }
         BeginDetonatorVoteLocal(null); // cierra la votación aquí (y su aviso)
@@ -488,7 +488,7 @@ public partial class GameManager
             if (src == null) return;
             UsePlaceboCopiedAbility(owner, placebo, src);
         };
-        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindPlacebo, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindPlacebo, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(owner, first, true);
         ShowCardDecisionLocal(owner, first, KindPlacebo, null, null, opts, CardDecisionOptionIds);

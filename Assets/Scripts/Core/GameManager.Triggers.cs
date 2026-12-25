@@ -39,14 +39,19 @@ public partial class GameManager
         if (card.isPassive) player.passiveItems.Add(card);
         else player.activeItems.Add(card);
         OnItemGained?.Invoke(player, card);
+        OnTrinketGained?.Invoke(player, card);
         OnItemsChanged?.Invoke(player);
     }
+
+    /// <summary>Todos los procesos: un Trinket pasó al tablero como objeto (sonido).</summary>
+    public event Action<PlayerData, CardData> OnTrinketGained;
 
     internal void Network_MirrorItemGained(PlayerData player, CardData card)
     {
         if (player == null || card == null) return;
         var list = card.isPassive ? player.passiveItems : player.activeItems;
         if (!list.Exists(c => c != null && c.cardId == card.cardId && ReferenceEquals(c, card))) list.Add(card);
+        OnTrinketGained?.Invoke(player, card);
         OnItemsChanged?.Invoke(player);
     }
 
@@ -297,7 +302,7 @@ public partial class GameManager
         // Fase de robo terminada (ya en Acción), sin animación de robo en curso y sin cadena abierta
         while (waited < 20f && (currentPhase == GamePhase.Start || currentPhase == GamePhase.Draw || isDrawing || Chain.IsRunning))
         {
-            waited += Time.unscaledDeltaTime;
+            waited += GameClock.DeltaTime;
             yield return null;
         }
         yield return new WaitForSeconds(0.35f); // la carta recién robada ya está en la mano
@@ -344,7 +349,7 @@ public partial class GameManager
     internal void BeginCardDecision(PlayerData player, CardData card, Action<bool> onAnswer, int kind = 0)
     {
         if (player == null || card == null) { onAnswer?.Invoke(false); return; }
-        _cardDecision = new CardDecision { player = player, card = card, onAnswer = onAnswer, kind = kind, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = player, card = card, onAnswer = onAnswer, kind = kind, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(player, card, true);
         ShowCardDecisionLocal(player, card, kind);
@@ -356,7 +361,7 @@ public partial class GameManager
     {
         if (player == null || theirs == null || mine == null || theirs.Count == 0 || mine.Count == 0) { onPick?.Invoke(-1); return; }
         var all = new List<CardData>(theirs); all.AddRange(mine);
-        _cardDecision = new CardDecision { player = player, card = all[0], options = all, onPick = onPick, kind = 14, swapTheirCount = theirs.Count, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = player, card = all[0], options = all, onPick = onPick, kind = 14, swapTheirCount = theirs.Count, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(player, all[0], true);
         ShowCardDecisionLocal(player, all[0], 14, all, null, null, new[] { theirs.Count });
@@ -395,7 +400,7 @@ public partial class GameManager
     internal void BeginCardPick(PlayerData player, List<CardData> options, Action<int> onPick, int kind = 1)
     {
         if (player == null || options == null || options.Count == 0) { onPick?.Invoke(-1); return; }
-        _cardDecision = new CardDecision { player = player, card = options[0], options = options, onPick = onPick, kind = kind, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = player, card = options[0], options = options, onPick = onPick, kind = kind, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(player, options[0], true);
         ShowCardDecisionLocal(player, options[0], kind, options);
@@ -428,7 +433,7 @@ public partial class GameManager
     internal void BeginItemPick(PlayerData chooser, List<KeyValuePair<PlayerData, CardData>> options, Action<int> onPick, int kind)
     {
         if (chooser == null || options == null || options.Count == 0) { onPick?.Invoke(-1); return; }
-        _cardDecision = new CardDecision { player = chooser, card = options[0].Value, itemOptions = options, onPick = onPick, kind = kind, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = chooser, card = options[0].Value, itemOptions = options, onPick = onPick, kind = kind, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(chooser, options[0].Value, true);
         ShowCardDecisionLocal(chooser, options[0].Value, kind, null, null, options);
@@ -608,7 +613,7 @@ public partial class GameManager
     {
         if (chooser == null) { onPick?.Invoke(-1); return; }
         BuildChoiceSet(setId, extra, out _, out var labels, out _, out _);
-        _cardDecision = new CardDecision { player = chooser, card = null, onPick = onPick, kind = 4, choiceSetId = setId, choiceExtra = extra, options = null, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = chooser, card = null, onPick = onPick, kind = 4, choiceSetId = setId, choiceExtra = extra, options = null, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         _cardDecision.choiceCountCache = labels.Length;
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(chooser, null, true);
@@ -619,7 +624,7 @@ public partial class GameManager
     internal void BeginPlayerPick(PlayerData chooser, List<PlayerData> options, Action<int> onPick, int kind = 3)
     {
         if (chooser == null || options == null || options.Count == 0) { onPick?.Invoke(-1); return; }
-        _cardDecision = new CardDecision { player = chooser, card = null, playerOptions = options, onPick = onPick, kind = kind, deadline = Time.unscaledTime + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = chooser, card = null, playerOptions = options, onPick = onPick, kind = kind, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(chooser, null, true);
         ShowCardDecisionLocal(chooser, null, kind, null, options);
@@ -1109,7 +1114,7 @@ public partial class GameManager
     private void UpdateCardDecisionTimeout()
     {
         var d = _cardDecision;
-        if (d == null || Time.unscaledTime <= d.deadline) return;
+        if (d == null || GameClock.Now <= d.deadline) return;
         if (d.onPick != null) AnswerCardPick(d.player, -1); else AnswerCardDecision(d.player, false);
     }
 
@@ -1147,6 +1152,7 @@ public partial class GameManager
     /// <summary>Solo visual: una carta (dorso) sube desde el mazo y vuelve a bajar, metiéndose por debajo del mazo.</summary>
     private System.Collections.IEnumerator DeckTopToBottomFlightRoutine(DeckType deck)
     {
+        AudioManager.Play(GameAudioHooks.SfxToDeck, 0.9f, 0.05f, 0.08f); // se mete por debajo del mazo
         RectTransform layer = animationLayer;
         if (layer == null && playerHandUI != null)
         {

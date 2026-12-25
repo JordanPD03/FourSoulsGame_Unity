@@ -197,8 +197,9 @@ public partial class GameManager
         }
         yield return new WaitForSeconds(0.45f);
 
-        // 2) Tiemblan, brillan y se vuelven blancas (todas a la vez)
+        // 2) Tiemblan, brillan y se vuelven blancas (todas a la vez). Sonido: el comienzo de "power up 4" como subida de tensión
         const float charge = 1.4f;
+        var buildup = AudioManager.PlayHandle("power up 4");
         foreach (var rc in cards)
         {
             var sp = rc.sparks;
@@ -211,10 +212,13 @@ public partial class GameManager
             AcceleratingTremble(rc.root.transform, charge, rc.size.x * 0.035f, 7f); // temblor que empieza lento y se acelera
         }
         yield return new WaitForSeconds(charge);
+        AudioManager.StopHandle(buildup, 0.12f); // solo la parte que dura la carga
 
-        // 3) Se revelan de una en una (estallido de chispas)
-        foreach (var rc in cards)
+        // 3) Se revelan de una en una (estallido de chispas). "superholy" en cada una, mismo tono
+        for (int ci = 0; ci < cards.Count; ci++)
         {
+            var rc = cards[ci];
+            AudioManager.PlayPitched("superholy", 1f, 0.85f);
             rc.root.transform.localRotation = Quaternion.identity;
             yield return rc.root.transform.DOScaleX(0f, 0.12f).SetEase(Ease.InQuad).WaitForCompletion();
             rc.card.sprite = rc.front;

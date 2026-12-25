@@ -251,7 +251,7 @@ public partial class GameManager
         }
         switch (ability.costType)
         {
-            case ItemActivationCostType.PayCoins: ChangePlayerCoins(p, -ability.costAmount); break;
+            case ItemActivationCostType.PayCoins: PayCoins(p, ability.costAmount); break;
             case ItemActivationCostType.PayHealth: PayHealthCost(p, ability.costAmount, ability.healthCostCountsAsDamage); break;
         }
         PushRoomAbilityLink(p, room, abilityIndex, null);
@@ -341,8 +341,8 @@ public partial class GameManager
             bool busy = Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsDiceRolling || (ChainUI.Instance != null && ChainUI.Instance.IsActive)
                 || _deathPenaltyInProgress || RewardsStillShowing() || IsCardDecisionOpen || _charEffectBusy > 0
                 || (isInCombat && combatSlot != null && combatSlot.IsRoomSlot); // combatiendo contra Gus: se pregunta cuando termine ese combate
-            calm = busy ? 0f : calm + Time.unscaledDeltaTime;
-            waited += Time.unscaledDeltaTime;
+            calm = busy ? 0f : calm + GameClock.DeltaTime;
+            waited += GameClock.DeltaTime;
             yield return null;
         }
         if (_roomPrompt != prompt) yield break;
@@ -350,7 +350,7 @@ public partial class GameManager
         PauseTurnTimer();
         prompt.timerPaused = true;
         prompt.shown = true;
-        prompt.deadline = Time.unscaledTime + RoomPromptTimeoutSeconds;
+        prompt.deadline = GameClock.Now + RoomPromptTimeoutSeconds;
         OnRoomPromptChanged?.Invoke(prompt.player, true);
         if (RoomChangePromptUI.Instance != null)
         {
@@ -389,7 +389,7 @@ public partial class GameManager
     {
         var pr = _roomPrompt;
         if (pr != null && pr.player != null && pr.player.health <= 0) { CloseRoomPrompt(); return; } // murió con la consulta abierta: se mantiene la habitación
-        if (pr != null && pr.shown && Time.unscaledTime > pr.deadline) AnswerRoomChange(pr.player, false);
+        if (pr != null && pr.shown && GameClock.Now > pr.deadline) AnswerRoomChange(pr.player, false);
     }
 
     // ---------------------------------------------------------------- Operaciones masivas que usan los efectos de habitación
@@ -463,7 +463,7 @@ public partial class GameManager
         // Si se está revelando un tesoro (6: "gana un tesoro y lootea 1", recompensa de un monstruo...), primero termina esa animación
         yield return new WaitForSeconds(0.12f);
         float tw = 0f;
-        while ((TreasureRevealActive || _treasureGrantsPending > 0) && tw < 10f) { tw += Time.unscaledDeltaTime; yield return null; }
+        while ((TreasureRevealActive || _treasureGrantsPending > 0) && tw < 10f) { tw += GameClock.DeltaTime; yield return null; }
         s_lootDealCount++;
         try { yield return StartCoroutine(DealLootRoutineInner(targets, count)); }
         finally { s_lootDealCount = Mathf.Max(0, s_lootDealCount - 1); }
@@ -489,7 +489,7 @@ public partial class GameManager
             }
             yield return new WaitForSeconds(interval);
             float rw = 0f;
-            while (rw < 1.5f && isDrawing) { rw += Time.unscaledDeltaTime; yield return null; } // espera a que termine el vuelo antes de la siguiente ronda
+            while (rw < 1.5f && isDrawing) { rw += GameClock.DeltaTime; yield return null; } // espera a que termine el vuelo antes de la siguiente ronda
         }
     }
 
@@ -572,7 +572,7 @@ public partial class GameManager
         {
             yield return new WaitForSeconds(slideDuration + 0.25f);
             float waited = 0f;
-            while (waited < 3f && ShouldSuppressDiscardVisuals(CardType.Loot)) { waited += Time.unscaledDeltaTime; yield return null; }
+            while (waited < 3f && ShouldSuppressDiscardVisuals(CardType.Loot)) { waited += GameClock.DeltaTime; yield return null; }
             yield return new WaitForSeconds(0.2f);
         }
         foreach (var p in targets) if (p != null) OnHandCountChanged?.Invoke(p); // abanico de mini-cartas del tablero al día

@@ -33,18 +33,40 @@ public partial class GameManager
         if (!string.IsNullOrEmpty(message)) Debug.Log($"[Aviso] {message}");
     }
 
+    /// <summary>Servidor → el cliente de ese jugador: no se le permitió una acción (suena el buzz en su equipo).</summary>
+    public event System.Action<int> OnActionDenied;
+
+    /// <summary>
+    /// Acción no permitida: aviso en consola + sonido "error_buzz" para quien lo intentó ('who' null = el jugador local).
+    /// Si la comprobación corre en el servidor por la acción de un cliente, el buzz suena en el equipo de ese cliente.
+    /// </summary>
+    public void DenyHint(string message, PlayerData who = null)
+    {
+        ShowLocalHint(message);
+        PlayDeniedFor(who);
+    }
+
+    public void PlayDeniedFor(PlayerData who = null)
+    {
+        var me = LocalChatPlayer();
+        if (who == null || who == me) { AudioManager.Play(SfxDenied, 0.8f, 0f, 0.25f); return; }
+        if (!NetworkPrototypeHelper.IsRemoteClient) OnActionDenied?.Invoke(who.playerId);
+    }
+
+    public const string SfxDenied = "error_buzz";
+
     /// <summary>¿Hay un ataque en curso que impide terminar el turno? Muestra el aviso si es así.</summary>
     public bool WarnIfAttackBlocksEndTurn()
     {
         if (!isInCombat && !pvpInProgress)
         {
             var cur = GetCurrentPlayer();
-            if (MandatoryAttackBlocks(cur)) { ShowLocalHint(MandatoryAttackHint(cur) + " antes de pasar el turno"); return true; } // Ambush / Conquest
+            if (MandatoryAttackBlocks(cur)) { DenyHint(MandatoryAttackHint(cur) + " antes de pasar el turno", cur); return true; } // Ambush / Conquest
             if (!ForcedAttackBlocks(cur)) return false;
-            ShowLocalHint(ForcedAttackHint + " antes de pasar el turno"); // Monster Manual
+            DenyHint(ForcedAttackHint + " antes de pasar el turno", cur); // Monster Manual
             return true;
         }
-        ShowLocalHint(isInCombat ? "Estás atacando a un monstruo: termina el combate antes de pasar el turno" : "Estás atacando a un jugador: termina el ataque antes de pasar el turno");
+        DenyHint(isInCombat ? "Estás atacando a un monstruo: termina el combate antes de pasar el turno" : "Estás atacando a un jugador: termina el ataque antes de pasar el turno", GetCurrentPlayer());
         return true;
     }
     public int PlayerEvasion(PlayerData p) => CurrentPvpEvasion;
@@ -157,10 +179,10 @@ public partial class GameManager
     {
         float waited = 0f;
         yield return null;
-        while (waited < 60f && (_pendingDamageReplacements > 0 || Chain.IsRunning || IsCardDecisionOpen)) { waited += Time.unscaledDeltaTime; yield return null; }
+        while (waited < 60f && (_pendingDamageReplacements > 0 || Chain.IsRunning || IsCardDecisionOpen)) { waited += GameClock.DeltaTime; yield return null; }
         waited = 0f;
         yield return null;
-        while (waited < 90f && (_deathPenaltyInProgress || awaitingItemDiscardSelection || awaitingLootDiscardSelection)) { waited += Time.unscaledDeltaTime; yield return null; }
+        while (waited < 90f && (_deathPenaltyInProgress || awaitingItemDiscardSelection || awaitingLootDiscardSelection)) { waited += GameClock.DeltaTime; yield return null; }
     }
 
     // ---- Marca de "vena de enfado" sobre la carta del jugador atacado (todas las pantallas) ----

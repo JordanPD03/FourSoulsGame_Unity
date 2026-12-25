@@ -175,7 +175,7 @@ public partial class GameManager
     private IEnumerator RoomMonsterKilledRoutine(MonsterSlot slot, CardData gus)
     {
         float waited = 0f;
-        while (isInCombat && combatSlot == slot && waited < 15f) { waited += Time.unscaledDeltaTime; yield return null; } // que el combate lo vea muerto y termine
+        while (isInCombat && combatSlot == slot && waited < 15f) { waited += GameClock.DeltaTime; yield return null; } // que el combate lo vea muerto y termine
         RunWhenChainIdle(() =>
         {
             if (currentRoom == gus)

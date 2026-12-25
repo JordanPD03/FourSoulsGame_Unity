@@ -430,15 +430,20 @@ public class CardDataSO : ScriptableObject
         }
 
         // Asegurar que el nombre del asset coincida con el nombre de la carta
-        if (!string.IsNullOrEmpty(cardName) && name != cardName)
+        // (no en las copias "Pills! 2", "Dark Chest 2"..., que comparten nombre de carta; y nunca durante una importación:
+        // Unity no deja renombrar ahí y llenaba la consola de errores al agregar archivos al proyecto)
+        if (!string.IsNullOrEmpty(cardName) && name != cardName && !name.StartsWith(cardName) && name != "Chest Coins")
         {
             // Nota: esto solo funciona en el editor
             #if UNITY_EDITOR
-            string assetPath = UnityEditor.AssetDatabase.GetAssetPath(this);
-            if (!string.IsNullOrEmpty(assetPath))
+            if (UnityEditor.AssetDatabase.IsAssetImportWorkerProcess()) return;
+            var self = this;
+            UnityEditor.EditorApplication.delayCall += () =>
             {
-                UnityEditor.AssetDatabase.RenameAsset(assetPath, cardName);
-            }
+                if (self == null || self.name == self.cardName || string.IsNullOrEmpty(self.cardName)) return;
+                string assetPath = UnityEditor.AssetDatabase.GetAssetPath(self);
+                if (!string.IsNullOrEmpty(assetPath)) UnityEditor.AssetDatabase.RenameAsset(assetPath, self.cardName);
+            };
             #endif
         }
     }

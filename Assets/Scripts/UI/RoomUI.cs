@@ -38,6 +38,7 @@ public class RoomUI : MonoBehaviour
 
     private void Start() { TrySubscribe(); }
 
+
     private void Update()
     {
         if (!_subscribed) TrySubscribe();

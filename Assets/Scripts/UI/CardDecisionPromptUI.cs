@@ -44,7 +44,7 @@ public class CardDecisionPromptUI : MonoBehaviour
 
     private void Update()
     {
-        if (_waitDeadline > 0f && Time.unscaledTime > _waitDeadline) { _waitDeadline = 0f; Hide(); }
+        if (_waitDeadline > 0f && GameClock.Now > _waitDeadline) { _waitDeadline = 0f; Hide(); }
     }
 
     public void Show(CardData card, string title, string yesText, string noText, Action<bool> onAnswer)
@@ -77,7 +77,7 @@ public class CardDecisionPromptUI : MonoBehaviour
         SetCompact(false);
         _title.text = message;
         _rootImage.raycastTarget = false;
-        _waitDeadline = Time.unscaledTime + 40f;
+        _waitDeadline = GameClock.Now + 40f;
         SetCard(card);
         if (_pickRow != null) _pickRow.SetActive(false);
         if (_buttonsRow != null) _buttonsRow.SetActive(false);
@@ -94,7 +94,7 @@ public class CardDecisionPromptUI : MonoBehaviour
         SetCompact(true);
         _title.text = message;
         _rootImage.raycastTarget = false;
-        _waitDeadline = Time.unscaledTime + 40f;
+        _waitDeadline = GameClock.Now + 40f;
         if (_pickRow != null) _pickRow.SetActive(false);
         _cardImage.gameObject.SetActive(false);
         if (_buttonsRow != null) _buttonsRow.SetActive(false);

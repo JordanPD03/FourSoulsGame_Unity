@@ -96,7 +96,7 @@ public partial class GameManager
         float waited = 0f;
         while (waited < 30f && (_treasureQueueRunning || _treasureQueue.Count > 0 || TreasureRevealActive || Chain.IsRunning))
         {
-            waited += Time.unscaledDeltaTime;
+            waited += GameClock.DeltaTime;
             yield return null;
         }
         yield return new WaitForSeconds(0.4f);

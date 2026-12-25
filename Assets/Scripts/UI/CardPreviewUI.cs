@@ -44,6 +44,7 @@ public partial class CardPreviewUI : MonoBehaviour
     private CardUI currentSelectedCard;
     private MonsterSlot currentSelectedMonster;
     private bool isShowing = false;
+    public bool IsShowing => isShowing;
     public bool IsPreviewShowing => isShowing;
     /// <summary>Última carta abierta con ShowCardData (para saber si un aviso sigue mostrando la misma carta).</summary>
     public CardData LastShownData { get; private set; }
@@ -958,6 +959,7 @@ public partial class CardPreviewUI
             var currentP = GameManager.Instance != null ? GameManager.Instance.GetCurrentPlayer() : null;
             int localIdx = NetworkGameBridge.Instance != null ? NetworkGameBridge.Instance.LocalPlayerIndex : -999;
             Debug.LogWarning($"[CardPreviewUI][DIAG] OnUseClicked bloqueado por IsMyTurn()==false. currentPlayer={(currentP == null ? "null" : currentP.playerName + "#" + currentP.playerId)}, LocalPlayerIndex={localIdx}");
+            GameManager.Instance?.PlayDeniedFor();
             HidePreview();
             return;
         }
@@ -1282,6 +1284,7 @@ public partial class CardPreviewUI
             // Si falla la compra, restaurar el flag y mantener la preview abierta (no se cerró antes)
             targetBoard.SuppressItemRefresh(false);
             Debug.LogWarning($"[CardPreviewUI] Falló la compra en slot {slotIndex}: {reason}");
+            GameManager.Instance.PlayDeniedFor();
             // Feedback visual: pequeño shake del botón si sigue existiendo
             if (useButton != null && useButton.gameObject.activeInHierarchy)
             {
@@ -1484,6 +1487,7 @@ public partial class CardPreviewUI
 
         if (!gm.CanActivateItem(owner, item))
         {
+            gm.PlayDeniedFor();
             HidePreview();
             return;
         }

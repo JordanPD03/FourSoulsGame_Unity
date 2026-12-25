@@ -664,6 +664,15 @@ public class MonsterSlotManager : MonoBehaviour
     /// </summary>
     // Espacios ACTIVOS: el tablero ya trae los espacios hasta el máximo, pero solo los primeros están en uso; expandir activa el siguiente
     private int _activeSlotCount = -1;
+    /// <summary>Espacios en uso (los demás del tablero están vacíos esperando una expansión).</summary>
+    public int ActiveSlotCount => _activeSlotCount < 0 ? Mathf.Min(initialSlotCount, monsterSlots.Count) : _activeSlotCount;
+
+    /// <summary>Cargar partida: activa (o crea) espacios hasta tener 'count' en uso, sin robar monstruos.</summary>
+    public void SetActiveSlotCount(int count)
+    {
+        int guard = 0;
+        while (ActiveSlotCount < count && guard++ < 16) if (!AddMonsterSlot(false)) break;
+    }
 
     public bool AddMonsterSlot(bool fillWithMonster = true)
     {

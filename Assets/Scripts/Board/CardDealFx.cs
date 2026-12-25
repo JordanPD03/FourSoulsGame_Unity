@@ -45,6 +45,7 @@ public static class CardDealFx
         var to = DeckWorldPosition(deck);
         Sprite back = BackSprite(deck);
         if (!to.HasValue || back == null || front == null || height <= 0.0001f) { onDone?.Invoke(); return; }
+        AudioManager.Play(GameAudioHooks.SfxToDeck, 0.9f, 0.05f, 0.08f); // vuelve al mazo
         var fly = new GameObject("CardUndealFlight");
         var fsr = fly.AddComponent<SpriteRenderer>();
         fsr.sprite = front;

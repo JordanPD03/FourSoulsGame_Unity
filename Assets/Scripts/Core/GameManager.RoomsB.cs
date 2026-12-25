@@ -77,7 +77,7 @@ public partial class GameManager
     {
         if (p == null || CurrentRoomPassive != RoomPassive.MustAttackDeck || p.mustAttackDeck <= 0) return false;
         if (GetRemainingAttacks(p) - 1 >= p.mustAttackDeck) return false;
-        ShowLocalHint("Blind Rage: primero debes atacar el mazo de monstruos");
+        DenyHint("Blind Rage: primero debes atacar el mazo de monstruos", p);
         return true;
     }
 
