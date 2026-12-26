@@ -350,7 +350,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
             UpdateTimerText();
             EnsureTextRendering(timerText);
         }
-        SetSelectionTimerVisible(true);
+        SetSelectionTimerVisible(false); // sin tiempo límite: cada jugador elige cuando quiera (no se muestra el reloj)
 
         // Iniciar temporizador de selección (tras presentaciones)
         StartCoroutine(SelectionTimer());
@@ -730,12 +730,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
     {
         while (remainingTime > 0 && !isSelectionComplete)
         {
-            remainingTime -= Time.deltaTime;
-            UpdateTimerText();
-            if (selectionTurnTimerUI != null)
-            {
-                selectionTurnTimerUI.ExternalUpdate(remainingTime, selectionTimeLimit);
-            }
+            // Sin tiempo límite: el reloj no avanza ni se dibuja (nunca se elige al azar por tiempo)
             yield return null;
         }
         
@@ -768,7 +763,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
         }
         if (!timerText.gameObject.activeInHierarchy)
         {
-            Debug.LogWarning("[CharacterSelectionUI] timerText GameObject no está activo en la jerarquía");
+            return; // oculto (la selección no tiene tiempo): nada que actualizar
         }
         
         int seconds = Mathf.CeilToInt(remainingTime);

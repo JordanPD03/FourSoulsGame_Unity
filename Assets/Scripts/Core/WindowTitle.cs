@@ -4,12 +4,12 @@ using System.Runtime.InteropServices;
 using UnityEngine;
 
 /// <summary>
-/// Título de la ventana del juego en Windows: "The Binding of Isaac: Four Souls v1.0".
+/// Título de la ventana del juego en Windows: "The Binding of Isaac: Four Souls v1.1".
 /// El productName del proyecto va sin ":" (no vale en nombres de carpeta); la ventana sí muestra el título con ":".
 /// </summary>
 public class WindowTitle : MonoBehaviour
 {
-    public const string Title = "The Binding of Isaac: Four Souls v1.0";
+    public const string Title = "The Binding of Isaac: Four Souls v1.1";
 
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
     [DllImport("user32.dll")] private static extern IntPtr GetActiveWindow();

@@ -344,7 +344,7 @@ public partial class GameManager
     private void ResumeSavedTurn(int playerIndex, float timeRemaining)
     {
         currentPlayerIndex = playerIndex;
-        _endTurnTriggersFired = false; _endOfTurnResolving = false; _endTurnHandChecked = false;
+        _endTurnTriggersFired = false; _endOfTurnResolving = false; _endTurnHandChecked = false; _mustAttackPenaltyChecked = false;
         ChangePhase(GamePhase.Start);
         if (EffectStackManagerInstance != null) EffectStackManagerInstance.BeginTurnPriority();
         int purchases = _purchasesThisTurn; bool pity = _pityUsed;

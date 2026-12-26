@@ -2441,7 +2441,7 @@ public partial class GameManager : MonoBehaviour
     {
         NotifyTurnStartingForSave(playerIndex); // autoguardado silencioso (antes de cualquier efecto del turno)
         ShopCursesArmed = true; // ya empezó la partida: las maldiciones de la tienda pueden volver al mazo (todos ven la animación)
-        _endTurnTriggersFired = false; _endOfTurnResolving = false; _endTurnHandChecked = false;
+        _endTurnTriggersFired = false; _endOfTurnResolving = false; _endTurnHandChecked = false; _mustAttackPenaltyChecked = false;
         ResetPurchases(); ClearDoubleLoot(); ClearMandatoryAttacks(); // compras del turno; Two of Clubs y los ataques obligatorios duran el turno
         _activeDiedThisTurn = false;
         ClearForcedAttack(); // Monster Manual: solo dura el turno en que se usó
@@ -2591,7 +2591,7 @@ public partial class GameManager : MonoBehaviour
         if (IsCardDecisionOpen) return true;
         if (MonsterRefillPending || RollGlobalsPending) return true;
         if (MandatoryAttackBlocks(GetCurrentPlayer())) return true; // Ambush / Conquest: aún debe atacar
-        if (ForcedAttackBlocks(GetCurrentPlayer())) return true; // Monster Manual: primero hay que atacar a ese monstruo // reponiendo un espacio (puede salir un evento) / efectos de una tirada por salir
+        if (ForcedAttackBlocks(GetCurrentPlayer())) return true; // Monster Manual: primero hay que atacar a ese monstruo
         if (currentPhase == GamePhase.Start || currentPhase == GamePhase.Draw) return true; // primero hay que lootear
         if (CharacterSelectionUI.Instance != null && CharacterSelectionUI.Instance.IsPanelOpen) return true; // eligiendo personajes
         foreach (var kv in _lootInFlight) if (kv.Value > 0) return true;
@@ -2657,6 +2657,20 @@ public partial class GameManager : MonoBehaviour
         // Orden: primero se descarta el exceso de mano y DESPUÉS se disparan los "al final de tu turno" (Starter Deck: descartas
         // hasta 10 y luego looteas 2). Lo que se gane en ese momento ya no obliga a descartar otra vez.
         var endingPlayer = GetCurrentPlayer();
+        // Ataque obligatorio pendiente (Ambush / Conquest / Monster Manual): no se puede pasar el turno. Solo si se ACABÓ EL TIEMPO
+        // sin hacerlo, el turno termina igual y se paga la penalidad: descarta 1 carta de Loot (la elige)
+        if (_mustAttackPenaltyRunning) return;
+        if (!_mustAttackPenaltyChecked && endingPlayer != null && (MandatoryAttackBlocks(endingPlayer) || ForcedAttackBlocks(endingPlayer)))
+        {
+            if (!_turnTimeExpired) return; // aún debe atacar
+            _mustAttackPenaltyChecked = true;
+            if (LootInHand(endingPlayer).Count > 0)
+            {
+                turnTimerActive = false;
+                StartCoroutine(MustAttackPenaltyRoutine(endingPlayer));
+                return;
+            }
+        }
         if (!_endTurnHandChecked && endingPlayer != null && endingPlayer.hand.Count > maxHandSize)
         {
             turnTimerActive = false;
@@ -2678,6 +2692,17 @@ public partial class GameManager : MonoBehaviour
 
     private bool _endTurnDiscardRunning;
     private bool _endTurnHandChecked; // el exceso de mano de este fin de turno ya se descartó
+    private bool _mustAttackPenaltyChecked, _mustAttackPenaltyRunning; // penalidad por no cumplir un ataque obligatorio (una vez por fin de turno)
+
+    private System.Collections.IEnumerator MustAttackPenaltyRoutine(PlayerData player)
+    {
+        _mustAttackPenaltyRunning = true;
+        LogGame($"{player.playerName} se quedó sin tiempo sin hacer su ataque obligatorio: descarta 1 carta de Loot.");
+        try { yield return DiscardLootCountRoutine(player, 1); }
+        finally { _mustAttackPenaltyRunning = false; }
+        yield return new WaitForSeconds(0.3f);
+        if (GetCurrentPlayer() == player) EndCurrentTurn();
+    }
 
     /// <summary>
     /// Fin de turno con más cartas de Loot que el máximo de mano: el jugador elige una por una cuál
@@ -2700,7 +2725,7 @@ public partial class GameManager : MonoBehaviour
                 BeginLootDiscardSelection(player, sel => { if (sel != null && !chosenList.Contains(sel)) chosenList.Add(sel); }, excess);
 
                 float elapsed = 0f;
-                float timeout = 30f + 10f * (excess - 1);
+                float timeout = GameClock.NoLimit; // sin tiempo: el jugador elige
                 while (awaitingLootDiscardSelection && elapsed < timeout)
                 {
                     elapsed += GameClock.DeltaTime;
@@ -4800,6 +4825,14 @@ public partial class GameManager : MonoBehaviour
         turnTimerActive = true;
         OnTurnTimerUpdated?.Invoke(remaining, total);
     }
+    /// <summary>Duración de cada turno (la elige el host en el menú: 1 a 10 minutos).</summary>
+    public void SetTurnDuration(float seconds)
+    {
+        turnDurationSeconds = Mathf.Clamp(seconds, 60f, 600f);
+        turnMinutes = Mathf.FloorToInt(turnDurationSeconds / 60f);
+        turnSeconds = Mathf.RoundToInt(turnDurationSeconds - turnMinutes * 60f);
+    }
+
     internal void Network_MirrorTimerExpired() { turnTimerActive = false; OnTurnTimerExpired?.Invoke(); }
 
     #endregion
@@ -5321,7 +5354,7 @@ public partial class GameManager : MonoBehaviour
     // cima y devuelve el nuevo orden. La cadena espera (ChainManager.ResolutionHold) y el fin de turno queda bloqueado.
 
     private const int DeckPeekCount = 5;
-    private const float DeckRearrangeTimeoutSeconds = 60f;
+    private const float DeckRearrangeTimeoutSeconds = GameClock.NoLimit;
 
     private class DeckRearrangeSession
     {
@@ -6673,7 +6706,7 @@ public partial class GameManager : MonoBehaviour
                 selectionCompleted = true;
             });
             // Esperar a que el jugador escoja una carta de Loot de su mano, con timeout de 30s
-            float lootTimeout = 30f;
+            float lootTimeout = GameClock.NoLimit;
             float lootElapsed = 0f;
             while (!selectionCompleted && awaitingLootDiscardSelection && lootElapsed < lootTimeout)
             {
@@ -6804,7 +6837,7 @@ public partial class GameManager : MonoBehaviour
                 itemSelectionCompleted = true;
             });
             // Esperar a que el jugador confirme un objeto no eterno a descartar, con timeout de 30s
-            float itemTimeout = 30f;
+            float itemTimeout = GameClock.NoLimit;
             float itemElapsed = 0f;
             while (!itemSelectionCompleted && awaitingItemDiscardSelection && itemElapsed < itemTimeout)
             {

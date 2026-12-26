@@ -84,6 +84,9 @@ public class BoardUIManager : MonoBehaviour
         RefreshLayout();
     }
 
+    /// <summary>Tablero del jugador con ese playerId (o null si todavía no existe).</summary>
+    public PlayerBoardDisplay GetDisplay(int playerId) => displaysByPlayerId.TryGetValue(playerId, out var d) ? d : null;
+
     public void TrySetup()
     {
         if (GameManager.Instance == null || playerDisplayPrefab == null) return;

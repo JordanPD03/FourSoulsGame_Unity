@@ -64,6 +64,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     // Cliente: si ya mandé mi elección de personaje pero todavía faltan otros jugadores.
     private bool _awaitingOtherPlayersCharacterChoice = false;
+    private bool _setupBroadcastReceived;
     private int _edenItemId = -1, _cachedEdenItemId = -1;
     private int[] _cachedBonusSoulIds = new int[0];
     private int _edenPickAnswer = -2; // -2 = sin respuesta
@@ -98,6 +99,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
                 // Recortar a la cantidad de jugadores elegida en NetworkBootstrap antes de
                 // arrancar nada (afecta cuántos índices de jugador hay para asignar).
                 gm.TrimPlayersTo(_loadSnap != null ? _loadSnap.players.Count : NetworkBootstrap.DesiredPlayerCount);
+                gm.SetTurnDuration(NetworkBootstrap.TurnMinutes * 60f); // la duración elegida por el host en el menú
                 // En red, esto ya no dispara CharacterSelectionUI (ver GameManager.InitializeGame).
                 gm.InitializeGame();
             }
@@ -108,11 +110,13 @@ public partial class NetworkGameBridge : NetworkBehaviour
                 // El host siempre es el primer jugador
                 AssignPlayerIndex(NetworkManager.ServerClientId);
                 Server_RegisterMachine(NetworkManager.ServerClientId, SaveFiles.MachineId);
+                Server_RegisterName(NetworkManager.ServerClientId, NetworkBootstrap.PlayerName);
             }
         }
         else
         {
             RegisterMachineServerRpc(SaveFiles.MachineId); // el servidor reconoce esta PC (guardados / reconexión)
+            RegisterNameServerRpc(NetworkBootstrap.PlayerName); // el nombre que escribió en el menú
         }
     }
 
@@ -283,6 +287,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // BoardUIManager.TrySetup() con una lista todavía sin recortar — eso dejaba
         // tableros de jugadores "fantasma" superpuestos con los reales.
         AssignPlayerIndexClientRpc(assigned, maxPlayers, rpcParams);
+        Server_BroadcastNames(); // el recién llegado recibe los nombres de los que ya estaban
 
         // Si el setup ya se transmitió (el cliente se unió tarde), reenviárselo ahora.
         if (_setupBroadcasted)
@@ -359,6 +364,12 @@ public partial class NetworkGameBridge : NetworkBehaviour
             finalChoices.Add(_submittedCharacterChoices.TryGetValue(i, out var c) ? c : CharacterType.Isaac);
         }
 
+        // Tirada de dados para el orden de turnos (animación en todos); los asientos quedan en ese orden
+        Server_BroadcastNames();
+        CharacterSelectionUI.Instance?.HideSelectionPanel();
+        HideSelectionPanelClientRpc();
+        yield return Server_TurnOrderIntro(finalChoices);
+
         gm.ApplyNetworkedCharacterSelections(finalChoices);
 
         // Eden elige su objeto inicial AHORA, todavía en la fase de selección de personaje (nadie ve el tablero;
@@ -380,7 +391,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
                 if (cid.HasValue) EdenRevealClientRpc(ids, new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { cid.Value } } });
                 else _edenPickAnswer = -1;
             }
-            float edenDeadline = Time.realtimeSinceStartup + 30f;
+            float edenDeadline = Time.realtimeSinceStartup + GameClock.NoLimit; // Eden elige sin tiempo
             while (_edenPickAnswer == -2 && Time.realtimeSinceStartup < edenDeadline) yield return null;
             if (edenIdx == LocalPlayerIndex) { CardDecisionPromptUI.Instance?.Hide(); _awaitingOtherPlayersCharacterChoice = true; }
             else EdenRevealCloseClientRpc();
@@ -594,6 +605,13 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
         var csUI = CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindFirstObjectByType<CharacterSelectionUI>(FindObjectsInactive.Include);
         csUI?.ShowWaitingForOthersMessage($"Ese personaje ya fue elegido por otro jugador. Se te asignó {finalType} en su lugar. Esperando a los demás...");
+    }
+
+    [ClientRpc]
+    private void HideSelectionPanelClientRpc()
+    {
+        (CharacterSelectionUI.Instance != null ? CharacterSelectionUI.Instance : FindFirstObjectByType<CharacterSelectionUI>(FindObjectsInactive.Include))?.HideSelectionPanel();
+        _awaitingOtherPlayersCharacterChoice = false;
     }
 
     private ulong? GetClientIdForPlayerIndex(int playerIndex)
@@ -871,6 +889,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void InitialSetupClientRpc(int[] characters, int[] lootIds, int[] treasureIds, int[] monsterIds, int[] roomIds, int edenItemId, int[] bonusSoulIds, ClientRpcParams rpcParams = default)
     {
         if (IsServer) return; // el host ya corrió su propio setup real
+        _setupBroadcastReceived = true;
 
         Debug.Log($"[NetworkGameBridge][DIAG] InitialSetupClientRpc recibido. characters=[{string.Join(", ", characters.Select((c, i) => $"j{i}={(CharacterType)c}"))}]");
 
@@ -1107,7 +1126,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     /// <summary>Hay una selección de objetivo remota pendiente (carta, objeto o habilidad): la ventana de la cadena espera.</summary>
     public bool HasPendingSelection => _pendingTargetPlay != null || _pendingItemActivation != null || _pendingAbilityActivation != null;
-    private const float PendingTargetPlayTimeoutSeconds = 30f;
+    private const float PendingTargetPlayTimeoutSeconds = GameClock.NoLimit;
 
     /// <summary>
     /// Servidor -> SOLO el cliente dueño de la carta: pide que elija un objetivo localmente.
@@ -1207,7 +1226,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         public float elapsedSeconds;
     }
     private PendingItemActivation _pendingItemActivation;
-    private const float PendingItemActivationTimeoutSeconds = 30f;
+    private const float PendingItemActivationTimeoutSeconds = GameClock.NoLimit;
 
     private CardData FindOwnedActiveItem(PlayerData player, int cardId)
     {
@@ -1544,7 +1563,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         public float elapsedSeconds;
     }
     private PendingDeckOverlay _pendingDeckOverlay;
-    private const float PendingDeckOverlayTimeoutSeconds = 30f;
+    private const float PendingDeckOverlayTimeoutSeconds = GameClock.NoLimit;
 
     [ServerRpc(RequireOwnership = false)]
     public void RequestAttackDeckTopServerRpc(ServerRpcParams rpcParams = default)

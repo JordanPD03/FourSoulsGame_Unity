@@ -73,7 +73,7 @@ public partial class GameManager
         OnPlayerDiscardingNotice?.Invoke(p, true);
         Network_MirrorDiscardingNotice(p, true); // el host, si no es quien descarta
         BeginLootDiscardSelection(p, sel => { if (sel != null && !chosenList.Contains(sel)) chosenList.Add(sel); }, max, 4);
-        float elapsed = 0f, timeout = 60f;
+        float elapsed = 0f, timeout = GameClock.NoLimit;
         while (awaitingLootDiscardSelection && !_lootDiscardFinishRequested && elapsed < timeout) { elapsed += GameClock.DeltaTime; yield return null; }
         if (awaitingLootDiscardSelection && !_lootDiscardFinishRequested) OnLootDiscardSelectionTimedOut?.Invoke(p); // limpia la selección del cliente
         _lootDiscardFinishRequested = false;

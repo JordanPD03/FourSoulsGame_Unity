@@ -39,8 +39,8 @@ public static class LanDiscovery
     {
         get
         {
-            string n = null;
-            try { n = Environment.UserName; } catch { }
+            string n = NetworkBootstrap.PlayerName;
+            if (string.IsNullOrWhiteSpace(n)) try { n = Environment.UserName; } catch { }
             if (string.IsNullOrWhiteSpace(n)) try { n = Environment.MachineName; } catch { }
             return "Sala de " + (string.IsNullOrWhiteSpace(n) ? "Isaac" : n);
         }

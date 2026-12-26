@@ -203,7 +203,7 @@ public partial class GameManager
             bool done = false;
             TargetSelection chosen = null;
             RequestTargetFor(active, source, allowed, sel => { chosen = sel; done = true; });
-            float deadline = GameClock.Now + 60f;
+            float deadline = GameClock.Now + GameClock.NoLimit;
             while (!done && GameClock.Now < deadline) yield return null;
             if (chosen == null) yield break; // canceló: el resto del daño se pierde
             ApplyOneDamageToSelection(chosen);

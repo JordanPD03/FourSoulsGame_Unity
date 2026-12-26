@@ -213,6 +213,35 @@ public class NetworkBootstrap : MonoBehaviour
 
     public static string DefaultAddress => LoopbackAddress;
 
+    // ---------------- Duración del turno (host) ----------------
+    public const int MinTurnMinutes = 1, MaxTurnMinutes = 10;
+    public static int TurnMinutes
+    {
+        get => Mathf.Clamp(PlayerPrefs.GetInt("TurnMinutes", 5), MinTurnMinutes, MaxTurnMinutes);
+        set { PlayerPrefs.SetInt("TurnMinutes", Mathf.Clamp(value, MinTurnMinutes, MaxTurnMinutes)); PlayerPrefs.Save(); }
+    }
+
+    // ---------------- Nombre del jugador ----------------
+    public const int MaxNameLength = 14;
+    private const string NamePrefKey = "PlayerName";
+
+    /// <summary>Nombre que el jugador escribió en el menú (se recuerda entre sesiones). Por defecto, el usuario de Windows.</summary>
+    public static string PlayerName
+    {
+        get
+        {
+            string n = PlayerPrefs.GetString(NamePrefKey, "");
+            if (string.IsNullOrWhiteSpace(n)) { try { n = System.Environment.UserName; } catch { n = ""; } }
+            n = NetworkGameBridge.CleanName(n);
+            return string.IsNullOrEmpty(n) ? "Jugador" : n;
+        }
+        set
+        {
+            PlayerPrefs.SetString(NamePrefKey, NetworkGameBridge.CleanName(value));
+            PlayerPrefs.Save();
+        }
+    }
+
     private void OnEnable() { UnityEngine.SceneManagement.SceneManager.sceneLoaded += HandleSceneLoaded; }
     private void OnDisable() { UnityEngine.SceneManagement.SceneManager.sceneLoaded -= HandleSceneLoaded; }
 

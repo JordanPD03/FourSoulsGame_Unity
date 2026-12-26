@@ -121,7 +121,7 @@ public partial class GameManager
         OnVoteProgress?.Invoke(voted, total);
         ShowVoteProgressLocal(voted, total);
     }
-    private const float DetonatorVoteSeconds = 25f;
+    private const float DetonatorVoteSeconds = GameClock.NoLimit;
     private Dictionary<PlayerData, int> _detVotes;
     private List<int> _detCodes;
 

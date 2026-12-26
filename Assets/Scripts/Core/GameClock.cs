@@ -7,6 +7,9 @@ using UnityEngine;
 /// </summary>
 public static class GameClock
 {
+    /// <summary>"Sin límite" para las esperas de decisiones: todo lo resuelven los jugadores (no hay tiempos que decidan solos).</summary>
+    public const float NoLimit = 10000000f;
+
     private static float s_pausedTotal;
     private static float s_pauseStart = -1f;
 

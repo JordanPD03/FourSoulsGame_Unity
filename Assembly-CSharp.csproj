@@ -52,6 +52,7 @@
     <Compile Include="Assets\Scripts\CardEffects\RollGainCoinsEffect.cs" />
     <Compile Include="Assets\Scripts\Audio\GameAudioHooks.cs" />
     <Compile Include="Assets\Scripts\Data\CharacterDataSO.cs" />
+    <Compile Include="Assets\Scripts\UI\TurnOrderIntroUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\KillPlayerEffect.cs" />
     <Compile Include="Assets\Scripts\UI\DiscardBrowserUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RerollDiceEffect.cs" />
@@ -75,6 +76,7 @@
     <Compile Include="Assets\Scripts\CardEffects\PokerChipEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Save.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RoomDrawLootEffect.cs" />
+    <Compile Include="Assets\Scripts\UI\HudMenuUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\TreasureIEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\EmpressEffect.cs" />
     <Compile Include="Assets\Scripts\UI\Board\ShopMultiPicker.cs" />
@@ -256,6 +258,7 @@
     <Compile Include="Assets\Scripts\UI\CardPreviewUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DiscardTopToDeckEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamagePreventRollEffect.cs" />
+    <Compile Include="Assets\Scripts\Networking\NetworkGameBridge.Seats.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.RoomsG.cs" />
     <Compile Include="Assets\Scripts\Items\ItemAbility.cs" />
     <Compile Include="Assets\Scripts\CardEffects\AllPlayersEffect.cs" />

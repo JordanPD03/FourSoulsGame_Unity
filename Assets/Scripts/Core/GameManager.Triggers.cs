@@ -338,7 +338,7 @@ public partial class GameManager
         public List<int> shopSlotOptions; // The Devil: slots de la tienda elegibles (van después de itemOptions)
     }
     private CardDecision _cardDecision;
-    private const float CardDecisionTimeoutSeconds = 30f;
+    private const float CardDecisionTimeoutSeconds = GameClock.NoLimit;
 
     public bool IsCardDecisionOpen => _cardDecision != null;
     public PlayerData CardDecisionPlayer => _cardDecision != null ? _cardDecision.player : null;

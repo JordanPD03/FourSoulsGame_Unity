@@ -53,7 +53,7 @@ public partial class GameManager
         if (n <= 0) yield break;
         var chosenList = new System.Collections.Generic.List<CardData>();
         BeginLootDiscardSelection(player, sel => { if (sel != null && !chosenList.Contains(sel)) chosenList.Add(sel); }, n);
-        float elapsed = 0f, timeout = 30f + 10f * (n - 1);
+        float elapsed = 0f, timeout = GameClock.NoLimit;
         while (awaitingLootDiscardSelection && elapsed < timeout) { elapsed += GameClock.DeltaTime; yield return null; }
         if (awaitingLootDiscardSelection) OnLootDiscardSelectionTimedOut?.Invoke(player);
         awaitingLootDiscardSelection = false;

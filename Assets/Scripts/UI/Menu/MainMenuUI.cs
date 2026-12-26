@@ -122,10 +122,19 @@ public class MainMenuUI : MonoBehaviour
 
         // Jugar → Hostear sala / Unirse a sala
         _playGroup = NewScreen(root, "JUGAR");
-        AddOption(_playGroup, "Hostear sala", 0.45f, () => SwitchTo(_hostGroup), 480f);
-        AddOption(_playGroup, "Cargar partida", 0.375f, () => SwitchTo(_loadGroup), 520f);
-        AddOption(_playGroup, "Unirse a sala", 0.30f, () => SwitchTo(_joinGroup), 480f);
-        AddOption(_playGroup, "Volver", 0.225f, () => SwitchTo(_mainGroup));
+        // Nombre del jugador (lo verán los demás en la partida)
+        var nameLabel = NewText(_playGroup, "Tu nombre", 30f);
+        nameLabel.rectTransform.anchorMin = nameLabel.rectTransform.anchorMax = new Vector2(0.5f, 0.475f);
+        nameLabel.rectTransform.sizeDelta = new Vector2(600f, 40f);
+        nameLabel.color = new Color(0.7f, 0.7f, 0.7f);
+        _nameInput = NewInput(_playGroup, new Vector2(0.5f, 0.43f), NetworkBootstrap.PlayerName);
+        _nameInput.characterLimit = NetworkBootstrap.MaxNameLength;
+        _nameInput.textComponent.alignment = TextAlignmentOptions.Center;
+        _nameInput.onEndEdit.AddListener(v => SaveName());
+        AddOption(_playGroup, "Hostear sala", 0.36f, () => { SaveName(); SwitchTo(_hostGroup); }, 480f);
+        AddOption(_playGroup, "Cargar partida", 0.295f, () => { SaveName(); SwitchTo(_loadGroup); }, 520f);
+        AddOption(_playGroup, "Unirse a sala", 0.23f, () => { SaveName(); SwitchTo(_joinGroup); }, 480f);
+        AddOption(_playGroup, "Volver", 0.165f, () => { SaveName(); SwitchTo(_mainGroup); });
 
         // Cargar partida → lista de guardados (el host la abre y espera a que entren todos los de esa partida)
         _loadGroup = NewScreen(root, "CARGAR PARTIDA");
@@ -135,13 +144,20 @@ public class MainMenuUI : MonoBehaviour
         // Hostear → configuración de la sala (por ahora: cantidad de jugadores)
         _hostGroup = NewScreen(root, "CONFIGURAR SALA");
         TMP_Text playersLabel = null;
-        playersLabel = AddOption(_hostGroup, PlayersText(), 0.43f, () =>
+        playersLabel = AddOption(_hostGroup, PlayersText(), 0.45f, () =>
         {
             _players = _players >= 4 ? 2 : _players + 1; // 2 → 3 → 4 → 2
             if (playersLabel != null) playersLabel.text = PlayersText();
         }, 560f);
-        AddOption(_hostGroup, "Crear sala", 0.345f, OnCreateRoom, 420f);
-        AddOption(_hostGroup, "Volver", 0.26f, () => SwitchTo(_playGroup));
+        TMP_Text turnLabel = null;
+        turnLabel = AddOption(_hostGroup, TurnText(), 0.38f, () =>
+        {
+            int cur = NetworkBootstrap.TurnMinutes;
+            NetworkBootstrap.TurnMinutes = cur >= NetworkBootstrap.MaxTurnMinutes ? NetworkBootstrap.MinTurnMinutes : cur + 1; // 1 → 10 → 1
+            if (turnLabel != null) turnLabel.text = TurnText();
+        }, 640f);
+        AddOption(_hostGroup, "Crear sala", 0.305f, OnCreateRoom, 420f);
+        AddOption(_hostGroup, "Volver", 0.23f, () => SwitchTo(_playGroup));
 
         // Unirse → dirección del host
         _joinGroup = NewScreen(root, "UNIRSE A SALA");
@@ -421,6 +437,19 @@ public class MainMenuUI : MonoBehaviour
         input.text = value;
         box.gameObject.SetActive(true);
         return input;
+    }
+
+    private TMP_InputField _nameInput;
+
+    private static string TurnText() => $"Turno: {NetworkBootstrap.TurnMinutes} min";
+
+    /// <summary>Guarda el nombre escrito (vacío → vuelve al nombre por defecto).</summary>
+    private void SaveName()
+    {
+        if (_nameInput == null) return;
+        var n = NetworkGameBridge.CleanName(_nameInput.text);
+        NetworkBootstrap.PlayerName = n;
+        if (string.IsNullOrEmpty(n)) _nameInput.text = NetworkBootstrap.PlayerName;
     }
 
     private void OnCreateRoom()

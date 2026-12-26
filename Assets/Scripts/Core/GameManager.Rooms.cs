@@ -303,7 +303,7 @@ public partial class GameManager
         public bool timerPaused;
     }
     private RoomPrompt _roomPrompt;
-    private const float RoomPromptTimeoutSeconds = 30f;
+    private const float RoomPromptTimeoutSeconds = GameClock.NoLimit;
 
     public bool IsRoomPromptOpen => _roomPrompt != null;
     public PlayerData RoomPromptPlayer => _roomPrompt != null ? _roomPrompt.player : null;

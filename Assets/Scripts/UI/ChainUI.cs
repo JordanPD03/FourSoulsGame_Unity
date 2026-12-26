@@ -850,7 +850,7 @@ public class ChainUI : MonoBehaviour
         _hideAt = -1f;
         _root.gameObject.SetActive(true);
         _root.SetAsLastSibling();
-        if (_toggleRoot != null) _toggleRoot.SetAsLastSibling();
+        if (_toggleRoot != null && !HudMenuUI.IsDocked(_toggleRoot)) _toggleRoot.SetAsLastSibling();
     }
 
     private void Hide()
@@ -1259,6 +1259,15 @@ public class ChainUI : MonoBehaviour
         _toggleCount = NewText(badgeRt, "Count", 26f, Color.white);
 
         _toggleRoot.gameObject.SetActive(false);
+        HudMenuUI.Dock(_toggleRoot, 0, canvas); // dentro del menú desplegable junto al temporizador
+    }
+
+    /// <summary>Tecla E: muestra / oculta el panel de la cadena (si hay una cadena en pantalla).</summary>
+    public void ToggleMinimized()
+    {
+        if (!ToggleVisible) return;
+        _minimized = !_minimized;
+        _sig = 0;
     }
 
     /// <summary>El botón de la cadena se ve mientras haya una cadena en pantalla; el número es la cantidad de eslabones de ESA cadena.</summary>

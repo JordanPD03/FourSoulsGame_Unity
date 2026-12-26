@@ -586,7 +586,16 @@ public class PlayerBoardDisplay : MonoBehaviour
         bool boxOn = boundPlayer.unlimitedLootPlays, blankOn = boundPlayer.blankCardPending;
         if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && skipN <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && dblLoot <= 0 && !mustOn && extraAtkN <= 0 && !mirrorOn && curses.Count == 0) { HideCursePanel(); return; }
 
+        // Bordes del texto del nombre (no del cuadro entero): si el nombre cambió, primero se regenera su malla
+        if (playerNameText3D.havePropertiesChanged) playerNameText3D.ForceMeshUpdate();
         var b = nameR.bounds;
+        var tb = playerNameText3D.textBounds;
+        if (tb.size.x > 0.0001f)
+        {
+            var nt = playerNameText3D.transform;
+            Vector3 w1 = nt.TransformPoint(tb.min), w2 = nt.TransformPoint(tb.max);
+            b = new Bounds((w1 + w2) * 0.5f, new Vector3(Mathf.Abs(w2.x - w1.x), Mathf.Abs(w2.y - w1.y), 0.01f));
+        }
         bool left = currentCorner == Corner.TopLeft || currentCorner == Corner.BottomLeft;
         float dir = left ? 1f : -1f;
         float cursor = left ? b.max.x : b.min.x;
@@ -774,6 +783,7 @@ public class PlayerBoardDisplay : MonoBehaviour
                 var lines = new System.Collections.Generic.List<string>();
                 if (mustN > 0) lines.Add(GameManager.MandatoryAttackHint(boundPlayer) + ". No puedes terminar el turno hasta hacerlo.");
                 if (forcedName != null) lines.Add($"Monster Manual: debes atacar a {forcedName} este turno.");
+                lines.Add("Si se acaba el tiempo sin hacerlo, descartas 1 carta de Loot.");
                 AddHover(new[] { _mustAttackBadge }, "Debes atacar", string.Join("\n", lines), new Color(1f, 0.3f, 0.3f), new Color(0.35f, 0.05f, 0.05f));
             }
         }

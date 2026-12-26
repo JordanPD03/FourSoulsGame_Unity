@@ -58,7 +58,7 @@ public class BonusSoulsUI : MonoBehaviour
         if (!want && _open) SetOpen(false);
         // En la esquina; si aparece el botón de la cadena (que usa la esquina), se corre debajo de él
         Vector2 pos = ChainUI.Instance != null && ChainUI.Instance.ToggleVisible ? BelowChainPos : CornerPos;
-        if ((_button.anchoredPosition - pos).sqrMagnitude > 0.5f) _button.anchoredPosition = Vector2.Lerp(_button.anchoredPosition, pos, Mathf.Clamp01(Time.unscaledDeltaTime * 14f));
+        if (!HudMenuUI.IsDocked(_button) && (_button.anchoredPosition - pos).sqrMagnitude > 0.5f) _button.anchoredPosition = Vector2.Lerp(_button.anchoredPosition, pos, Mathf.Clamp01(Time.unscaledDeltaTime * 14f));
         if (_dirty && gm != null)
         {
             _dirty = false;
@@ -74,7 +74,8 @@ public class BonusSoulsUI : MonoBehaviour
         if (_button == null || cam == null || _canvas == null) return false;
         Canvas.ForceUpdateCanvases();
         Camera uiCam = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
-        Vector2 screen = RectTransformUtility.WorldToScreenPoint(uiCam, _button.TransformPoint(_button.rect.center));
+        var target = HudMenuUI.VisibleAnchorFor(_button); // con el menú cerrado, hacia la hamburguesa
+        Vector2 screen = RectTransformUtility.WorldToScreenPoint(uiCam, target.TransformPoint(target.rect.center));
         world = cam.ScreenToWorldPoint(new Vector3(screen.x, screen.y, 10f));
         world.z = 0f;
         return true;
@@ -83,6 +84,7 @@ public class BonusSoulsUI : MonoBehaviour
     public void PunchButton()
     {
         if (_button == null) return;
+        if (HudMenuUI.VisibleAnchorFor(_button) != _button) { HudMenuUI.Punch(); return; }
         _button.DOKill(true);
         _button.DOPunchScale(Vector3.one * 0.35f, 0.45f, 7, 0.6f);
     }
@@ -174,6 +176,25 @@ public class BonusSoulsUI : MonoBehaviour
         Canvas.ForceUpdateCanvases();
         _panelRoot.gameObject.SetActive(false);
         _button.gameObject.SetActive(false);
+        HudMenuUI.Dock(_button, 1, _canvas); // dentro del menú desplegable junto al temporizador
+    }
+
+    private bool _heldOpen;
+
+    /// <summary>Mantener Tab: el panel se muestra mientras la tecla esté apretada (si no estaba abierto ya).</summary>
+    public void SetHeld(bool held)
+    {
+        if (held && !_heldOpen)
+        {
+            if (_open || _button == null || !_button.gameObject.activeSelf) return;
+            _heldOpen = true;
+            SetOpen(true);
+        }
+        else if (!held && _heldOpen)
+        {
+            _heldOpen = false;
+            SetOpen(false);
+        }
     }
 
     /// <summary>Abre/cierra el panel con animación: el fondo se funde y la caja crece desde el botón (y vuelve a él al cerrarse).</summary>
@@ -188,7 +209,7 @@ public class BonusSoulsUI : MonoBehaviour
         {
             _panelRoot.gameObject.SetActive(true);
             _panelRoot.SetAsLastSibling();
-            _button.SetAsLastSibling();
+            if (!HudMenuUI.IsDocked(_button)) _button.SetAsLastSibling();
             RebuildCards();
             _group.alpha = 0f;
             _group.blocksRaycasts = true;
@@ -220,7 +241,7 @@ public class BonusSoulsUI : MonoBehaviour
     private Vector2 BoxStartOffset()
     {
         if (_button == null || _panelRoot == null) return Vector2.zero;
-        Vector3 local = _panelRoot.InverseTransformPoint(_button.position);
+        Vector3 local = _panelRoot.InverseTransformPoint(HudMenuUI.VisibleAnchorFor(_button).position);
         return new Vector2(local.x, local.y) * 0.85f;
     }
 
