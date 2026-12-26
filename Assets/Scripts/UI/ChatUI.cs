@@ -15,7 +15,7 @@ public class ChatUI : MonoBehaviour
     public static ChatUI Instance { get; private set; }
 
     /// <summary>El jugador está escribiendo: los atajos de teclado del juego no deben dispararse.</summary>
-    public static bool IsTyping => Instance != null && Instance._input != null && Instance._input.isFocused;
+    public static bool IsTyping => Instance != null && Instance._input != null && Instance._open && Instance._input.isFocused;
 
     private const int MaxLines = 250;
     private static readonly Vector2 ButtonPos = new Vector2(190f, -52f);

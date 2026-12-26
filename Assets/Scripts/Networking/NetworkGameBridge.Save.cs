@@ -85,6 +85,12 @@ public partial class NetworkGameBridge
         if (clientIdToPlayerIndex.TryGetValue(clientId, out var seat)) SetSeatMachine(seat, machineId);
     }
 
+    /// <summary>Al asignar un asiento: anota su PC si ya se conoce.</summary>
+    private void NoteSeatMachine(ulong clientId, int seat)
+    {
+        if (seat >= 0 && _machineByClient.TryGetValue(clientId, out var m) && !string.IsNullOrEmpty(m)) SetSeatMachine(seat, m);
+    }
+
     private void SetSeatMachine(int seat, string machineId)
     {
         var gm = GameManager.Instance;
@@ -349,9 +355,13 @@ public partial class NetworkGameBridge
     private void Server_HandleClientDisconnectedInGame(ulong clientId)
     {
         if (!IsServer || _sessionEnding || _reloading) return;
+        _machineByClient.TryGetValue(clientId, out var leftMachine);
         _machineByClient.Remove(clientId);
         var gm = GameManager.Instance;
         if (!clientIdToPlayerIndex.TryGetValue(clientId, out var seat)) return;
+        // Se recuerda la PC de ese asiento para reconocerla al volver (en una partida nueva el asiento podía no tenerla anotada,
+        // y al reconectar salía "Esta PC no estaba en la partida")
+        if (!string.IsNullOrEmpty(leftMachine)) SetSeatMachine(seat, leftMachine);
         if (_loadSnap != null && !_gameRunning) // esperando a los jugadores de un guardado: se libera su asiento
         {
             if (_loadStarted) return;

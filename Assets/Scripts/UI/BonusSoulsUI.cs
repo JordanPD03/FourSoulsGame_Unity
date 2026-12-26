@@ -56,6 +56,7 @@ public class BonusSoulsUI : MonoBehaviour
         bool want = gm != null && gm.BonusSoulCount > 0 && gm.BonusSoulsButtonReady;
         if (_button.gameObject.activeSelf != want) _button.gameObject.SetActive(want);
         if (!want && _open) SetOpen(false);
+        if (_open && _panelRoot != null && !_panelRoot.gameObject.activeSelf) _open = false; // abierto "de nombre" pero sin panel: se corrige
         // En la esquina; si aparece el botón de la cadena (que usa la esquina), se corre debajo de él
         Vector2 pos = ChainUI.Instance != null && ChainUI.Instance.ToggleVisible ? BelowChainPos : CornerPos;
         if (!HudMenuUI.IsDocked(_button) && (_button.anchoredPosition - pos).sqrMagnitude > 0.5f) _button.anchoredPosition = Vector2.Lerp(_button.anchoredPosition, pos, Mathf.Clamp01(Time.unscaledDeltaTime * 14f));
@@ -186,9 +187,15 @@ public class BonusSoulsUI : MonoBehaviour
     {
         if (held && !_heldOpen)
         {
-            if (_open || _button == null || !_button.gameObject.activeSelf) return;
+            // Estado trabado: figuraba abierto pero el panel ya no se ve (se cerró por otro lado, p.ej. al recargar la partida)
+            if (_open && (_panelRoot == null || !_panelRoot.gameObject.activeSelf)) _open = false;
+            if (_button == null || !_button.gameObject.activeSelf)
+            {
+                if (Input.GetKeyDown(KeyCode.Tab)) Debug.Log("[BonusSouls][DIAG] Tab ignorado: el botón de las almas no está activo");
+                return;
+            }
             _heldOpen = true;
-            SetOpen(true);
+            if (!_open) SetOpen(true); // ya abierto con clic: Tab lo toma y al soltarlo se cierra
         }
         else if (!held && _heldOpen)
         {

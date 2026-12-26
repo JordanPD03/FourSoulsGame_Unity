@@ -184,8 +184,15 @@ public class ChainUI : MonoBehaviour
         // Diagnóstico: por qué el/los jugadores locales pueden o no responder
         foreach (var p in _gm.GetAllPlayers())
         {
-            if (p != null && IsLocallyControlled(p)) Debug.Log($"[ChainUI][DIAG] Ventana abierta. {_gm.ExplainLootPermission(p)}, opciones={CollectOptionsFor(p)}");
+            if (p != null && IsLocallyControlled(p)) Debug.Log($"[ChainUI][DIAG] Ventana abierta. {_gm.ExplainLootPermission(p)}, opciones={CollectOptionsFor(p)} [{OptionLabelsFor(p)}]");
         }
+    }
+
+    private string OptionLabelsFor(PlayerData p)
+    {
+        var labels = new List<string>();
+        foreach (var o in CollectOptions()) if (o.player == p) labels.Add(o.label);
+        return string.Join(" | ", labels);
     }
 
     private int CollectOptionsFor(PlayerData p)

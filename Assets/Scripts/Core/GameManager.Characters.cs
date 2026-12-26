@@ -115,6 +115,9 @@ public partial class GameManager
         Vector2 size = animCardSize;
         var prefabRect = cardPrefab != null ? cardPrefab.GetComponent<RectTransform>() : null;
         if (usePrefabSizeForAnim && prefabRect != null && prefabRect.sizeDelta != Vector2.zero) size = prefabRect.sizeDelta * prefabSizeAnimScale;
+        // Carta horizontal (habitaciones): mismo alto de lado a lado, respetando la proporción del dibujo (antes salía angosta)
+        float aspect = sprite.rect.height > 0f ? sprite.rect.width / sprite.rect.height : 0f;
+        if (aspect > 1f) size = new Vector2(size.x * aspect, size.x);
         var temp = new GameObject("PileFlightAnim", typeof(RectTransform), typeof(Image));
         var rt = temp.GetComponent<RectTransform>();
         rt.SetParent(layer, false);

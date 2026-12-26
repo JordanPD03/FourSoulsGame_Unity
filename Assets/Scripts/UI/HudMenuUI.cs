@@ -212,7 +212,12 @@ public class HudMenuUI : MonoBehaviour
         }
 
         // Atajos (no mientras se escribe en el chat o hay un menú encima)
-        if (blocked || ChatUI.IsTyping) { BonusSoulsUI.Instance?.SetHeld(false); return; }
+        if (blocked || ChatUI.IsTyping)
+        {
+            if (Input.GetKeyDown(KeyCode.Tab)) Debug.Log($"[HudMenu][DIAG] Tab ignorado: pausa={PauseMenuUI.IsOpen}, aviso={PauseMenuUI.NoticeOpen}, escribiendoEnChat={ChatUI.IsTyping}");
+            BonusSoulsUI.Instance?.SetHeld(false);
+            return;
+        }
         BonusSoulsUI.Instance?.SetHeld(Input.GetKey(KeyCode.Tab));
         if (Input.GetKeyDown(KeyCode.E)) ChainUI.Instance?.ToggleMinimized();
     }

@@ -255,6 +255,9 @@ public partial class GameManager
                 _bonusSoulWinner.Add(snap.bonusSoulWinners != null && i < snap.bonusSoulWinners.Length ? snap.bonusSoulWinners[i] : -1);
             }
         BonusSoulsButtonReady = true;
+        // El botón de las almas (en el menú hamburguesa, y el atajo Tab) se creaba solo en la presentación inicial, que al cargar se salta
+        BonusSoulsUI.Ensure();
+        OnBonusSoulsChanged?.Invoke();
 
         // 5) Estado de reglas
         var ctx = new Codec { card = C, player = pi => pi >= 0 && pi < players.Count ? players[pi] : null };

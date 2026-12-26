@@ -115,16 +115,16 @@ public partial class NetworkGameBridge
         var newNames = order.Select(o => names[o]).ToArray();
         choices.Clear(); choices.AddRange(newChoices);
 
+        var oldMachines = SeatMachines(); // PC de cada asiento con la numeración vieja (antes de reordenar)
         foreach (var cid in clientIdToPlayerIndex.Keys.ToList())
         {
             int old = clientIdToPlayerIndex[cid];
             if (old < 0 || old >= n) continue;
             clientIdToPlayerIndex[cid] = newOf[old];
         }
-        if (_seatMachine.Length >= n)
         {
-            var sm = new string[_seatMachine.Length];
-            for (int i = 0; i < _seatMachine.Length; i++) sm[i] = i < n ? _seatMachine[order[i]] : _seatMachine[i];
+            var sm = new string[Mathf.Max(n, _seatMachine.Length)];
+            for (int i = 0; i < sm.Length; i++) sm[i] = i < n ? (order[i] < oldMachines.Length ? oldMachines[order[i]] : null) : _seatMachine[i];
             _seatMachine = sm;
         }
         foreach (var kv in clientIdToPlayerIndex)

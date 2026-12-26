@@ -278,6 +278,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
         int assigned = nextPlayerIndexToAssign++;
         clientIdToPlayerIndex[clientId] = assigned;
+        NoteSeatMachine(clientId, assigned);
         Debug.Log($"[NetworkGameBridge][DIAG] Cliente {clientId} asignado a jugador {assigned}. Conectados: {nextPlayerIndexToAssign}/{maxPlayers} (DesiredPlayerCount={NetworkBootstrap.DesiredPlayerCount})");
 
         var rpcParams = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId } } };
@@ -3377,6 +3378,8 @@ public partial class NetworkGameBridge : NetworkBehaviour
     /// </summary>
     public static void DrawCenterMessage(string message)
     {
+        // IMGUI se dibuja encima de toda la interfaz: con el menú de pausa (o su aviso) abierto, el mensaje no se muestra
+        if (PauseMenuUI.IsOpen || PauseMenuUI.NoticeOpen) return;
         if (_centerMessageStyle == null)
         {
             // Fuente del juego (boi). IMGUI usa Font legacy, no TMP_FontAsset.
