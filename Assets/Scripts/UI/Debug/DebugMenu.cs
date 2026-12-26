@@ -1,9 +1,9 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR
 using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Menú de depuración para pruebas (F1). Solo en el Editor o en builds de desarrollo, y solo en el host (el que manda en la partida):
+/// Menú de depuración para pruebas (F1). Solo en el Editor (nunca en el juego compilado), y solo en el host (el que manda en la partida):
 /// monedas, Loot, vida, daño, bufos/debufos, la próxima tirada y el orden de los mazos.
 /// </summary>
 public class DebugMenu : MonoBehaviour

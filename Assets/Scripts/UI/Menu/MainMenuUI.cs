@@ -217,6 +217,16 @@ public class MainMenuUI : MonoBehaviour
             DOVirtual.DelayedCall(d + 0.3f, () => SwitchTo(_joinGroup)).SetUpdate(true);
         }
 
+        // Versión en la esquina inferior derecha
+        var ver = NewText(root, "v" + Application.version, 30f);
+        ver.alignment = TextAlignmentOptions.BottomRight;
+        ver.rectTransform.anchorMin = ver.rectTransform.anchorMax = new Vector2(1f, 0f);
+        ver.rectTransform.pivot = new Vector2(1f, 0f);
+        ver.rectTransform.sizeDelta = new Vector2(300f, 50f);
+        ver.rectTransform.anchoredPosition = new Vector2(-28f, 22f);
+        ver.color = new Color(1f, 1f, 1f, 0f);
+        ver.DOFade(0.75f, 0.6f).SetDelay(d + 0.6f).SetUpdate(true);
+
         // Aviso pendiente (p. ej. no se pudo abrir la sala): abajo, unos segundos
         if (!string.IsNullOrEmpty(Notice))
         {
