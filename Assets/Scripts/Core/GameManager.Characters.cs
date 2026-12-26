@@ -328,14 +328,16 @@ public partial class GameManager
         var others = new List<PlayerData>();
         foreach (var p in players) if (p != null && p != player && p.health > 0 && p.coins > 0) others.Add(p);
         if (others.Count == 0) return;
-        BeginPlayerPick(player, others, ti =>
+        System.Action<int> steal = ti =>
         {
             if (ti < 0) return;
             var t = others[ti];
             int n = Mathf.Min(amount, t.coins);
             if (n <= 0) return;
             TransferCoins(t, player, n); // las monedas vuelan de las monedas de la víctima a las del que roba
-        }, 7);
+        };
+        if (others.Count == 1) { steal(0); return; } // un solo jugador posible: no hay nada que elegir (ni aviso de espera)
+        BeginPlayerPick(player, others, steal, 7);
     }
 
     /// <summary>Servidor: avisa a los clientes que la próxima ganancia de monedas de 'to' sale de las monedas de 'from'.</summary>

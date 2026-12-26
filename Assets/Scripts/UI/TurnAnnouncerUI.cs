@@ -152,6 +152,7 @@ public class TurnAnnouncerUI : MonoBehaviour
 
         turnText.text = message;
         BringToFront();
+        SetBand(false); // el banner de turno va sin franja
         // Debug.Log($"[TurnAnnouncerUI] Texto configurado: '{turnText.text}'");
 
         KillSequence();
@@ -209,6 +210,7 @@ public class TurnAnnouncerUI : MonoBehaviour
         KillSequence();
         turnText.text = message;
         BringToFront();
+        SetBand(true); // avisos de espera: sobre una franja negra para que se lean encima de cualquier carta
         // Preparar estado visible
         canvasGroup.DOKill();
         container.DOKill();
@@ -235,6 +237,36 @@ public class TurnAnnouncerUI : MonoBehaviour
             {
                 OnAnimationComplete?.Invoke();
             });
+    }
+
+    private UnityEngine.UI.Image _band;
+
+    /// <summary>Franja negra semitransparente de lado a lado detrás del texto (como los demás avisos de espera).</summary>
+    private void SetBand(bool on)
+    {
+        if (turnText == null) return;
+        if (!on) { if (_band != null) _band.gameObject.SetActive(false); return; }
+        var parent = turnText.transform.parent;
+        if (parent == null) return;
+        if (_band == null)
+        {
+            var go = new GameObject("WaitBand", typeof(RectTransform), typeof(CanvasRenderer), typeof(UnityEngine.UI.Image));
+            go.transform.SetParent(parent, false);
+            _band = go.GetComponent<UnityEngine.UI.Image>();
+            _band.color = new Color(0f, 0f, 0f, 0.72f);
+            _band.raycastTarget = false;
+            var rt = _band.rectTransform;
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        }
+        _band.gameObject.SetActive(true);
+        _band.transform.SetSiblingIndex(turnText.transform.GetSiblingIndex()); // justo detrás del texto
+        turnText.ForceMeshUpdate();
+        var tr = turnText.rectTransform;
+        var band = _band.rectTransform;
+        Vector3 center = tr.TransformPoint(turnText.textBounds.size.y > 0.01f ? turnText.textBounds.center : (Vector3)tr.rect.center);
+        band.position = center;
+        float h = (turnText.textBounds.size.y > 0.01f ? turnText.textBounds.size.y : turnText.fontSize) + 36f;
+        band.sizeDelta = new Vector2(8000f, h);
     }
 
     /// <summary>El aviso va por encima de cualquier otro panel (p.ej. "Resolviendo la cadena...") para que nunca quede tapado ni mezclado con otro texto.</summary>

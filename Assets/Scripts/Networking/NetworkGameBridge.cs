@@ -1032,7 +1032,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     }
 
     [ServerRpc(RequireOwnership = false)]
-    public void RequestPlayCardServerRpc(int handIndex, ServerRpcParams rpcParams = default)
+    public void RequestPlayCardServerRpc(int handIndex, int expectedCardId = -1, ServerRpcParams rpcParams = default)
     {
         // Cualquier jugador con permiso de jugar Loot ahora (su turno, o respondiendo en una ventana
         // de la cadena con la habilidad del personaje lista) — no solo el jugador del turno.
@@ -1040,6 +1040,16 @@ public partial class NetworkGameBridge : NetworkBehaviour
         {
             Debug.LogWarning($"[NetworkGameBridge][DIAG] RequestPlayCardServerRpc rechazado: remitente sin jugador (handIndex={handIndex}).");
             return;
+        }
+        // La mano del cliente no coincide con la real (carta fantasma o desfasada): antes se jugaba OTRA carta, la que estaba en ese
+        // índice en el servidor. Ahora se busca la carta pedida; si no la tiene, se le corrige la mano y no se juega nada.
+        if (expectedCardId >= 0 && (handIndex < 0 || handIndex >= player.hand.Count || player.hand[handIndex] == null || player.hand[handIndex].cardId != expectedCardId))
+        {
+            int real = player.hand.FindIndex(c => c != null && c.cardId == expectedCardId);
+            Debug.LogWarning($"[NetworkGameBridge] {player.playerName} pidió jugar la carta {expectedCardId} en el índice {handIndex}, pero ahí no está (índice real={real}): se corrige su mano.");
+            Server_ResyncPlayerCards(player);
+            if (real < 0) return;
+            handIndex = real;
         }
         if (handIndex >= 0 && handIndex < player.hand.Count && player.hand[handIndex].cardType == CardType.Loot && !GameManager.Instance.CanPlayLootCard(player, player.hand[handIndex]))
         {
@@ -2210,7 +2220,21 @@ public partial class NetworkGameBridge : NetworkBehaviour
                 || kind == GameManager.KindShadowItem || kind == GameManager.KindD20Item || kind == GameManager.KindDeadHandSteal || kind == GameManager.KindEdensBlessing || kind == GameManager.KindHeavyHead || kind == GameManager.KindShadowOfWar)
             {
                 itemOptions = new List<KeyValuePair<PlayerData, CardData>>();
-                foreach (var id in optionIds) { if (id < 0) continue; var kv = gm.DecodeItemOption(id); if (kv.Key != null && kv.Value != null) itemOptions.Add(kv); } // < 0: slots de la tienda (The Devil)
+                bool missing = false;
+                foreach (var id in optionIds)
+                {
+                    if (id < 0) continue; // < 0: slots de la tienda (The Devil)
+                    var kv = gm.DecodeItemOption(id);
+                    // Un objeto que este cliente no encuentra deja su lugar vacío: antes se saltaba y todos los índices siguientes quedaban
+                    // corridos (se elegía Sack Head y el servidor recargaba OTRO objeto)
+                    if (kv.Key == null || kv.Value == null) { missing = true; kv = new KeyValuePair<PlayerData, CardData>(null, null); }
+                    itemOptions.Add(kv);
+                }
+                if (missing && playerIndex == LocalPlayerIndex)
+                {
+                    Debug.LogWarning("[NetworkGameBridge] Una opción de objeto no existe en este cliente: se piden los objetos reales.");
+                    RequestMyCardsResync();
+                }
             }
             else if (kind == 4)
             {
@@ -2596,6 +2620,24 @@ public partial class NetworkGameBridge : NetworkBehaviour
     }
 
     /// <summary>Corrige en el cliente dueño su mano y sus objetos con los del servidor (por si quedó una carta fantasma o duplicada).</summary>
+    /// <summary>Cliente: pide al servidor su mano y objetos reales (la mano que ve no coincide con los datos).</summary>
+    public void RequestMyCardsResync()
+    {
+        if (!IsSpawned || IsServer) return;
+        if (Time.unscaledTime - _lastResyncAsk < 2f) return;
+        _lastResyncAsk = Time.unscaledTime;
+        RequestCardsResyncServerRpc();
+    }
+    private float _lastResyncAsk = -10f;
+
+    [ServerRpc(RequireOwnership = false)]
+    private void RequestCardsResyncServerRpc(ServerRpcParams rpcParams = default)
+    {
+        if (!TryGetSenderPlayer(rpcParams, out var player)) return;
+        Debug.Log($"[NetworkGameBridge] {player.playerName} pidió corregir su mano y objetos.");
+        Server_ResyncPlayerCards(player);
+    }
+
     private void Server_ResyncPlayerCards(PlayerData player)
     {
         int idx = PlayerIndex(player);
@@ -2822,8 +2864,28 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void HandCountChangedClientRpc(int playerIndex, int newCount)
     {
         if (IsServer) return;
-        if (playerIndex == LocalPlayerIndex) return; // mi mano real ya se actualizó arriba
+        if (playerIndex == LocalPlayerIndex) // mi mano real ya se actualizó arriba; solo se comprueba que el conteo coincida
+        {
+            _serverHandCount = newCount;
+            if (_handCheckRoutine != null) StopCoroutine(_handCheckRoutine);
+            _handCheckRoutine = StartCoroutine(CheckMyHandCountSoon());
+            return;
+        }
         GameManager.Instance.Network_MirrorHandCountChanged(playerIndex, newCount);
+    }
+
+    private int _serverHandCount = -1;
+    private Coroutine _handCheckRoutine;
+
+    /// <summary>Si un rato después mi mano no tiene las mismas cartas que dice el servidor (carta fantasma o perdida), se pide la real.</summary>
+    private System.Collections.IEnumerator CheckMyHandCountSoon()
+    {
+        yield return new WaitForSecondsRealtime(1.5f);
+        _handCheckRoutine = null;
+        var me = GameManager.Instance != null ? GameManager.Instance.GetPlayer(LocalPlayerIndex) : null;
+        if (me == null || _serverHandCount < 0 || me.hand.Count == _serverHandCount) yield break;
+        Debug.LogWarning($"[NetworkGameBridge] Mi mano tiene {me.hand.Count} cartas y el servidor dice {_serverHandCount}: se pide la mano real.");
+        RequestMyCardsResync();
     }
 
     [ClientRpc]

@@ -468,6 +468,7 @@ public partial class GameManager : MonoBehaviour
         }
 
         if (ChatUI.IsTyping) return; // escribiendo en el chat: sin atajos de prueba
+        if (!Application.isEditor) return; // atajos de prueba (H, J, K, L, N, M, U, I, T, R) solo en el editor, nunca en el juego compilado
 
         // VIDA
         if (Input.GetKeyDown(KeyCode.H))
@@ -1828,6 +1829,7 @@ public partial class GameManager : MonoBehaviour
     private class RevealRequest { public CardData item; public PlayerBoardDisplay board; public bool done; }
     private readonly List<RevealRequest> _revealQueue = new List<RevealRequest>();
     private bool _revealRunnerActive;
+    private float _lastRevealQueuedAt;
     internal const int MaxRevealsAtOnce = 5;
 
     /// <summary>
@@ -1839,13 +1841,19 @@ public partial class GameManager : MonoBehaviour
     {
         s_treasureRevealCount++;
         var req = new RevealRequest { item = item, board = board };
+        if (board != null) board.MarkItemArriving(item, true); // en el tablero no se ve hasta que llega su carta
         try
         {
             _revealQueue.Add(req);
+            _lastRevealQueuedAt = Time.unscaledTime;
             if (!_revealRunnerActive) StartCoroutine(RevealQueueRunner());
             while (!req.done) yield return null;
         }
-        finally { s_treasureRevealCount = Mathf.Max(0, s_treasureRevealCount - 1); }
+        finally
+        {
+            s_treasureRevealCount = Mathf.Max(0, s_treasureRevealCount - 1);
+            if (board != null) board.MarkItemArriving(item, false);
+        }
     }
 
     private IEnumerator RevealQueueRunner()
@@ -1855,7 +1863,10 @@ public partial class GameManager : MonoBehaviour
         {
             while (_revealQueue.Count > 0)
             {
-                yield return new WaitForSeconds(0.2f); // junta los que llegan casi a la vez
+                // Junta los que llegan seguidos: espera hasta que pasen 0,35 s sin que llegue otro (máx. 1,5 s) o haya 5
+                float gather = 0f;
+                while (_revealQueue.Count < MaxRevealsAtOnce && Time.unscaledTime - _lastRevealQueuedAt < 0.35f && gather < 1.5f)
+                { gather += Time.unscaledDeltaTime; yield return null; }
                 // Si se están repartiendo cartas de Loot (recompensa de lootear), el tesoro se revela cuando terminan
                 float lw = 0f;
                 while (LootDealActive && lw < 6f) { lw += GameClock.DeltaTime; yield return null; }
@@ -1879,9 +1890,9 @@ public partial class GameManager : MonoBehaviour
         try
         {
             if (r.board != null && r.item != null && Camera.main != null) yield return TreasureRevealInner(r.item, r.board, slot, count);
-            else if (r.board != null) { r.board.SuppressItemRefresh(false); r.board.ForceRefreshItems(); }
+            else if (r.board != null) { r.board.MarkItemArriving(r.item, false); r.board.SuppressItemRefresh(false); r.board.ForceRefreshItems(); }
         }
-        finally { r.done = true; onEnd?.Invoke(); }
+        finally { if (r.board != null) r.board.MarkItemArriving(r.item, false); r.done = true; onEnd?.Invoke(); }
     }
 
     private IEnumerator TreasureRevealInner(CardData item, PlayerBoardDisplay board, int slot = 0, int count = 1)
@@ -1990,7 +2001,7 @@ public partial class GameManager : MonoBehaviour
         dim.DOFade(0f, 0.5f);
         glow.DOKill();
         glow.DOFade(0f, 0.4f);
-        Vector3 targetPos = board.GetLastItemWorldPosition();
+        Vector3 targetPos = board.GetItemWorldPosition(item); // cada carta a SU lugar (antes todas iban al último espacio)
         float itemH = 0f;
         if (board.itemsContainer != null)
             foreach (var r in board.itemsContainer.GetComponentsInChildren<SpriteRenderer>())
@@ -2004,6 +2015,7 @@ public partial class GameManager : MonoBehaviour
 
         Destroy(root);
         Destroy(dimGO);
+        board.MarkItemArriving(item, false);
         board.SuppressItemRefresh(false);
         board.ForceRefreshItems();
     }

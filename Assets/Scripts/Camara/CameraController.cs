@@ -47,7 +47,7 @@ public class CameraController : MonoBehaviour
     {
         float scroll = Input.GetAxis("Mouse ScrollWheel");
 
-        if (Mathf.Abs(scroll) > 0.001f)
+        if (Mathf.Abs(scroll) > 0.001f && !PointerOverScrollArea())
         {
             // Zoom hacia el puntero del ratón sin "teletransportar" la cámara
             // Fórmula ortográfica: P' = k*P + (1-k)*M, donde k = newSize/currentSize
@@ -62,6 +62,21 @@ public class CameraController : MonoBehaviour
             targetPosition = newTargetPos;
             ClampTargetPosition();
         }
+    }
+
+    private static readonly System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult> s_uiHits = new System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult>();
+
+    /// <summary>¿El mouse está sobre algo de la interfaz que se desplaza con la rueda (chat, listas)? Ahí la rueda no hace zoom.</summary>
+    private static bool PointerOverScrollArea()
+    {
+        var es = UnityEngine.EventSystems.EventSystem.current;
+        if (es == null) return false;
+        var data = new UnityEngine.EventSystems.PointerEventData(es) { position = Input.mousePosition };
+        s_uiHits.Clear();
+        es.RaycastAll(data, s_uiHits);
+        foreach (var h in s_uiHits)
+            if (h.gameObject != null && h.gameObject.GetComponentInParent<UnityEngine.UI.ScrollRect>() != null) return true;
+        return false;
     }
 
     void HandleDrag()

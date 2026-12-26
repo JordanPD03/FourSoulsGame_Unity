@@ -180,7 +180,8 @@ public class CardUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, 
                     {
                         int handIndex = player.hand.IndexOf(cardData);
                         Debug.Log($"[CardUI][DIAG] Doble click en '{cardData.cardName}': handIndex={handIndex}, NetworkGameBridge.Instance={(NetworkGameBridge.Instance == null ? "NULL" : "ok")}");
-                        if (handIndex >= 0) NetworkGameBridge.Instance?.RequestPlayCardServerRpc(handIndex);
+                        if (handIndex >= 0) NetworkGameBridge.Instance?.RequestPlayCardServerRpc(handIndex, cardData.cardId);
+                        else NetworkGameBridge.Instance?.RequestMyCardsResync(); // carta que se ve en la mano pero no está en los datos: se pide la mano real
                     }
                     else
                     {

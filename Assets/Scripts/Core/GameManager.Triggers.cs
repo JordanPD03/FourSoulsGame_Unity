@@ -991,7 +991,7 @@ public partial class GameManager
             {
                 string pprompt = kind == 5 ? "Dagaz: elige un jugador (se previene el próximo daño que reciba este turno)"
                     : kind == 6 ? "Incubus: elige un jugador para mirar su mano"
-                    : kind == 7 ? "Forever Alone: elige a otro jugador para robarle 1¢"
+                    : kind == 7 ? "Elige a otro jugador para robarle monedas"
                     : kind == 15 ? "Maldición: elige a qué jugador se la das"
                     : kind == 18 ? "Guppy's Head: elige a un jugador (te da una carta de Loot)"
                     : "Brimstone: elige a otro jugador (recibe 1 de daño)";
@@ -1001,8 +1001,9 @@ public partial class GameManager
             {
                 // Las maldiciones no tienen carta en el tablero: se elige entre sus cartas en un panel
                 var curseCards = new List<CardData>();
-                foreach (var kv in itemOptions) curseCards.Add(kv.Value);
-                ui.ShowPicker(curseCards, "Dagaz\n<size=60%>Elige una maldición para destruirla</size>", "Cancelar", RequestAnswerCardPick);
+                var curseIdx = new List<int>(); // índice real de cada carta mostrada (las que este cliente no encuentra no se muestran)
+                for (int ci = 0; ci < itemOptions.Count; ci++) if (itemOptions[ci].Value != null) { curseCards.Add(itemOptions[ci].Value); curseIdx.Add(ci); }
+                ui.ShowPicker(curseCards, "Dagaz\n<size=60%>Elige una maldición para destruirla</size>", "Cancelar", pi => RequestAnswerCardPick(pi >= 0 && pi < curseIdx.Count ? curseIdx[pi] : -1));
             }
             else if ((kind == 1 || kind == 2) && itemOptions != null)
             {
@@ -1022,7 +1023,7 @@ public partial class GameManager
                 : kind == 3 ? $"{who} está eligiendo a quién hacer daño..."
                 : kind == 5 ? $"{who} está eligiendo a quién proteger..."
                 : kind == 6 ? $"{who} está eligiendo la mano de quién mirar..."
-                : kind == 7 ? $"{who} está eligiendo a quién robarle 1¢..."
+                : kind == 7 ? $"{who} está eligiendo a quién robarle monedas..."
                 : kind == 15 ? $"{who} está eligiendo a quién dar la maldición..."
                 : kind == 18 ? $"{who} está eligiendo quién le da una carta de Loot..."
                 : kind == 16 ? $"{who} está eligiendo qué maldición destruir..."

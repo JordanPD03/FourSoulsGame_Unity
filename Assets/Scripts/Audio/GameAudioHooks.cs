@@ -330,7 +330,15 @@ public class GameAudioHooks : MonoBehaviour
     {
         var gm = GameManager.Instance;
         var link = gm != null ? gm.Chain.CurrentLink : null;
-        var name = link != null && link.card != null ? link.card.cardName : null;
+        if (link == null) return false;
+        // La carta del eslabón; en una tirada, la carta que la pidió (Curse of the Tower tira y el daño sale del resultado); y la etiqueta
+        return IsExplosiveName(link.card != null ? link.card.cardName : null)
+            || IsExplosiveName(link.sourceCard != null ? link.sourceCard.cardName : null)
+            || IsExplosiveName(link.label);
+    }
+
+    private static bool IsExplosiveName(string name)
+    {
         if (string.IsNullOrEmpty(name)) return false;
         name = name.ToLowerInvariant();
         foreach (var k in ExplosiveNames) if (name.Contains(k)) return true;

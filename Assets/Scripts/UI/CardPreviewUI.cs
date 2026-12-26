@@ -1124,7 +1124,8 @@ public partial class CardPreviewUI
         if (NetworkPrototypeHelper.IsRemoteClient)
         {
             int handIndex = player2.hand.IndexOf(data2);
-            if (handIndex >= 0) NetworkGameBridge.Instance?.RequestPlayCardServerRpc(handIndex);
+            if (handIndex >= 0) NetworkGameBridge.Instance?.RequestPlayCardServerRpc(handIndex, data2.cardId);
+            else NetworkGameBridge.Instance?.RequestMyCardsResync();
         }
         else
         {

@@ -1858,6 +1858,11 @@ private void UpdateStats()
             previewComponent.Initialize(treasure, boundPlayer);
             EnsureCounterBadge(go, treasure);
             EnsureSpentMark(go, treasure);
+            if (IsArriving(treasure)) // todavía volando hacia acá: su lugar queda reservado pero vacío
+            {
+                foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+                collider.enabled = false;
+            }
 
             // Treasure instantiated
             
@@ -2008,6 +2013,27 @@ private void UpdateStats()
     public void SuppressItemRefresh(bool suppress)
     {
         suppressItemRefresh = suppress;
+    }
+
+    // Objetos que todavía vienen volando (revelado de tesoro): ocupan su lugar en el tablero pero no se ven hasta que llegan
+    private readonly List<CardData> _arrivingItems = new List<CardData>();
+
+    public void MarkItemArriving(CardData item, bool arriving)
+    {
+        if (item == null) return;
+        int i = _arrivingItems.FindIndex(c => ReferenceEquals(c, item));
+        if (arriving) { if (i < 0) _arrivingItems.Add(item); }
+        else if (i >= 0) _arrivingItems.RemoveAt(i);
+    }
+
+    private bool IsArriving(CardData item) => _arrivingItems.Exists(c => ReferenceEquals(c, item));
+
+    /// <summary>Posición en el mundo donde queda 'item' en este tablero (si no está, la del último objeto).</summary>
+    public Vector3 GetItemWorldPosition(CardData item)
+    {
+        var list = OrderedBoardItems();
+        int i = list.FindIndex(c => ReferenceEquals(c, item));
+        return i >= 0 ? GetItemWorldPositionAtIndex(i) : GetLastItemWorldPosition();
     }
 
     /// <summary>

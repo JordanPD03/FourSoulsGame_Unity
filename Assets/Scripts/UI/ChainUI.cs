@@ -690,7 +690,7 @@ public class ChainUI : MonoBehaviour
         if (NetworkPrototypeHelper.IsRemoteClient)
         {
             int handIndex = p.hand.IndexOf(card);
-            if (handIndex >= 0) NetworkGameBridge.Instance?.RequestPlayCardServerRpc(handIndex);
+            if (handIndex >= 0) NetworkGameBridge.Instance?.RequestPlayCardServerRpc(handIndex, card.cardId);
         }
         else
         {
