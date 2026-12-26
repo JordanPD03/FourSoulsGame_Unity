@@ -106,18 +106,27 @@ public partial class GameManager
 
     // ---------------------------------------------------------------- Dice Rooms
 
-    /// <summary>Re-rolea objetos uno a uno (esperando el vuelo de cada tesoro nuevo antes del siguiente).</summary>
+    /// <summary>Re-rolea objetos en grupos de hasta 5: los tesoros nuevos de un grupo se revelan juntos y el siguiente grupo espera a que lleguen al tablero.</summary>
     private IEnumerator RerollListRoutine(PlayerData p, List<CardData> items)
     {
+        int inBatch = 0;
         foreach (var it in items)
         {
             if (p == null || (!p.activeItems.Contains(it) && !p.passiveItems.Contains(it))) continue;
             RerollItem(p, it);
-            yield return new WaitForSeconds(0.3f);
-            float w = 0f;
-            while (TreasureRevealActive && w < 8f) { w += GameClock.DeltaTime; yield return null; }
-            yield return new WaitForSeconds(1.0f);
+            if (++inBatch < MaxRevealsAtOnce) { yield return new WaitForSeconds(0.08f); continue; }
+            inBatch = 0;
+            yield return WaitRevealsDone();
         }
+        if (inBatch > 0) yield return WaitRevealsDone();
+    }
+
+    private IEnumerator WaitRevealsDone()
+    {
+        yield return new WaitForSeconds(0.3f);
+        float w = 0f;
+        while (TreasureRevealActive && w < 15f) { w += GameClock.DeltaTime; yield return null; }
+        yield return new WaitForSeconds(0.6f);
     }
 
     /// <summary>Re-rolea cada objeto de 'only' (o de cada jugador en orden de turno si es null).</summary>

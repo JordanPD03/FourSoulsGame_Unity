@@ -347,9 +347,44 @@ public class PlayerHandUI : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
 
     private bool _discardMarksShown;
     // Descarte en bloque: las cartas ya elegidas se ven apagadas hasta que se descartan todas
+    private float _reconcileAt;
+    private int _phantomChecks;
+
+    /// <summary>
+    /// Red de seguridad: si el abanico muestra una carta que ya NO está en la mano real (carta fantasma; p.ej. un Trinket jugado
+    /// que quedó dibujado en la mano del cliente), se reconstruye la mano. Solo cuenta cartas de más, y solo si persiste ~1,5 s
+    /// (una carta que está saliendo con su animación no lo dispara).
+    /// </summary>
+    private void ReconcilePhantoms(GameManager gm)
+    {
+        if (gm == null || Time.unscaledTime < _reconcileAt) return;
+        _reconcileAt = Time.unscaledTime + 0.5f;
+        var p = gm.GetPlayer(boundPlayerId);
+        if (p == null || p.hand == null) { _phantomChecks = 0; return; }
+        var inHand = new Dictionary<int, int>();
+        foreach (var c in p.hand) if (c != null) { inHand.TryGetValue(c.cardId, out var n); inHand[c.cardId] = n + 1; }
+        bool phantom = false;
+        var shown = new Dictionary<int, int>();
+        foreach (var rect in cards)
+        {
+            var ui = rect != null ? rect.GetComponent<CardUI>() : null;
+            var cd = ui != null ? ui.GetCardData() : null;
+            if (cd == null) continue;
+            shown.TryGetValue(cd.cardId, out var s); shown[cd.cardId] = s + 1;
+            inHand.TryGetValue(cd.cardId, out var h);
+            if (s + 1 > h) phantom = true;
+        }
+        if (!phantom) { _phantomChecks = 0; return; }
+        if (++_phantomChecks < 3) return;
+        _phantomChecks = 0;
+        Debug.LogWarning($"[PlayerHandUI] La mano mostrada tenía cartas que ya no están en la mano real de {p.playerName}: se reconstruye.");
+        gm.RebuildHandUIForPlayer(p);
+    }
+
     private void LateUpdate()
     {
         var gm = GameManager.Instance;
+        ReconcilePhantoms(gm);
         LootDiscardFinishButton.Sync(); // botón "Listo" del descarte libre (Goat Head)
         bool marks = gm != null && gm.IsAwaitingLootDiscardSelection() && gm.HasLootDiscardPicks;
         if (!marks && !_discardMarksShown) return;

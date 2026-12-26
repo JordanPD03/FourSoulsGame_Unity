@@ -130,7 +130,7 @@ public partial class GameManager
     {
         yield return null;
         float waited = 0f;
-        while ((Chain.IsRunning || _pendingDamageReplacements > 0 || IsCardDecisionOpen) && waited < 90f)
+        while ((Chain.IsRunning || _pendingDamageReplacements > 0 || IsCardDecisionOpen) && waited < GameClock.NoLimit)
         {
             waited += GameClock.DeltaTime;
             yield return null;

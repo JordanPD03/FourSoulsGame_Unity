@@ -179,10 +179,10 @@ public partial class GameManager
     {
         float waited = 0f;
         yield return null;
-        while (waited < 60f && (_pendingDamageReplacements > 0 || Chain.IsRunning || IsCardDecisionOpen)) { waited += GameClock.DeltaTime; yield return null; }
+        while (waited < GameClock.NoLimit && (_pendingDamageReplacements > 0 || Chain.IsRunning || IsCardDecisionOpen)) { waited += GameClock.DeltaTime; yield return null; }
         waited = 0f;
         yield return null;
-        while (waited < 90f && (_deathPenaltyInProgress || awaitingItemDiscardSelection || awaitingLootDiscardSelection)) { waited += GameClock.DeltaTime; yield return null; }
+        while (waited < GameClock.NoLimit && (_deathPenaltyInProgress || awaitingItemDiscardSelection || awaitingLootDiscardSelection)) { waited += GameClock.DeltaTime; yield return null; }
     }
 
     // ---- Marca de "vena de enfado" sobre la carta del jugador atacado (todas las pantallas) ----

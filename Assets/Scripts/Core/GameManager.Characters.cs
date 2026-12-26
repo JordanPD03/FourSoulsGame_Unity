@@ -167,10 +167,14 @@ public partial class GameManager
     public event Action<int, int> OnHandToHandFlight;
 
     /// <summary>Solo visual: una carta boca abajo vuela de la mano de 'from' a la de 'to' (mismo tamaño que las cartas de reparto).</summary>
+    /// <summary>Hasta cuándo se oculta la cadena por una carta que vuela entre manos / a la cima del mazo.</summary>
+    public float HandFlightHidesChainUntil { get; private set; }
+
     internal void PlayHandToHandFlight(int fromIdx, int toIdx)
     {
         var a = GetPlayer(fromIdx); var b = toIdx >= 0 ? GetPlayer(toIdx) : null;
         if (a == null || (b == null && toIdx != -1)) return; // toIdx -1 = a la cima del mazo de Loot (Bum Friend, Incubus)
+        HandFlightHidesChainUntil = Time.unscaledTime + HandFlightWait + 0.2f; // la cadena no tapa (ni queda debajo de) la carta que vuela
         StartCoroutine(HandToHandFlightRoutine(a, b));
     }
 
@@ -268,9 +272,13 @@ public partial class GameManager
     private System.Collections.IEnumerator PickHandCardRoutine(PlayerData player, int promptKind, Action<CardData> done)
     {
         CardData chosen = null; bool got = false;
+        // Los demás ven "X está eligiendo una carta de su mano..." mientras elige (antes solo se veía la cadena)
+        DiscardNoticeChoosing = true;
+        OnPlayerDiscardingNotice?.Invoke(player, true);
+        Network_MirrorDiscardingNotice(player, true, true); // el host, si no es quien elige
         BeginLootDiscardSelection(player, c => { chosen = c; got = true; }, 1, promptKind);
         float elapsed = 0f;
-        while (!got && awaitingLootDiscardSelection && elapsed < 30f) { elapsed += GameClock.DeltaTime; yield return null; }
+        while (!got && awaitingLootDiscardSelection && elapsed < GameClock.NoLimit) { elapsed += GameClock.DeltaTime; yield return null; }
         if (!got)
         {
             OnLootDiscardSelectionTimedOut?.Invoke(player);
@@ -279,6 +287,9 @@ public partial class GameManager
             SetSelectionOverlay(false);
             if (turnAnnouncerUI != null) turnAnnouncerUI.HideMessage();
         }
+        OnPlayerDiscardingNotice?.Invoke(player, false);
+        DiscardNoticeChoosing = false;
+        Network_MirrorDiscardingNotice(player, false); // el host: quita el aviso y vuelve a mostrar la cadena
         done?.Invoke(chosen);
     }
 

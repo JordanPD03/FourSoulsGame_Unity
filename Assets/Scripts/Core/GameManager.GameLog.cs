@@ -203,14 +203,18 @@ public partial class GameManager
     }
 
     /// <summary>Servidor/offline: 'from' le da monedas a 'to'.</summary>
+    private int _giftingCoins; // dando monedas por el chat
+
     internal void GiveCoins(PlayerData from, PlayerData to, int amount)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || from == null || to == null || from == to) return;
         int n = Mathf.Min(amount, from.coins);
         if (n <= 0) return;
         _logSuppressDeltas++;
+        // Regalo por el chat: no es "ganar ¢" para los efectos (Counterfeit Penny, Poker Chip, Equality...). Bum-Bo! sí las convierte en niveles.
+        _suppressCoinTriggers++; _giftingCoins++;
         try { TransferCoins(from, to, n); }
-        finally { _logSuppressDeltas--; }
+        finally { _logSuppressDeltas--; _suppressCoinTriggers = Mathf.Max(0, _suppressCoinTriggers - 1); _giftingCoins = Mathf.Max(0, _giftingCoins - 1); }
         LogGame($"{LogName(from)} le dio <b>{n}¢</b> a {LogName(to)}");
         NotifyCoinsGivenForSocialGoals(n); // Social Goals: meta 3
     }

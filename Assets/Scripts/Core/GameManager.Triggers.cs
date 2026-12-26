@@ -46,6 +46,14 @@ public partial class GameManager
     /// <summary>Todos los procesos: un Trinket pasó al tablero como objeto (sonido).</summary>
     public event Action<PlayerData, CardData> OnTrinketGained;
 
+    /// <summary>Cliente: sus objetos se corrigieron con los del servidor; se redibuja el tablero.</summary>
+    internal void Network_MirrorItemsResynced(PlayerData player)
+    {
+        if (player == null) return;
+        OnItemsChanged?.Invoke(player);
+        if (UIRegistry.Instance != null && UIRegistry.Instance.TryGetPlayerBoard(player.playerId, out var board) && board != null) board.ForceRefreshItems();
+    }
+
     internal void Network_MirrorItemGained(PlayerData player, CardData card)
     {
         if (player == null || card == null) return;

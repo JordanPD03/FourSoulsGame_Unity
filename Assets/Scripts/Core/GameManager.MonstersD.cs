@@ -84,7 +84,7 @@ public partial class GameManager
     private IEnumerator MonsterPreventRollFallback(System.Func<bool> isDone, System.Action apply)
     {
         float t = 0f;
-        while (!isDone() && t < 120f) { t += GameClock.DeltaTime; yield return null; }
+        while (!isDone() && t < GameClock.NoLimit) { t += GameClock.DeltaTime; yield return null; }
         if (!isDone()) apply(); // la tirada nunca llegó: se aplica el daño original
     }
 

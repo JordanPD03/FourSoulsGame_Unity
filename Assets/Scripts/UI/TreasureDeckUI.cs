@@ -140,6 +140,7 @@ public class TreasureDeckUI : MonoBehaviour
             ShowFeedback($"Necesitas {buyCostNow} monedas");
             // Pequeña animación de "no válido"
             AnimateInvalidPurchase();
+            GameManager.Instance.PlayDeniedFor();
             return;
         }
 
@@ -149,6 +150,7 @@ public class TreasureDeckUI : MonoBehaviour
             // Debug.Log($"[TreasureDeckUI] {player.playerName} no puede comprar en este momento");
             ShowFeedback("No puedes comprar ahora");
             AnimateInvalidPurchase();
+            GameManager.Instance.PlayDeniedFor();
             return;
         }
 

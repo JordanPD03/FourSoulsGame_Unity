@@ -746,6 +746,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnPlayerLootStateChanged += Server_OnPlayerLootStateChanged;
         gm.OnItemStateChanged += Server_OnItemStateChanged;
         gm.OnCoinLossAnimation += Server_OnCoinLossAnimation;
+        TargetingManager.OnTargetingUserCanceled -= Server_OnHostTargetingCanceled; // nunca dos veces
         TargetingManager.OnTargetingUserCanceled += Server_OnHostTargetingCanceled;
         gm.OnItemRecharged += Server_OnItemRecharged;
         gm.OnPassiveItemTriggered += Server_OnPassiveItemTriggered;
@@ -766,6 +767,9 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     private void UnsubscribeAllMirrors()
     {
+        // Evento estático: se quita SIEMPRE (si la escena ya destruyó el GameManager, antes quedaba enganchado el puente viejo
+        // y al cancelar una selección en la partida siguiente tiraba NullReferenceException al mandar el RPC)
+        TargetingManager.OnTargetingUserCanceled -= Server_OnHostTargetingCanceled;
         var gm = GameManager.Instance;
         if (gm == null) return;
         gm.OnReadyForNetworkSync -= Server_OnReadyForNetworkSync;
@@ -2551,13 +2555,13 @@ public partial class NetworkGameBridge : NetworkBehaviour
         GameManager.Instance.ApplyRemoteLootDiscardSelectionPending(myPlayer, count, promptKind);
     }
 
-    private void Server_OnPlayerDiscardingNotice(PlayerData player, bool on) => DiscardingNoticeClientRpc(PlayerIndex(player), on);
+    private void Server_OnPlayerDiscardingNotice(PlayerData player, bool on) => DiscardingNoticeClientRpc(PlayerIndex(player), on, GameManager.Instance.DiscardNoticeChoosing);
 
     [ClientRpc]
-    private void DiscardingNoticeClientRpc(int idx, bool on)
+    private void DiscardingNoticeClientRpc(int idx, bool on, bool choosing)
     {
         if (IsServer) return;
-        GameManager.Instance.Network_MirrorDiscardingNotice(GameManager.Instance.GetPlayer(idx), on);
+        GameManager.Instance.Network_MirrorDiscardingNotice(GameManager.Instance.GetPlayer(idx), on, choosing);
     }
 
     /// <summary>Descarte libre (Goat Head): quien elige pulsó "Listo".</summary>
@@ -2578,8 +2582,59 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // su propia selección — evita que otro cliente confirme por él.
         if (expectedPlayer == null || expectedPlayer.playerId != idx) return;
         var card = expectedPlayer.hand.Find(c => c != null && c.cardId == cardId && c.cardType == CardType.Loot);
-        if (card == null) return;
+        if (card == null)
+        {
+            // La mano del cliente no coincide con la del servidor (carta fantasma): se le corrige la mano y vuelve a elegir.
+            // Antes se ignoraba en silencio y el servidor se quedaba esperando para siempre.
+            Debug.LogWarning($"[NetworkGameBridge] Descarte de Loot rechazado: el jugador {idx} eligió cardId={cardId}, que no está en su mano del servidor. Se resincroniza y se repite la elección.");
+            Server_ResyncPlayerCards(expectedPlayer);
+            Server_OnLootDiscardSelectionBegan(expectedPlayer);
+            return;
+        }
         GameManager.Instance.ConfirmLootDiscardSelection(card);
+    }
+
+    /// <summary>Corrige en el cliente dueño su mano y sus objetos con los del servidor (por si quedó una carta fantasma o duplicada).</summary>
+    private void Server_ResyncPlayerCards(PlayerData player)
+    {
+        int idx = PlayerIndex(player);
+        if (!IsServer || idx < 0 || idx == LocalPlayerIndex) return;
+        var ownerClientId = GetClientIdForPlayerIndex(idx);
+        if (!ownerClientId.HasValue) return;
+        int[] Ids(System.Collections.Generic.List<CardData> l) { var r = new System.Collections.Generic.List<int>(); foreach (var c in l) if (c != null) r.Add(c.cardId); return r.ToArray(); }
+        PlayerCardsResyncClientRpc(idx, Ids(player.hand), Ids(player.activeItems), Ids(player.passiveItems),
+            new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { ownerClientId.Value } } });
+    }
+
+    [ClientRpc]
+    private void PlayerCardsResyncClientRpc(int playerIndex, int[] hand, int[] active, int[] passive, ClientRpcParams rpcParams = default)
+    {
+        if (IsServer) return;
+        var gm = GameManager.Instance;
+        var p = gm.GetPlayer(playerIndex);
+        if (p == null) return;
+        // Reutiliza las instancias que ya tiene (conservan contadores/estado) y crea solo las que faltan
+        System.Collections.Generic.List<CardData> Rebuild(System.Collections.Generic.List<CardData> current, int[] ids)
+        {
+            var pool = new System.Collections.Generic.List<CardData>(current);
+            var result = new System.Collections.Generic.List<CardData>();
+            foreach (var id in ids)
+            {
+                int k = pool.FindIndex(c => c != null && c.cardId == id);
+                if (k >= 0) { result.Add(pool[k]); pool.RemoveAt(k); }
+                else { var c = ResolveCard(id); if (c != null) result.Add(c); }
+            }
+            return result;
+        }
+        var newHand = Rebuild(p.hand, hand);
+        var newActive = Rebuild(p.activeItems, active);
+        var newPassive = Rebuild(p.passiveItems, passive);
+        p.hand.Clear(); p.hand.AddRange(newHand);
+        p.activeItems.Clear(); p.activeItems.AddRange(newActive);
+        p.passiveItems.Clear(); p.passiveItems.AddRange(newPassive);
+        RefreshMyHandVisual(playerIndex);
+        gm.Network_MirrorHandCountChanged(playerIndex, p.hand.Count);
+        gm.Network_MirrorItemsResynced(p);
     }
 
     private void Server_OnItemDiscardSelectionBegan(PlayerData player)
@@ -2609,7 +2664,13 @@ public partial class NetworkGameBridge : NetworkBehaviour
         if (expectedPlayer == null || expectedPlayer.playerId != idx) return;
         CardData item = expectedPlayer.activeItems.Find(c => c != null && c.cardId == cardId)
             ?? expectedPlayer.passiveItems.Find(c => c != null && c.cardId == cardId);
-        if (item == null) return;
+        if (item == null)
+        {
+            Debug.LogWarning($"[NetworkGameBridge] Descarte de objeto rechazado: el jugador {idx} eligió cardId={cardId}, que no tiene en el servidor. Se resincroniza y se repite la elección.");
+            Server_ResyncPlayerCards(expectedPlayer);
+            Server_OnItemDiscardSelectionBegan(expectedPlayer);
+            return;
+        }
         GameManager.Instance.ConfirmItemDiscardSelection(item);
     }
 
@@ -3095,7 +3156,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     /// <summary>El host (único con TargetingManager activo en el servidor) canceló su propia selección.</summary>
     private void Server_OnHostTargetingCanceled()
     {
-        if (!IsServer) return;
+        if (this == null || !IsSpawned || !IsServer) return; // puente de una partida anterior (ya destruido)
         EndTargetingAnnounce();
     }
 
@@ -3106,15 +3167,19 @@ public partial class NetworkGameBridge : NetworkBehaviour
         if (idx != LocalPlayerIndex) ShowTargetingAnnounce(idx, card);
     }
 
+    private bool _targetNoticeShown;
+
+    /// <summary>
+    /// Otro jugador está eligiendo el objetivo de una carta: solo un aviso de texto. La carta NO se muestra todavía
+    /// (aún no entró en la cadena; se ve cuando se juega de verdad, con el aviso normal de carta usada).
+    /// </summary>
     private void ShowTargetingAnnounce(int idx, CardData card)
     {
-        if (card == null || CardPreviewUI.Instance == null) return;
-        _announceKeyPlayer = idx;
-        _announceKeyCard = card.cardId;
-        if (CardPreviewUI.LocalPanelOpen) return; // estoy decidiendo algo en un panel: el aviso no se abre encima
-        CardPreviewUI.Instance.ShowCardData(card, grayscale: false);
-        if (_announceHideRoutine != null) StopCoroutine(_announceHideRoutine);
-        _announceHideRoutine = StartCoroutine(HideAnnounceAfterDelay(TargetingAnnounceHoldSeconds));
+        var gm = GameManager.Instance;
+        var p = gm != null ? gm.GetPlayer(idx) : null;
+        if (p == null) return;
+        _targetNoticeShown = true;
+        gm.ShowWaitNotice($"{p.playerName} está eligiendo un objetivo...");
     }
 
     [ClientRpc]
@@ -3143,6 +3208,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     private void ClearTargetingAnnounceLocal()
     {
+        if (_targetNoticeShown) { _targetNoticeShown = false; GameManager.Instance?.HideWaitNotice(); }
         if (_announceKeyPlayer < 0) return;
         _announceKeyPlayer = -1;
         _announceKeyCard = -1;
@@ -3217,6 +3283,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         h = () =>
         {
             TargetingManager.OnTargetingUserCanceled -= h;
+            if (this == null || !IsSpawned) return;
             NotifyTargetingCanceledServerRpc();
         };
         TargetingManager.OnTargetingUserCanceled += h;
@@ -3238,6 +3305,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void ShowCardUsedAnnounce(int playerIndex, CardData card, bool flyToDiscard = true)
     {
         if (card == null || CardPreviewUI.Instance == null) return;
+        if (_targetNoticeShown) { _targetNoticeShown = false; GameManager.Instance?.HideWaitNotice(); } // ya eligió: se quita "está eligiendo un objetivo"
         // Si ya se estaba mostrando esta carta por el targeting, no reabrir la preview (los demás
         // ya la ven): solo seguir con el vuelo y reiniciar el cierre automático.
         bool alreadyShown = _announceKeyPlayer == playerIndex && _announceKeyCard == card.cardId;

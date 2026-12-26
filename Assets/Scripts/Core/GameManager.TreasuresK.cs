@@ -52,16 +52,8 @@ public partial class GameManager
 
     private IEnumerator RerollAllRoutine(PlayerData p)
     {
-        var items = RerollableItemsOf(p);
-        foreach (var it in items)
-        {
-            RerollItem(p, it);
-            // Una a la vez: esperar a que la carta nueva termine de revelarse y de volar al tablero antes de la siguiente
-            yield return new WaitForSeconds(0.3f);
-            float w = 0f;
-            while (TreasureRevealActive && w < 8f) { w += GameClock.DeltaTime; yield return null; }
-            yield return new WaitForSeconds(1.0f);
-        }
+        // En grupos de hasta 5 (se revelan juntos), como los Dice Rooms
+        yield return RerollListRoutine(p, RerollableItemsOf(p));
     }
 
     // ---------------------------------------------------------------- The D20

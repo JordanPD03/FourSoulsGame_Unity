@@ -1825,17 +1825,66 @@ public partial class GameManager : MonoBehaviour
         s_lootDealCount = 0;
     }
 
+    private class RevealRequest { public CardData item; public PlayerBoardDisplay board; public bool done; }
+    private readonly List<RevealRequest> _revealQueue = new List<RevealRequest>();
+    private bool _revealRunnerActive;
+    internal const int MaxRevealsAtOnce = 5;
+
+    /// <summary>
+    /// Revelado de un tesoro ganado. Pasa por una fila: los que llegan juntos (re-rolear varios objetos, varios tesoros de golpe)
+    /// se revelan a la vez, uno al lado del otro, hasta 5; los demás salen en el siguiente grupo, cuando termina el anterior.
+    /// Así es igual en el servidor y en los clientes (a cada uno le llegan los tesoros por separado).
+    /// </summary>
     private IEnumerator TreasureRevealRoutine(CardData item, PlayerBoardDisplay board)
     {
         s_treasureRevealCount++;
-        // Si se están repartiendo cartas de Loot (recompensa de lootear), el tesoro se revela cuando terminan
-        float lw = 0f;
-        while (LootDealActive && lw < 6f) { lw += GameClock.DeltaTime; yield return null; }
-        try { yield return TreasureRevealInner(item, board); }
+        var req = new RevealRequest { item = item, board = board };
+        try
+        {
+            _revealQueue.Add(req);
+            if (!_revealRunnerActive) StartCoroutine(RevealQueueRunner());
+            while (!req.done) yield return null;
+        }
         finally { s_treasureRevealCount = Mathf.Max(0, s_treasureRevealCount - 1); }
     }
 
-    private IEnumerator TreasureRevealInner(CardData item, PlayerBoardDisplay board)
+    private IEnumerator RevealQueueRunner()
+    {
+        _revealRunnerActive = true;
+        try
+        {
+            while (_revealQueue.Count > 0)
+            {
+                yield return new WaitForSeconds(0.2f); // junta los que llegan casi a la vez
+                // Si se están repartiendo cartas de Loot (recompensa de lootear), el tesoro se revela cuando terminan
+                float lw = 0f;
+                while (LootDealActive && lw < 6f) { lw += GameClock.DeltaTime; yield return null; }
+                int n = Mathf.Min(MaxRevealsAtOnce, _revealQueue.Count);
+                var batch = _revealQueue.GetRange(0, n);
+                _revealQueue.RemoveRange(0, n);
+                int running = n;
+                for (int i = 0; i < n; i++)
+                {
+                    var r = batch[i];
+                    StartCoroutine(RunReveal(r, i, n, () => running--));
+                }
+                while (running > 0) yield return null;
+            }
+        }
+        finally { _revealRunnerActive = false; }
+    }
+
+    private IEnumerator RunReveal(RevealRequest r, int slot, int count, Action onEnd)
+    {
+        try
+        {
+            if (r.board != null && r.item != null && Camera.main != null) yield return TreasureRevealInner(r.item, r.board, slot, count);
+            else if (r.board != null) { r.board.SuppressItemRefresh(false); r.board.ForceRefreshItems(); }
+        }
+        finally { r.done = true; onEnd?.Invoke(); }
+    }
+
+    private IEnumerator TreasureRevealInner(CardData item, PlayerBoardDisplay board, int slot = 0, int count = 1)
     {
         var cam = Camera.main;
         Sprite front = item.frontSprite;
@@ -1847,6 +1896,16 @@ public partial class GameManager : MonoBehaviour
         Vector3 center = cam.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 10f));
         center.z = 0f;
         float targetH = cam.orthographic ? cam.orthographicSize * 2f * 0.55f : 5.5f; // ~55% del alto de la pantalla
+        bool lead = slot == 0; // en un grupo, solo la primera pone el fondo oscuro y los sonidos
+        if (count > 1)
+        {
+            // Varias a la vez: más chicas y en fila, centradas
+            float viewW = cam.orthographic ? cam.orthographicSize * 2f * cam.aspect : 18f;
+            float maxByWidth = viewW * 0.9f / (count * 1.1f) / 0.72f; // alto que entra a lo ancho (carta ~0.72 de ancho/alto)
+            targetH = Mathf.Min(targetH * (count <= 3 ? 0.75f : 0.6f), maxByWidth);
+            float spacing = targetH * 0.72f * 1.12f;
+            center.x += (slot - (count - 1) * 0.5f) * spacing;
+        }
         // Cada sprite tiene su propio tamaño (píxeles por unidad distintos): la escala se calcula por sprite para que el frente no salga gigante
         float ScaleFor(Sprite sp) => sp != null && sp.bounds.size.y > 0.001f ? targetH / sp.bounds.size.y : 1f;
         float backScale = ScaleFor(back), frontScale = ScaleFor(front);
@@ -1867,8 +1926,9 @@ public partial class GameManager : MonoBehaviour
         dim.sortingOrder = 2990;
         dim.color = new Color(0f, 0f, 0f, 0f);
         float viewH = cam.orthographic ? cam.orthographicSize * 2f : 20f;
+        { var sc = cam.ScreenToWorldPoint(new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 10f)); dimGO.transform.position = new Vector3(sc.x, sc.y, 0f); } // el fondo siempre centrado en pantalla
         dimGO.transform.localScale = new Vector3(viewH * cam.aspect * 1.2f, viewH * 1.2f, 1f);
-        dim.DOFade(0.65f, 0.35f);
+        if (lead) dim.DOFade(0.65f, 0.35f);
 
         // Resplandor dorado suave detrás de la carta (sin bordes)
         var glow = RevealFx.CreateGlow(root.transform, cardSize, new Color(1f, 0.82f, 0.3f), 2998);
@@ -1895,7 +1955,7 @@ public partial class GameManager : MonoBehaviour
         yield return new WaitForSeconds(0.2f);
 
         // 2) Tiembla, brilla y se vuelve blanca. Sonido: el comienzo de "power up 4" como subida (igual que las almas globales)
-        var buildup = AudioManager.PlayHandle("power up 4");
+        var buildup = lead ? AudioManager.PlayHandle("power up 4") : default;
         var em = sparks.emission;
         em.rateOverTime = 8f;
         float rate = 8f;
@@ -1905,8 +1965,7 @@ public partial class GameManager : MonoBehaviour
         white.DOFade(0.95f, 1.3f).SetEase(Ease.InQuad);
         yield return AcceleratingTremble(root.transform, 1.3f, cardSize.x * 0.035f, 8f).WaitForCompletion(); // temblor que empieza lento y se acelera
         root.transform.localRotation = Quaternion.identity;
-        AudioManager.StopHandle(buildup, 0.12f);
-        AudioManager.Play("choir", 0.9f, 0f, 0.2f);
+        if (lead) { AudioManager.StopHandle(buildup, 0.12f); AudioManager.Play("choir", 0.9f, 0f, 0.2f); }
 
         // 3) Se da vuelta: se cierra de lado, cambia al frente (estallido de chispas) y se abre ya revelada
         yield return root.transform.DOScaleX(0f, 0.12f).SetEase(Ease.InQuad).WaitForCompletion();
@@ -5151,11 +5210,9 @@ public partial class GameManager : MonoBehaviour
             return true;
         }
 
-        if (ability.activationType == ItemActivationType.Active)
-        {
-            if (!item.isReady) return false;
-            if (!IsOwnersActionPhase(owner)) return false; // solo en su turno, fase de acción
-        }
+        if (ability.activationType == ItemActivationType.Active && !item.isReady) return false;
+        // Fuera de una ventana de respuesta, toda habilidad (también las "$:" pagadas, como Donation Machine) solo en su turno, fase de acción
+        if (!IsOwnersActionPhase(owner)) return false;
         if (!CanAffordAbilityCost(owner, item, ability)) return false;
         // Cada efecto puede exigir condiciones (Incubus/Guppy's Head: otro jugador con cartas en la mano...)
         if (ability.effects != null)
@@ -5909,7 +5966,7 @@ public partial class GameManager : MonoBehaviour
     public void ChangePlayerCoins(PlayerData player, int amount)
     {
         if (player == null) return;
-        if (amount > 0 && TryEqualityGain(player, amount)) return; // Equality: en su lugar cada jugador gana esa cantidad
+        if (amount > 0 && _giftingCoins == 0 && TryEqualityGain(player, amount)) return; // Equality: en su lugar cada jugador gana esa cantidad
         if (amount > 0 && TryBeginCoinReplacement(player, amount)) return; // Poker Chip: la ganancia se retiene hasta decidir la cantidad final
         if (amount > 0 && TryCoinsToCounters(player, amount)) return;     // Bum-Bo!: sube de nivel en vez de ganar monedas
 
@@ -6567,7 +6624,7 @@ public partial class GameManager : MonoBehaviour
         // elige qué objeto recargar) y recién después el jugador muerto paga sus penalizaciones.
         yield return null;
         float chainWait = 0f;
-        while ((Chain.IsRunning || IsCardDecisionOpen) && chainWait < 120f)
+        while ((Chain.IsRunning || IsCardDecisionOpen) && chainWait < GameClock.NoLimit)
         {
             chainWait += GameClock.DeltaTime;
             yield return null;

@@ -43,6 +43,8 @@ public class RoomUI : MonoBehaviour
     {
         if (!_subscribed) TrySubscribe();
         if (_previewRoot != null && _previewRoot.gameObject.activeSelf && ChatUI.EscPressed()) HidePreview();
+        // Cierre trabado (la animación de salida se cortó y nunca terminó): se cierra igual
+        if (_previewClosing && Time.unscaledTime - _closingSince > 1f) { _previewClosing = false; if (_previewRoot != null) _previewRoot.gameObject.SetActive(false); }
         if (_autoHideAt > 0f && (Time.unscaledTime >= _autoHideAt || CardPreviewUI.LocalPanelOpen)) { _autoHideAt = -1f; HidePreview(); } // un aviso no tapa un panel de decisión
         // Cualquier clic la cierra (aunque otra capa, como una selección de objetivo, tape el botón del fondo)
         if (_previewRoot != null && _previewRoot.gameObject.activeSelf && Time.unscaledTime - _previewOpenedAt > 0.15f
@@ -519,6 +521,7 @@ public class RoomUI : MonoBehaviour
         if (_previewRoot == null || !_previewRoot.gameObject.activeSelf || _previewClosing) return;
         // Misma salida que la vista previa de cartas: la carta se achica hacia adentro y recién entonces se cierra
         _previewClosing = true;
+        _closingSince = Time.unscaledTime;
         _previewShownRoom = null;
         var root = _previewRoot;
         if (_previewAttackBtn != null) _previewAttackBtn.gameObject.SetActive(false);
@@ -532,6 +535,7 @@ public class RoomUI : MonoBehaviour
     }
 
     private bool _previewClosing;
+    private float _closingSince;
 
     // ---------------------------------------------------------------- Social Goals!: metas tachadas + barras de progreso (preview) y contador (tablero)
 
@@ -739,8 +743,9 @@ public class RoomUI : MonoBehaviour
     {
         private void OnMouseDown()
         {
+            // Solo bloquea un panel visible o UI clicable bajo el puntero (antes cualquier imagen/texto invisible encima, p.ej. un aviso
+            // de espera, también bloqueaba y la habitación dejaba de abrirse)
             if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
             if (CardPreviewUI.IsPreviewSuppressed()) return;
             var room = GameManager.Instance != null ? GameManager.Instance.CurrentRoom : null;
             if (room != null && CardPreviewUI.Instance != null) CardPreviewUI.Instance.ShowCardData(room, false, null);

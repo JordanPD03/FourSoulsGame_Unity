@@ -921,7 +921,8 @@ public partial class CardPreviewUI
             var player = gm != null ? gm.GetCurrentPlayer() : null;
             bool canBuy = (gm != null && player != null && gm.CanPerformAction(player, "Buy") && player.coins >= gm.GetTreasurePrice(player));
             useButton.gameObject.SetActive(true);
-            useButton.interactable = canBuy;
+            // Siempre clicable: si no puede comprar (ya compró / sin monedas), el clic suena a error (antes el botón deshabilitado no hacía nada)
+            useButton.interactable = true;
             if (useButtonLabel != null)
             {
                 if (gm != null && player != null)
@@ -932,7 +933,8 @@ public partial class CardPreviewUI
                 }
                 else useButtonLabel.text = "Comprar (10)";
             }
-            if (useButtonBackground != null && _useButtonDefaultColor != default(Color)) useButtonBackground.color = _useButtonDefaultColor;
+            if (useButtonBackground != null && _useButtonDefaultColor != default(Color))
+                useButtonBackground.color = canBuy ? _useButtonDefaultColor : Color.Lerp(_useButtonDefaultColor, Color.gray, 0.6f); // apagado si no puede
         }
         if (attackButton != null) attackButton.gameObject.SetActive(false);
         if (cancelButton != null) cancelButton.gameObject.SetActive(true);
@@ -972,6 +974,13 @@ public partial class CardPreviewUI
             var gm = GameManager.Instance;
             var player = gm.GetCurrentPlayer();
             if (player == null) { HidePreview(); return; }
+            if (!(gm.CanPerformAction(player, "Buy") && player.coins >= gm.GetTreasurePrice(player)))
+            {
+                gm.PlayDeniedFor(); // ya compró este turno o no le alcanzan las monedas
+                useButton.transform.DOKill(true);
+                useButton.transform.DOShakeScale(0.3f, 0.25f, 12, 90f, false);
+                return;
+            }
 
             int slotIndex = currentShopSlotIndex;
             CardData purchasedCard = currentShopCard; // capturar antes del refresh

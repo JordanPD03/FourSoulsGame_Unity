@@ -241,7 +241,7 @@ public partial class GameManager
             bool done = false;
             BeginItemPick(p, opts, i => { pick = opts[i >= 0 && i < opts.Count ? i : Random.Range(0, opts.Count)].Value; done = true; }, KindShadowOfWar);
             float w = 0f;
-            while (!done && w < 90f) { w += GameClock.DeltaTime; yield return null; }
+            while (!done && w < GameClock.NoLimit) { w += GameClock.DeltaTime; yield return null; }
             if (pick == null) pick = opts[0].Value;
         }
         if (pick != null && (p.activeItems.Contains(pick) || p.passiveItems.Contains(pick)))

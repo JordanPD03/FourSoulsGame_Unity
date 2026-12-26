@@ -58,10 +58,19 @@ public partial class GameManager
         _lootDiscardFinishRequested = true;
     }
 
-    internal void Network_MirrorDiscardingNotice(PlayerData p, bool on)
+    /// <summary>Aviso persistente de espera ("X está eligiendo...") en la pantalla local.</summary>
+    public void ShowWaitNotice(string text) { if (turnAnnouncerUI != null) turnAnnouncerUI.ShowPersistentMessage(text); }
+    public void HideWaitNotice() { if (turnAnnouncerUI != null) turnAnnouncerUI.HideMessage(); }
+
+    internal bool DiscardNoticeChoosing;
+    public bool OtherPlayerChoosingHand { get; private set; } // el aviso es "eligiendo una carta" (Bum Friend / Incubus) en vez de "descartando"
+
+    internal void Network_MirrorDiscardingNotice(PlayerData p, bool on, bool choosing = false)
     {
-        if (turnAnnouncerUI == null || p == null || IsLocalPlayer(p)) return;
-        if (on) turnAnnouncerUI.ShowPersistentMessage($"{p.playerName} está descartando...");
+        if (p == null || IsLocalPlayer(p)) return;
+        OtherPlayerChoosingHand = on; // la cadena se oculta mientras otro elige cartas de su mano (se ve el aviso)
+        if (turnAnnouncerUI == null) return;
+        if (on) turnAnnouncerUI.ShowPersistentMessage(choosing ? $"{p.playerName} está eligiendo una carta de su mano..." : $"{p.playerName} está descartando...");
         else turnAnnouncerUI.HideMessage();
     }
 
@@ -82,6 +91,7 @@ public partial class GameManager
         SetSelectionOverlay(false);
         if (turnAnnouncerUI != null) turnAnnouncerUI.HideMessage();
         OnPlayerDiscardingNotice?.Invoke(p, false);
+        Network_MirrorDiscardingNotice(p, false); // el host: vuelve a mostrar la cadena
 
         // Solo las marcadas (descarte voluntario: si se acaba el tiempo no se completa al azar)
         chosenList.RemoveAll(c => c == null || !p.hand.Contains(c));

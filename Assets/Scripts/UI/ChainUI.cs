@@ -517,7 +517,9 @@ public class ChainUI : MonoBehaviour
             || GameManager.TreasureRevealActive // revelado de un tesoro ganado: la cadena no lo tapa
             || ShopMultiPicker.IsActive // Restock: entre clic y clic la selección se reabre; la cadena no debe asomarse
             || _gm.DetonatorVoteActive // votación de Remote Detonator: la cadena se oculta hasta que termine
-            || _gm.IsLocalLootSelector; // eligiendo cartas de la mano (descartar...): la cadena no tapa el aviso ni el abanico
+            || _gm.IsLocalLootSelector // eligiendo cartas de la mano (descartar...): la cadena no tapa el aviso ni el abanico
+            || _gm.OtherPlayerChoosingHand // otro jugador elige cartas de su mano (Bum Friend...): se ve su aviso
+            || Time.unscaledTime < _gm.HandFlightHidesChainUntil; // una carta vuela de una mano a otra / a la cima del mazo
         if (_selecting) _minimized = false;
         // Al cerrarse una selección suele abrirse otra enseguida (elegir objeto -> dado / otra elección): sin este margen
         // la cadena asomaba un instante entre las dos (un "flash" en pantalla)
