@@ -328,6 +328,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
             int j = UnityEngine.Random.Range(0, i + 1);
             (pool[i], pool[j]) = (pool[j], pool[i]);
         }
+        var fullPool = new List<CharacterType>(pool); // si no alcanzan para 2 únicos por jugador, se repiten de esta lista
         int neededCards = players.Count * 2;
         if (pool.Count < neededCards)
         {
@@ -343,8 +344,8 @@ public partial class NetworkGameBridge : NetworkBehaviour
             }
             else
             {
-                // Sin cartas suficientes para garantizar unicidad total: último recurso, Isaac.
-                dealtCharacterTypes[i] = (int)CharacterType.Isaac;
+                // Sin cartas suficientes para garantizar unicidad total: se repiten personajes del pool (antes Isaac, que podía no estar configurado)
+                dealtCharacterTypes[i] = fullPool.Count > 0 ? (int)fullPool[i % fullPool.Count] : (int)CharacterType.Isaac;
             }
         }
         Debug.Log($"[NetworkGameBridge][DIAG] Mazo repartido: [{string.Join(", ", dealtCharacterTypes.Select(t => (CharacterType)t))}]");
@@ -721,6 +722,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnShopUpdated += Server_OnShopUpdated;
         gm.OnTreasurePurchased += Server_OnTreasurePurchased;
         gm.OnDiceRolled += Server_OnDiceRolled;
+        gm.OnMultiDiceRolled += Server_OnMultiDiceRolled;
         gm.OnRollSourcePreview += Server_OnRollSourcePreview;
         gm.OnTurnTimerUpdated += Server_OnTurnTimerUpdated;
         gm.OnTurnTimerExpired += Server_OnTurnTimerExpired;
@@ -745,6 +747,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnChainClosed += Server_OnChainClosed;
         gm.OnChainRollChanged += Server_OnChainRollChanged;
         gm.OnPlayerLootStateChanged += Server_OnPlayerLootStateChanged;
+        gm.OnCreditCardChanged += Server_OnCreditCardChanged;
         gm.OnItemStateChanged += Server_OnItemStateChanged;
         gm.OnCoinLossAnimation += Server_OnCoinLossAnimation;
         TargetingManager.OnTargetingUserCanceled -= Server_OnHostTargetingCanceled; // nunca dos veces
@@ -821,6 +824,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnShopUpdated -= Server_OnShopUpdated;
         gm.OnTreasurePurchased -= Server_OnTreasurePurchased;
         gm.OnDiceRolled -= Server_OnDiceRolled;
+        gm.OnMultiDiceRolled -= Server_OnMultiDiceRolled;
         gm.OnRollSourcePreview -= Server_OnRollSourcePreview;
         gm.OnTurnTimerUpdated -= Server_OnTurnTimerUpdated;
         gm.OnTurnTimerExpired -= Server_OnTurnTimerExpired;
@@ -845,6 +849,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnChainClosed -= Server_OnChainClosed;
         gm.OnChainRollChanged -= Server_OnChainRollChanged;
         gm.OnPlayerLootStateChanged -= Server_OnPlayerLootStateChanged;
+        gm.OnCreditCardChanged -= Server_OnCreditCardChanged;
         gm.OnItemStateChanged -= Server_OnItemStateChanged;
         gm.OnCoinLossAnimation -= Server_OnCoinLossAnimation;
         TargetingManager.OnTargetingUserCanceled -= Server_OnHostTargetingCanceled;
@@ -1129,6 +1134,25 @@ public partial class NetworkGameBridge : NetworkBehaviour
         CardPlayedAtIndexClientRpc(playerIdx, handIndex, card.cardId);
     }
 
+    /// <summary>
+    /// Servidor: un efecto obliga a 'player' (cliente remoto) a jugar 'card' con objetivo (Distant Admiration).
+    /// Se le pide el objetivo en su pantalla igual que si la hubiera jugado él (misma respuesta SubmitTargetSelectionServerRpc).
+    /// </summary>
+    public bool Server_BeginForcedTargetPlay(PlayerData player, CardData card)
+    {
+        if (!IsServer || player == null || card == null || GameManager.Instance == null) return false;
+        int idx = PlayerIndex(player);
+        if (idx < 0 || idx == LocalPlayerIndex || _pendingTargetPlay != null) return false;
+        if (!GameManager.Instance.CardEffectsRequireTarget(card, out var allowedTargets)) return false;
+        var clientId = GetClientIdForPlayerIndex(idx);
+        if (!clientId.HasValue) return false;
+        _pendingTargetPlay = new PendingTargetPlay { playerIndex = idx, handIndex = player.hand.IndexOf(card), cardId = card.cardId, senderClientId = clientId.Value };
+        var targetParams = new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { clientId.Value } } };
+        BeginRemoteTargetingClientRpc(card.cardId, allowedTargets.Select(t => (int)t).ToArray(), targetParams);
+        BeginTargetingAnnounce(idx, card);
+        return true;
+    }
+
     private class PendingTargetPlay
     {
         public int playerIndex;
@@ -1165,6 +1189,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         Debug.Log($"[NetworkGameBridge][DIAG] BeginRemoteTargetingClientRpc: iniciando selección local de objetivo para '{card.cardName}'.");
         var unhookCancel = HookRemoteTargetingCancel();
         GameManager.Instance.SetLinkSelectionSource(card);
+        GameManager.Instance.SetSelfTargetExclusion(LocalPlayerIndex, card); // Joker: no a sí mismo
         GameManager.Instance.BeginTargetSelection(allowed, (selection) =>
         {
             unhookCancel();
@@ -1306,6 +1331,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         Debug.Log($"[NetworkGameBridge][DIAG] BeginRemoteItemTargetingClientRpc: iniciando selección local de objetivo para '{card.cardName}'.");
         var unhookCancel = HookRemoteTargetingCancel();
         GameManager.Instance.SetLinkSelectionSource(card);
+        GameManager.Instance.SetSelfTargetExclusion(LocalPlayerIndex, card); // Joker: no a sí mismo
         GameManager.Instance.BeginTargetSelection(allowed, (selection) =>
         {
             unhookCancel();
@@ -2186,7 +2212,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         if (!IsServer || player == null) return;
         int kind = GameManager.Instance.CardDecisionKind;
         // Manos de Incubus, carta que se descarta/pone encima, cima de un mazo mirada: solo las ve quien activa el efecto
-        bool privateKind = (kind >= 8 && kind <= 14) || kind == 17; // 17: Guppy's Head (mano de quien da la carta)
+        bool privateKind = (kind >= 8 && kind <= 14) || kind == 17 || kind == GameManager.KindSmartFly; // Smart Fly: solo él mira la cima // 17: Guppy's Head (mano de quien da la carta)
         if (!open || !privateKind || NetworkManager.Singleton == null)
         {
             CardDecisionClientRpc(open, PlayerIndex(player), card != null ? card.cardId : -1, kind, GameManager.Instance.CardDecisionOptionIds);
@@ -2217,7 +2243,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
                 || kind == GameManager.KindGlassCannon || kind == GameManager.KindFingerMine || kind == GameManager.KindFingerTheirs
                 || kind == GameManager.KindMonstrosTooth || kind == GameManager.KindModelingClay
                 || kind == GameManager.KindDetonatorVote || kind == GameManager.KindPayToPlay || kind == GameManager.KindRestock || kind == GameManager.KindPlacebo
-                || kind == GameManager.KindShadowItem || kind == GameManager.KindD20Item || kind == GameManager.KindDeadHandSteal || kind == GameManager.KindEdensBlessing || kind == GameManager.KindHeavyHead || kind == GameManager.KindShadowOfWar)
+                || kind == GameManager.KindShadowItem || kind == GameManager.KindD20Item || kind == GameManager.KindVoidShop || kind == GameManager.KindDeadHandSteal || kind == GameManager.KindEdensBlessing || kind == GameManager.KindHeavyHead || kind == GameManager.KindShadowOfWar || kind == GameManager.KindDivorceItem || kind == GameManager.KindGameBreakingBug || kind == GameManager.KindHourglass)
             {
                 itemOptions = new List<KeyValuePair<PlayerData, CardData>>();
                 bool missing = false;
@@ -2236,11 +2262,11 @@ public partial class NetworkGameBridge : NetworkBehaviour
                     RequestMyCardsResync();
                 }
             }
-            else if (kind == 4)
+            else if (kind == 4 || kind == GameManager.KindPlaceboAbility)
             {
                 // opciones de texto: no hay lista de cartas/jugadores, solo (conjunto, extra)
             }
-            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18 || kind == GameManager.KindJudgementPlayer || kind == GameManager.KindChaosKillPlayer || kind == GameManager.KindShovelPlayer || kind == GameManager.KindRazorBlade || kind == GameManager.KindD4Player || kind == GameManager.KindTwoOfClubs || kind == GameManager.KindDeathKill || kind == GameManager.KindDankGlobin || kind == GameManager.KindGreedling || kind == GameManager.KindGreedRichest || kind == GameManager.KindMulliboom || kind == GameManager.KindMomsEye || kind == GameManager.KindRingOfFlies || kind == GameManager.KindWizoob || kind == GameManager.KindLambPlayer || kind == GameManager.KindConjoinedKill)
+            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18 || kind == GameManager.KindJudgementPlayer || kind == GameManager.KindChaosKillPlayer || kind == GameManager.KindShovelPlayer || kind == GameManager.KindRazorBlade || kind == GameManager.KindD4Player || kind == GameManager.KindTwoOfClubs || kind == GameManager.KindDeathKill || kind == GameManager.KindDankGlobin || kind == GameManager.KindGreedling || kind == GameManager.KindGreedRichest || kind == GameManager.KindMulliboom || kind == GameManager.KindMomsEye || kind == GameManager.KindRingOfFlies || kind == GameManager.KindWizoob || kind == GameManager.KindLambPlayer || kind == GameManager.KindConjoinedKill || kind == GameManager.KindDivorcePlayer || kind == GameManager.KindAthamePlayer || kind == GameManager.KindAdmirationPlayer)
             {
                 playerOptions = new List<PlayerData>();
                 foreach (var id in optionIds) playerOptions.Add(gm.GetPlayer(id)); // en este caso los ids son índices de jugador
@@ -2823,6 +2849,9 @@ public partial class NetworkGameBridge : NetworkBehaviour
     [ClientRpc] private void PhaseChangedClientRpc(int phase) { if (IsServer) return; GameManager.Instance.Network_MirrorPhase((GamePhase)phase); }
     [ClientRpc] private void TurnChangedClientRpc(int playerIndex) { if (IsServer) return; GameManager.Instance.Network_MirrorTurn(playerIndex); }
     [ClientRpc] private void DiceRolledClientRpc(int value) { if (IsServer) return; GameManager.Instance.Network_MirrorDiceRolled(value); }
+    private void Server_OnMultiDiceRolled(int sides, int[] vals) { if (IsServer) MultiDiceRolledClientRpc(sides, vals); }
+    /// <summary>Mutant Spider: los 4 dados se animan a la vez en cada cliente.</summary>
+    [ClientRpc] private void MultiDiceRolledClientRpc(int sides, int[] vals) { if (IsServer) return; GameManager.Instance.Network_MirrorMultiDice(sides, vals); }
     [ClientRpc] private void TurnTimerUpdatedClientRpc(float remaining, float total) { if (IsServer) return; GameManager.Instance.Network_MirrorTimerUpdated(remaining, total); }
     [ClientRpc] private void TurnTimerExpiredClientRpc() { if (IsServer) return; GameManager.Instance.Network_MirrorTimerExpired(); }
 
@@ -2970,10 +2999,19 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.Network_MirrorCoinLossAnimation(gm.GetPlayer(playerIndex), amount);
     }
 
+    private void Server_OnCreditCardChanged(bool on) { CreditCardClientRpc(on); }
+
+    [ClientRpc]
+    private void CreditCardClientRpc(bool on)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.Network_MirrorCreditCard(on);
+    }
+
     private void Server_OnPlayerLootStateChanged(PlayerData p)
     {
         if (p == null) return;
-        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, p.tempRollBonus, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap, p.tempHealthBonus, p.extraTurns, (p.unlimitedLootPlays ? 1 : 0) | (p.blankCardPending ? 2 : 0) | (p.compostPending > 0 ? 4 : 0) | (Mathf.Clamp(p.crystalBallNumber, 0, 7) << 4) | (p.damageReduceTo1 ? 128 : 0) | (Mathf.Clamp(p.doubleLootStacks, 0, 3) << 8) | (Mathf.Clamp(p.mustAttackAny, 0, 7) << 10) | (Mathf.Clamp(p.mustAttackDeck, 0, 7) << 13) | (Mathf.Clamp(p.skipTurns, 0, 3) << 16) | (Mathf.Clamp(p.extraAttacksBadge, 0, 15) << 18));
+        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, (Mathf.Clamp(p.tempRollBonus, -400, 400) + 500) + (Mathf.Clamp(p.nextAttackRollMod, -400, 400) + 500) * 1000, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap, p.tempHealthBonus, (p.extraTurns & 0xFFFFF) | (p.jailShield ? 1 << 20 : 0) | (Mathf.Clamp(p.telepathyNumber, 0, 7) << 21) | (Mathf.Clamp(p.redCandleNumber, 0, 7) << 24), (p.unlimitedLootPlays ? 1 : 0) | (p.blankCardPending ? 2 : 0) | (p.compostPending > 0 ? 4 : 0) | (Mathf.Clamp(p.crystalBallNumber, 0, 7) << 4) | (p.damageReduceTo1 ? 128 : 0) | (Mathf.Clamp(p.doubleLootStacks, 0, 3) << 8) | (Mathf.Clamp(p.mustAttackAny, 0, 7) << 10) | (Mathf.Clamp(p.mustAttackDeck, 0, 7) << 13) | (Mathf.Clamp(p.skipTurns, 0, 3) << 16) | (Mathf.Clamp(p.extraAttacksBadge, 0, 15) << 18) | (p.holyCardShield ? 1 << 22 : 0) | ((Mathf.Clamp(p.attackedMonsterDiceMod, -7, 7) + 8) << 23) | (Mathf.Clamp(p.bonusLootPlays, 0, 7) << 27) | (p.lemonMishapActive ? 1 << 30 : 0) | (p.mutantSpiderPending > 0 ? 1 << 31 : 0));
     }
 
     /// <summary>Estado de un objeto tras RESOLVER su eslabón (contadores, alma, tapeo) — sin repetir el aviso de "carta usada".</summary>
@@ -3106,6 +3144,30 @@ public partial class NetworkGameBridge : NetworkBehaviour
     {
         if (IsServer) return;
         GameManager.Instance.Network_MirrorPurchases(n);
+    }
+
+    /// <summary>Guppy's Eye: un cliente pulsó el ojo sobre el personaje de otro jugador; solo él recibe esa mano (no se avisa a nadie).</summary>
+    [ServerRpc(RequireOwnership = false)]
+    public void RequestGuppysEyeServerRpc(int targetIndex, ServerRpcParams rpcParams = default)
+    {
+        if (!TryGetSenderPlayer(rpcParams, out var viewer)) return;
+        var gm = GameManager.Instance;
+        var target = gm.GetPlayer(targetIndex);
+        var hand = gm.GuppysEyeHand(viewer, target);
+        if (hand == null) return;
+        var ids = new int[hand.Count];
+        for (int i = 0; i < hand.Count; i++) ids[i] = hand[i] != null ? hand[i].cardId : -1;
+        GuppysEyeHandClientRpc(targetIndex, ids, new ClientRpcParams { Send = new ClientRpcSendParams { TargetClientIds = new[] { rpcParams.Receive.SenderClientId } } });
+    }
+
+    [ClientRpc]
+    private void GuppysEyeHandClientRpc(int targetIndex, int[] ids, ClientRpcParams p = default)
+    {
+        if (IsServer) return;
+        var gm = GameManager.Instance;
+        var cards = new System.Collections.Generic.List<CardData>();
+        foreach (var id in ids) { var c = id >= 0 ? ResolveCard(id) : null; if (c != null) cards.Add(c); }
+        gm.ShowGuppysEyeHandLocal(gm.GetPlayer(targetIndex), cards);
     }
 
     /// <summary>There's Options: un cliente pulsó el ojo del mazo de Tesoros.</summary>

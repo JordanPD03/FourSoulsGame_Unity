@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1f0c0de00000000000000000000a008, type: 3}
+  m_Name: Pills_CancelDiscardTable
+  m_EditorClassIdentifier: 
+  effectName: "Pills!: tira (1-2 cancela un Loot, 3-4 cada otro jugador descarta 1)"
+  sides: 6
+  entries:
+  - min: 1
+    max: 2
+    effects:
+    - {fileID: 11400000, guid: 7a4fc0de000000000000000000000002, type: 2}
+  - min: 3
+    max: 4
+    effects:
+    - {fileID: 11400000, guid: 7a4fc0de000000000000000000000003, type: 2}

@@ -49,7 +49,9 @@ public static class ShopMultiPicker
     /// <summary>Vuelve a abrir la selección en el tablero (ItemBoardPicker elige uno; cada elección marca/desmarca y reabre).</summary>
     private static bool Next()
     {
-        return ItemBoardPicker.Begin(new List<KeyValuePair<PlayerData, CardData>>(), _prompt, OnPicked, _slots, canCancel: true);
+        bool ok = ItemBoardPicker.Begin(new List<KeyValuePair<PlayerData, CardData>>(), _prompt, OnPicked, _slots, canCancel: true);
+        if (ok && TargetingManager.Instance != null) TargetingManager.Instance.cancelHintLabel = "Terminar"; // leyenda: clic derecho = terminar con lo marcado
+        return ok;
     }
 
     private static void OnPicked(int i)

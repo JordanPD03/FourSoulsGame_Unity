@@ -30,9 +30,10 @@ public class GameAudioHooks : MonoBehaviour
     private struct Status
     {
         public int roll, atkTemp, hpTemp, attack, maxHp, extraTurns, extraLoot, extraAttacks, doubleLoot, rollBuffs;
-        public bool unlimitedLoot;
+        public bool unlimitedLoot, jailShield;
+        public int telepathy, redCandle, spider, crystal; // bufos con número / icono (Telepathy for Dummies, Red Candle, Mutant Spider, Crystal Ball)
         public int skip, mustAttack;
-        public int prevent, cap; public bool shield, reduce1;
+        public int prevent, cap; public bool shield, reduce1, holy;
     }
 
     private readonly Dictionary<int, Status> _status = new Dictionary<int, Status>();
@@ -46,9 +47,10 @@ public class GameAudioHooks : MonoBehaviour
         {
             roll = p.tempRollBonus, atkTemp = p.tempAttackBonus, hpTemp = p.tempHealthBonus, attack = p.attackDamage, maxHp = p.maxHealth,
             extraTurns = p.extraTurns, extraLoot = p.extraLootPlaysGranted, extraAttacks = p.extraAttacksGranted + p.optionalExtraAttacks,
-            doubleLoot = p.doubleLootStacks, rollBuffs = rb, unlimitedLoot = p.unlimitedLootPlays,
+            doubleLoot = p.doubleLootStacks, rollBuffs = rb, unlimitedLoot = p.unlimitedLootPlays, jailShield = p.jailShield,
             skip = p.skipTurns, mustAttack = p.mustAttackAny + p.mustAttackDeck,
-            prevent = p.damagePrevention, cap = p.damageInstanceCap, shield = p.damageShield, reduce1 = p.damageReduceTo1,
+            telepathy = p.telepathyNumber, redCandle = p.redCandleNumber, spider = p.mutantSpiderPending, crystal = p.crystalBallNumber,
+            prevent = p.damagePrevention, cap = p.damageInstanceCap, shield = p.damageShield, reduce1 = p.damageReduceTo1, holy = p.holyCardShield,
         };
     }
 
@@ -85,13 +87,14 @@ public class GameAudioHooks : MonoBehaviour
             if (now.atkTemp < was.atkTemp && now.atkTemp < 0) down = true;
             if (now.attack > was.attack || now.maxHp > was.maxHp) up = true;
             if (now.attack < was.attack || now.maxHp < was.maxHp) down = true;
-            if (now.extraTurns > was.extraTurns || now.extraLoot > was.extraLoot || now.doubleLoot > was.doubleLoot || (now.unlimitedLoot && !was.unlimitedLoot)) up = true;
+            if (now.extraTurns > was.extraTurns || now.extraLoot > was.extraLoot || now.doubleLoot > was.doubleLoot || (now.unlimitedLoot && !was.unlimitedLoot) || (now.jailShield && !was.jailShield)) up = true; // Get Out of Jail Card
             if (now.extraAttacks > was.extraAttacks && now.mustAttack <= was.mustAttack) up = true; // un ataque extra obligatorio (Blood Lust) no es un bufo
             if (now.skip > was.skip || now.mustAttack > was.mustAttack) down = true;
             // prevenir daño (Soul Heart, Yum Heart, Dagaz, Guppy's Paw, Host Hat…) → corazón de alma
-            if (now.prevent > was.prevent || (now.cap > 0 && now.cap != was.cap) || (now.shield && !was.shield)) prevent = true;
+            if (now.prevent > was.prevent || (now.cap > 0 && now.cap != was.cap) || (now.shield && !was.shield) || (now.holy && !was.holy)) prevent = true; // Holy Card / Holy Mantle
             // "reduce el daño a 1" (Mom's Bra) no es una prevención: bufo normal
             if (now.reduce1 && !was.reduce1) up = true;
+            if ((now.telepathy > 0 && now.telepathy != was.telepathy) || (now.redCandle > 0 && now.redCandle != was.redCandle) || now.spider > was.spider || (now.crystal > 0 && now.crystal != was.crystal)) up = true;
         }
         if (_itemReady.Count > _seenItems.Count * 2 + 16) // limpia objetos que ya no están en juego
         {
@@ -124,6 +127,7 @@ public class GameAudioHooks : MonoBehaviour
         _gm.OnPlayerTurnChanged += OnTurn;
         _gm.OnPlayerHealthChanged += OnHealth;
         _gm.OnPlayerCoinsChanged += OnCoins;
+        CoinGainAnimator.CoinGainStarted -= OnCoinAnim; CoinGainAnimator.CoinGainStarted += OnCoinAnim;
         _gm.OnPlayerDied += OnDied;
         _gm.OnCoinsPaid += OnPaid;
         _gm.OnCardDrawn += OnDrawn;
@@ -148,6 +152,7 @@ public class GameAudioHooks : MonoBehaviour
         _gm.OnPlayerTurnChanged -= OnTurn;
         _gm.OnPlayerHealthChanged -= OnHealth;
         _gm.OnPlayerCoinsChanged -= OnCoins;
+        CoinGainAnimator.CoinGainStarted -= OnCoinAnim;
         _gm.OnPlayerDied -= OnDied;
         _gm.OnCoinsPaid -= OnPaid;
         _gm.OnCardDrawn -= OnDrawn;
@@ -202,13 +207,58 @@ public class GameAudioHooks : MonoBehaviour
         bool had = _coins.TryGetValue(p.playerId, out var before);
         _coins[p.playerId] = c;
         if (!had || before == c) return;
-        if (c > before) StartCoroutine(CoinPickups(Mathf.Min(c - before, 4))); // 1, 2, 3 o 4 (máximo) monedas seguidas
-        else AudioManager.Play(SfxDebuff, 1f, 0.03f, 0.2f); // pierde monedas (no es un pago)
+        if (c > before)
+        {
+            if (_gm != null && _gm.CoinGainAnimDeferred)
+            {
+                // Two of Diamonds / monedas de Loot: la animación espera a que la carta llegue al descarte; el sonido, con ella
+                _deferredCoinSfx[p.playerId] = Mathf.Min(c - before, 4);
+                StartCoroutine(DeferredCoinSfxFallback(p.playerId));
+            }
+            else StartCoroutine(CoinPickups(Mathf.Min(c - before, 4))); // 1, 2, 3 o 4 (máximo) monedas seguidas
+        }
+        else StartCoroutine(CoinLossSfx(p.playerId)); // pierde monedas: suena solo si NO fue un pago (compra, costo)
+    }
+
+    private readonly Dictionary<int, float> _lastPaid = new Dictionary<int, float>();
+
+    /// <summary>
+    /// Perder monedas suena a "debufo", pero un pago (compra, costo de objeto/habitación) ya suena "coininsert".
+    /// El aviso del pago llega justo después del cambio de monedas (en los clientes, en otro RPC): se espera un momento antes de decidir.
+    /// </summary>
+    private System.Collections.IEnumerator CoinLossSfx(int playerId)
+    {
+        float t0 = Time.unscaledTime;
+        yield return new WaitForSecondsRealtime(0.35f);
+        if (_lastPaid.TryGetValue(playerId, out var paidAt) && paidAt >= t0 - 0.35f) yield break; // fue un pago
+        AudioManager.Play(SfxDebuff, 1f, 0.03f, 0.2f);
     }
 
     private void OnDied(PlayerData p) => AudioManager.Play("Isaac_dies_new", 1f, 0.02f, 0.2f);
-    private void OnPaid(PlayerData p) => AudioManager.Play("coininsert", 1f, 0.03f, 0.15f);
+    private void OnPaid(PlayerData p)
+    {
+        if (p != null) _lastPaid[p.playerId] = Time.unscaledTime;
+        AudioManager.Play("coininsert", 1f, 0.03f, 0.15f);
+    }
     private void OnDrawn(PlayerData p, CardData c) => AudioManager.Play("book page turn", 0.9f, 0.06f, 0.07f);
+
+    private readonly Dictionary<int, int> _deferredCoinSfx = new Dictionary<int, int>();
+
+    private void OnCoinAnim(PlayerData p, int amount)
+    {
+        if (p == null || !_deferredCoinSfx.TryGetValue(p.playerId, out var n)) return;
+        _deferredCoinSfx.Remove(p.playerId);
+        StartCoroutine(CoinPickups(n));
+    }
+
+    /// <summary>Si la animación nunca arranca (se canceló), el sonido suena igual a los pocos segundos.</summary>
+    private System.Collections.IEnumerator DeferredCoinSfxFallback(int playerId)
+    {
+        yield return new WaitForSecondsRealtime(3f);
+        if (!_deferredCoinSfx.TryGetValue(playerId, out var n)) yield break;
+        _deferredCoinSfx.Remove(playerId);
+        StartCoroutine(CoinPickups(n));
+    }
 
     private System.Collections.IEnumerator CoinPickups(int n)
     {
@@ -366,17 +416,49 @@ public class GameAudioHooks : MonoBehaviour
         var m = slot != null ? slot.CurrentMonster : null;
         _combatVsBoss = IsBoss(m);
         AudioManager.Play(_combatVsBoss ? "castleportcullis" : "door heavy close", 1f, 0.02f, 0.3f); // entras a la sala y la puerta se cierra
-        if (_combatVsBoss)
+        if (_pendingBossMusic != null) { StopCoroutine(_pendingBossMusic); _pendingBossMusic = null; }
+        if (!_combatVsBoss) return;
+        // Mom's Eye Shadow: otro jugador puede cambiar el monstruo atacado → la música de jefe espera a que se resuelva la cadena
+        if (OtherHasEyeShadow(p)) { _pendingBossMusic = StartCoroutine(BossMusicWhenChainIdle(slot)); return; }
+        _bossMusic = true;
+        AudioManager.StartBossMusic(1.5f);
+    }
+
+    private Coroutine _pendingBossMusic;
+
+    private bool OtherHasEyeShadow(PlayerData attacker)
+    {
+        foreach (var o in _gm.GetAllPlayers())
         {
-            _bossMusic = true;
-            AudioManager.StartBossMusic(1.5f);
+            if (o == null || o == attacker) continue;
+            foreach (var c in o.passiveItems) if (c != null && GameManager.CleanCardName(c.cardName) == "Mom's Eye Shadow") return true;
+            foreach (var c in o.activeItems) if (c != null && GameManager.CleanCardName(c.cardName) == "Mom's Eye Shadow") return true;
         }
+        return false;
+    }
+
+    private System.Collections.IEnumerator BossMusicWhenChainIdle(MonsterSlot slot)
+    {
+        float idleSince = -1f;
+        while (true)
+        {
+            yield return null;
+            if (_gm == null || !_gm.IsInCombatNow) { _pendingBossMusic = null; yield break; }
+            if (_gm.ActionsBlockedByChain) { idleSince = -1f; continue; }
+            if (idleSince < 0f) idleSince = Time.unscaledTime;
+            if (Time.unscaledTime - idleSince >= 0.4f) break;
+        }
+        _pendingBossMusic = null;
+        if (!_combatVsBoss || slot == null || !IsBoss(slot.CurrentMonster)) yield break; // lo cambiaron por un monstruo normal
+        _bossMusic = true;
+        AudioManager.StartBossMusic(1.5f);
     }
 
     private void OnCombatEnd(PlayerData p, MonsterSlot slot)
     {
         AudioManager.Play(_combatVsBoss ? "metaldooropen" : "door heavy open", 1f, 0.02f, 0.3f); // termina el ataque: se abre la puerta
         _combatVsBoss = false;
+        if (_pendingBossMusic != null) { StopCoroutine(_pendingBossMusic); _pendingBossMusic = null; }
         if (!_bossMusic) return;
         _bossMusic = false;
         AudioManager.EndBossMusic(); // suena el cierre de la pista de jefe y vuelve la música de la partida donde se quedó

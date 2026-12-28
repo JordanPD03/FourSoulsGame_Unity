@@ -697,17 +697,10 @@ MonoBehaviour:
   keepOverlayBetweenPlayers: 1
   selectionTimeLimit: 30
   availableCharacters:
-  - {fileID: 11400000, guid: 14f11f164b7a6214480d17eb0051a55f, type: 2}
-  - {fileID: 11400000, guid: 522d6989023a68e4d9abb84bd5373798, type: 2}
-  - {fileID: 11400000, guid: 19fd976ea64ec1d4fbbca414e3edcb0a, type: 2}
-  - {fileID: 11400000, guid: 2d22dc2eebb3bd64bb110f558789452c, type: 2}
-  - {fileID: 11400000, guid: 693f0f8c977bc6942a4fe55bf48e6a75, type: 2}
-  - {fileID: 11400000, guid: 155197ab6bf897e429e8c8b92ad118c0, type: 2}
-  - {fileID: 11400000, guid: d5bf99f645a97284fa574c3d0a9401ce, type: 2}
-  - {fileID: 11400000, guid: b2e0c0de000000000000000000000070, type: 2}
-  - {fileID: 11400000, guid: b2e0c0de000000000000000000000071, type: 2}
-  - {fileID: 11400000, guid: b2e0c0de000000000000000000000072, type: 2}
-  - {fileID: 11400000, guid: b2e0c0de000000000000000000000073, type: 2}
+  - {fileID: 11400000, guid: 7a50c0de000000000000000000000020, type: 2}
+  - {fileID: 11400000, guid: 7a50c0de000000000000000000000021, type: 2}
+  - {fileID: 11400000, guid: 7a50c0de000000000000000000000022, type: 2}
+  - {fileID: 11400000, guid: 7a50c0de000000000000000000000023, type: 2}
 --- !u!114 &233743900
 MonoBehaviour:
   m_ObjectHideFlags: 0

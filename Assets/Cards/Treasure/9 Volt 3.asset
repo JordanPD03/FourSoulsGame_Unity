@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: 9 Volt 3
+  m_EditorClassIdentifier: 
+  cardId: 1108
+  cardName: "9 Volt"
+  cardType: 1
+  description: "Al final de tu turno, puedes recargar hasta 2 objetos que controles."
+  frontSprite: {fileID: 21300000, guid: 5c3c208ed01fbf441b293bf00f177987, type: 3}
+  backSprite: {fileID: 0}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 1
+  isEternal: 0
+  autoAssignBackSprite: 1
+  treasureDestroyable: 1
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  rechargeAtEndOfOwnerTurn: 0
+  passiveTriggers:
+  - trigger: 9
+    oncePerTurn: 0
+    onlyOnOwnTurn: 0
+    replacesGain: 0
+    rollValueFilter: 0
+    attackRollOnly: 0
+    onlyOwnRolls: 0
+    minCounters: 0
+    evenIfLethal: 0
+    effects:
+    - {fileID: 11400000, guid: 7a4cc0de000000000000000000000003, type: 2}
+    description: "9 Volt: recarga hasta 2 objetos"

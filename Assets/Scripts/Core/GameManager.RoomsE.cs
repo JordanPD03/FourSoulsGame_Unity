@@ -215,7 +215,16 @@ public partial class GameManager
 
     /// <summary>¿El paso de recarga de 'p' está limitado a un objeto?</summary>
     private bool HeavyHeadLimits(PlayerData p) =>
-        !NetworkPrototypeHelper.IsRemoteClient && p != null && currentRoom != null && currentRoom.roomPassive == RoomPassive.HeavyIsTheHead && HasMostItems(p);
+        !NetworkPrototypeHelper.IsRemoteClient && p != null && (FatigueCurseOf(p) != null || (currentRoom != null && currentRoom.roomPassive == RoomPassive.HeavyIsTheHead && HasMostItems(p)));
+
+    /// <summary>Curse of Fatigue de 'p' (no recarga más de 1 objeto en su paso de recarga), o null.</summary>
+    private static CardData FatigueCurseOf(PlayerData p)
+    {
+        if (p == null) return null;
+        foreach (var c in p.passiveItems) if (c != null && c.rechargeOnlyOne) return c;
+        foreach (var c in p.activeItems) if (c != null && c.rechargeOnlyOne) return c;
+        return null;
+    }
 
     /// <summary>Tras el looteo de inicio de turno: el activo elige en su tablero el único objeto que recarga (sin elegir a tiempo, el primero).</summary>
     private void PushHeavyHeadRecharge(PlayerData p)
@@ -223,8 +232,9 @@ public partial class GameManager
         var pending = _heavyHeadPending;
         _heavyHeadPending = null;
         if (NetworkPrototypeHelper.IsRemoteClient || p == null || pending == null || pending.Count == 0) return;
-        var room = currentRoom;
-        var link = new ChainLink { kind = ChainLinkKind.Trigger, owner = p, card = room, label = "Heavy Is the Head: recarga solo un objeto" };
+        var fatigue = FatigueCurseOf(p);
+        var room = fatigue ?? currentRoom;
+        var link = new ChainLink { kind = ChainLinkKind.Trigger, owner = p, card = room, label = $"{(fatigue != null ? fatigue.cardName : "Heavy Is the Head")}: recarga solo un objeto" };
         link.resolve = () =>
         {
             var opts = new List<KeyValuePair<PlayerData, CardData>>();

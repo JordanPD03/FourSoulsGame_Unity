@@ -445,6 +445,9 @@ public partial class GameManager
         // Objetos con "cada vez que un jugador tire un N" (Cheese Grater, Charged Baby): de cada jugador, en orden de turno
         foreach (var p in PlayersInTurnOrder())
             if (p != null) FireTrigger(TriggerEvent.OnAnyRoll, p, new TriggerContext { amount = value, isAttackRoll = attackRoll, roller = roller });
+        // Bob's Brain: después de cada tirada de ataque de su dueño
+        if (attackRoll && roller != null) FireTrigger(TriggerEvent.OnAttackRollResolved, roller, new TriggerContext { amount = value, isAttackRoll = true, roller = roller });
+        if (attackRoll && roller != null) CheckEuthanasia(roller, value); // Euthanasia: mismo resultado dos veces seguidas → muere el monstruo atacado
     }
 
     // ---------------------------------------------------------------- Efectos al morir
@@ -454,6 +457,10 @@ public partial class GameManager
     {
         if (NetworkPrototypeHelper.IsRemoteClient || monster == null || monster.onDeathEffects == null || monster.onDeathEffects.Count == 0) return;
         var owner = killer ?? GetCurrentPlayer();
+        int killRoll = _lastResolvedRoll; // Gaper: "cuando muera con una tirada de ataque de 6"
+        bool anyLive = false;
+        foreach (var fx in monster.onDeathEffects) if (!(fx is GrantExtraAttackEffect gx && gx.requireKillRoll > 0 && gx.requireKillRoll != killRoll)) anyLive = true;
+        if (!anyLive) return; // ningún efecto aplica con esta tirada
         int rewardMult = DeathRewardMultiplier(monster);
         var link = new ChainLink { kind = ChainLinkKind.Trigger, owner = owner, card = monster, label = rewardMult > 1 ? $"{monster.cardName} (recompensa x{rewardMult})" : monster.cardName };
         link.fizzleAsCancelled = true; // Peep sin The Bloat: X roja como una carta cancelada (Butter Bean)
@@ -464,7 +471,7 @@ public partial class GameManager
             OnPassiveItemTriggered?.Invoke(owner, monster);
             NextRollCategory = RollCatReward; // las tiradas de "al morir" son recompensas (amarillo en la cadena)
             CurrentRewardMultiplier = rewardMult;
-            try { foreach (var fx in monster.onDeathEffects) fx?.Execute(owner, monster, this, null); }
+            try { foreach (var fx in monster.onDeathEffects) if (!(fx is GrantExtraAttackEffect gx && gx.requireKillRoll > 0 && gx.requireKillRoll != killRoll)) fx?.Execute(owner, monster, this, null); }
             finally { NextRollCategory = -1; CurrentRewardMultiplier = 1; }
             return true;
         };
@@ -540,6 +547,7 @@ public partial class GameManager
         try { fired = FireTrigger(TriggerEvent.OnEndOfTurn, ending); }
         finally { _triggerCursesOnly = false; }
         if (FireRoomEndOfTurnLinks(ending)) fired = true; // Bum-Bo Is Loose! / Butter Fingers
+        if (FirePlanCEndOfTurn(ending)) fired = true; // Plan C: mueren todos los jugadores
         if (!fired) { _endOfTurnResolving = false; return false; }
         StartCoroutine(EndTurnWhenChainIdle());
         return true;
@@ -548,12 +556,17 @@ public partial class GameManager
     private IEnumerator EndTurnWhenChainIdle()
     {
         yield return null;
-        while ((Chain.IsRunning || Chain.IsResolving || (_chain != null && _chain.ResolutionHold != null && _chain.ResolutionHold())))
+        // También los disparadores de "cada vez que un jugador tire un N" que aún no se apilaron (AAA Battery tira → Dark Arts):
+        // salen un par de frames después de la tirada y antes el turno terminaba en ese hueco, resolviéndose ya en el turno siguiente
+        System.Func<bool> busy = () => Chain.IsRunning || Chain.IsResolving || _rollGlobalsPending > 0 || _rollsInFlight > 0
+                                       || (_chain != null && _chain.ResolutionHold != null && _chain.ResolutionHold());
+        while (true)
         {
-            yield return null;
+            while (busy()) yield return null;
+            yield return new WaitForSeconds(0.2f);
+            if (!busy()) break; // algo se apiló durante la pausa: se espera de nuevo
         }
         _endOfTurnResolving = false;
-        yield return new WaitForSeconds(0.2f);
         EndCurrentTurn();
     }
 }

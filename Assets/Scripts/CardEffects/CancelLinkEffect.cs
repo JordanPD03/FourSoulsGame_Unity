@@ -11,6 +11,8 @@ public class CancelLinkEffect : CardEffect
     [Header("Cancel Link Settings")]
     [Tooltip("Tipos de eslabón que se pueden cancelar (vacío = cualquiera)")]
     public ChainLinkKind[] allowedKinds = { ChainLinkKind.ItemAbility, ChainLinkKind.Loot };
+    [Tooltip("Solo eslabones de OTROS jugadores (I Can't Believe It's Not Butter Bean: lo que se juega contra tus objetos o tiradas)")]
+    public bool onlyOtherPlayersLinks = false;
 
     public override bool RequiresTarget => true;
     public override TargetType[] AllowedTargets => new[] { TargetType.ChainLink };
@@ -20,6 +22,11 @@ public class CancelLinkEffect : CardEffect
         if (gameManager == null || target == null || target.targetType != TargetType.ChainLink)
         {
             Debug.LogWarning("[CancelLinkEffect] Sin objetivo de eslabón.");
+            return;
+        }
+        if (onlyOtherPlayersLinks && player != null && gameManager.ChainLinkOwner(target.targetLinkId) == player)
+        {
+            Debug.Log("[CancelLinkEffect] Ese eslabón es tuyo: esta carta solo cancela lo que juegan otros jugadores.");
             return;
         }
         if (!gameManager.CancelChainLink(target.targetLinkId, allowedKinds))
@@ -32,6 +39,12 @@ public class CancelLinkEffect : CardEffect
     public override bool CanPlayNow(GameManager gameManager)
     {
         return gameManager != null && gameManager.HasCancellableLink(allowedKinds);
+    }
+
+    public override bool CanPlayNow(GameManager gameManager, PlayerData owner)
+    {
+        if (gameManager == null) return false;
+        return onlyOtherPlayersLinks && owner != null ? gameManager.HasCancellableLinkOfOthers(allowedKinds, owner) : gameManager.HasCancellableLink(allowedKinds);
     }
 
     public override string GetDescription() => "Cancela un eslabón de la cadena";

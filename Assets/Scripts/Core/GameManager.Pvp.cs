@@ -115,6 +115,7 @@ public partial class GameManager
         if (TryInnerEyeBeforeAttack(attacker)) return false;    // Blessing of the Inner Eye
         if (TaxBlocksAttack(attacker)) return false;            // Tax for the Mighty
         ConsumeAttack(attacker, false);
+        _pvpCancelled = false;
         pvpInProgress = true;
         _pvpTarget = target;
         _pvpAwaitingRoll = false;
@@ -132,7 +133,8 @@ public partial class GameManager
         {
             // Esperar a que el atacante pida la tirada (puede jugar Loot / usar objetos antes)
             _pvpAwaitingRoll = true;
-            yield return new WaitUntil(() => _pvpRollRequested || attacker.health <= 0 || target.health <= 0 || GetCurrentPlayer() != attacker);
+            yield return new WaitUntil(() => _pvpRollRequested || attacker.health <= 0 || target.health <= 0 || GetCurrentPlayer() != attacker || _pvpCancelled);
+            if (_pvpCancelled) break; // Lord of the Pit
             _pvpAwaitingRoll = false;
             if (!_pvpRollRequested) break;
             _pvpRollRequested = false;
@@ -142,15 +144,17 @@ public partial class GameManager
             int? roll = null;
             _nextRollIsAttack = true;
             RollDice(6, v => roll = v, attacker);
-            yield return new WaitUntil(() => roll.HasValue);
+            yield return new WaitUntil(() => roll.HasValue || _pvpCancelled);
             _pvpRolling = false;
+            if (_pvpCancelled || !roll.HasValue) break; // Lord of the Pit: el ataque se canceló (su tirada también)
 
             bool hit = roll.Value >= CurrentPvpEvasion;
-            int damage = attacker.attackDamage + combatRollAttackBonus;
+            int damage = attacker.attackDamage + combatRollAttackBonus + CursedEyeBonus(attacker, roll.Value);
             ClearRollAttackBonus();
             Debug.Log($"[GameManager][DIAG] Ataque a jugador: {attacker.playerName} -> {target.playerName}, tirada={roll.Value}, requiere={CurrentPvpEvasion}+, impacta={hit}, daño={damage}");
 
             if (attacker.health <= 0 || target.health <= 0) break; // la cadena de respuestas mató a alguien antes de aplicar la tirada
+            if (_pvpCancelled) break; // Lord of the Pit
 
             if (hit)
             {
@@ -159,8 +163,19 @@ public partial class GameManager
             else
             {
                 // Fallo: el atacado contraataca, igual que un monstruo (daño = su ataque)
+                if (FireTrigger(TriggerEvent.OnAttackMiss, attacker)) // Tape Worm: 1 de daño a otro jugador (antes del contraataque)
+                {
+                    yield return PvpSettle();
+                    if (attacker.health <= 0 || target.health <= 0 || _pvpCancelled) break;
+                }
                 yield return new WaitForSeconds(0.3f);
-                if (target.attackDamage > 0) { ChangePlayerHealth(attacker, -target.attackDamage); yield return PvpSettle(); }
+                if (target.attackDamage > 0 && !InfamyBlocks(attacker, roll.Value)) // Infamy: sin daño de combate con tiradas de ataque de 1
+                {
+                    int hpBefore = attacker.health;
+                    ChangePlayerHealth(attacker, -target.attackDamage);
+                    yield return PvpSettle();
+                    if (roll.Value == 1 && attacker.health < hpBefore && attacker.health > 0) { FireHurtOnAttackRoll1(attacker, null, target); yield return PvpSettle(); } // Pink Eye
+                }
             }
         }
 
@@ -168,6 +183,7 @@ public partial class GameManager
         _pvpRollRequested = false;
         _pvpRolling = false;
         _pvpTarget = null;
+        _pvpCancelled = false;
         pvpInProgress = false;
         SetPvpMarker(target, false);
         ResumeTurnTimer();
@@ -179,7 +195,7 @@ public partial class GameManager
     {
         float waited = 0f;
         yield return null;
-        while (waited < GameClock.NoLimit && (_pendingDamageReplacements > 0 || Chain.IsRunning || IsCardDecisionOpen)) { waited += GameClock.DeltaTime; yield return null; }
+        while (waited < GameClock.NoLimit && ((_pendingDamageReplacements > 0 || _abaddonPending > 0) || Chain.IsRunning || IsCardDecisionOpen)) { waited += GameClock.DeltaTime; yield return null; }
         waited = 0f;
         yield return null;
         while (waited < GameClock.NoLimit && (_deathPenaltyInProgress || awaitingItemDiscardSelection || awaitingLootDiscardSelection)) { waited += GameClock.DeltaTime; yield return null; }
@@ -412,6 +428,14 @@ public partial class GameManager
         return bonus;
     }
 
+    /// <summary>Servidor: reenvía el ataque actual de cada jugador (corrige clientes que lo recalcularon sin el bono de la habitación).</summary>
+    private void ResendPlayerAttacks()
+    {
+        if (players == null || NetworkPrototypeHelper.IsRemoteClient) return;
+        ReconcilePassiveAttack();
+        foreach (var p in players) if (p != null) OnPlayerAttackChanged?.Invoke(p, p.attackDamage);
+    }
+
     private void ReconcilePassiveAttack()
     {
         if (players == null || NetworkPrototypeHelper.IsRemoteClient) return;
@@ -429,7 +453,7 @@ public partial class GameManager
 
     // ---------------------------------------------------------------- Brimstone / Donation Machine
 
-    private bool HasOtherLivingPlayer(PlayerData p)
+    internal bool HasOtherLivingPlayer(PlayerData p)
     {
         if (players == null) return false;
         foreach (var o in players) if (o != null && o != p && o.health > 0) return true;
@@ -483,11 +507,11 @@ public partial class GameManager
     }
 
     /// <summary>Brimstone: causa 'amount' de daño a otro jugador (si hay varios, 'source' elige; sin elegir a tiempo, al azar).</summary>
-    internal void DealDamageToOtherPlayerChoice(PlayerData source, int amount)
+    internal void DealDamageToOtherPlayerChoice(PlayerData source, int amount, bool includeSelf = false)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || source == null || players == null || amount <= 0) return;
         var cands = new List<PlayerData>();
-        foreach (var o in players) if (o != null && o != source && o.health > 0) cands.Add(o);
+        foreach (var o in players) if (o != null && (includeSelf || o != source) && o.health > 0) cands.Add(o);
         if (cands.Count == 0) return;
         if (cands.Count == 1) { ChangePlayerHealth(cands[0], -amount); return; }
         BeginPlayerPick(source, cands, idx =>

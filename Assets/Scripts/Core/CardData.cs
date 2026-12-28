@@ -91,6 +91,8 @@ public class CardData
     // Daño que recibe su dueño: Daddy Haunt (+N a cada instancia), Dry Baby (cada instancia se reduce a N; 0 = no)
     public int damageTakenBonus = 0;
     public int damageTakenSetTo = 0;
+    // Mama Haunt: el personaje de su dueño no se recarga en su paso de recarga
+    public bool blocksCharacterRecharge = false;
     // Empty Vessel: +N de ataque con la mano vacía / +N a las tiradas de ataque con 0¢
     public int attackBonusIfEmptyHand = 0;
     public int attackRollBonusIfBroke = 0;
@@ -120,6 +122,15 @@ public class CardData
     public bool diesWhenOtherMonsterDies = false; // Stoney: cuando otro monstruo muera, esto muere
     public bool damageAlsoLeftOfActive = false; // Rage Creep: el daño de combate que causa al jugador activo también se lo causa al de su izquierda
     public int combatDamageOthersDamage = 0; // The Bloat: cada vez que causa daño de combate, N de daño a cada jugador no activo // Keeper Head: cada vez que causa daño de combate a un jugador, este pierde N¢
+    public int combatHitNextAttackMod = 0; // Parabite: cada vez que recibe daño de combate, el atacante tiene +N/-N a su próxima tirada de ataque este turno
+    public int combatDamageNextAttackMod = 0; // Round Worm: cada vez que causa daño de combate, el atacante tiene +N/-N a su próxima tirada de ataque este turno
+    public int damagedNextAttackMod = 0; // Polycephalus: cada vez que recibe daño, la próxima tirada de ataque del turno tiene +N/-N
+    public int alsoHitOnRoll = 0; // Knight: el atacante también le causa daño de combate con tiradas de ataque de N
+    public int diceGainOnAttackRoll = 0; // Imp: cada vez que el atacante saca N en una tirada de ataque, +1 al dado hasta el final del turno
+    public int othersAttackBonus = 0;   // Death's Head: los OTROS monstruos tienen +N de ataque
+    public int diceGainOnDamage = 0;    // Fistula: cada vez que recibe daño, +N al dado hasta el final del turno
+    public int handSizeLimit = 0;       // Curse of Tiny Hands: tu mano máxima es N (0 = normal)
+    public bool rechargeOnlyOne = false; // Curse of Fatigue: no recargas más de 1 objeto en tu paso de recarga
     public int doubleRewardOnAttackRoll = 0; // Dinga: si el último dado tirado (el que lo mató) sacó N, su recompensa es el doble
 
     // Diplopia: mientras es copia de otro objeto pasivo, aquí se guarda su estado original (se restaura al final del turno)
@@ -206,6 +217,7 @@ public class CardData
         to.extraAttacksPerTurn = from.extraAttacksPerTurn;
         to.preventsDamageWithCounters = from.preventsDamageWithCounters;
         to.damageTakenBonus = from.damageTakenBonus;
+        to.blocksCharacterRecharge = from.blocksCharacterRecharge;
         to.damageTakenSetTo = from.damageTakenSetTo;
         to.attackBonusIfEmptyHand = from.attackBonusIfEmptyHand;
         to.attackRollBonusIfBroke = from.attackRollBonusIfBroke;
@@ -217,6 +229,15 @@ public class CardData
         to.attackGainOnDamage = from.attackGainOnDamage;
         to.mirrorDamageSeat = from.mirrorDamageSeat;
         to.doubleRewardOnAttackRoll = from.doubleRewardOnAttackRoll;
+        to.combatHitNextAttackMod = from.combatHitNextAttackMod;
+        to.combatDamageNextAttackMod = from.combatDamageNextAttackMod;
+        to.damagedNextAttackMod = from.damagedNextAttackMod;
+        to.alsoHitOnRoll = from.alsoHitOnRoll;
+        to.diceGainOnAttackRoll = from.diceGainOnAttackRoll;
+        to.othersAttackBonus = from.othersAttackBonus;
+        to.diceGainOnDamage = from.diceGainOnDamage;
+        to.handSizeLimit = from.handSizeLimit;
+        to.rechargeOnlyOne = from.rechargeOnlyOne;
         to.lowHealthAttackBonus = from.lowHealthAttackBonus;
         to.combatDamageAllLoseCoins = from.combatDamageAllLoseCoins;
         to.sixHitDamageLeft = from.sixHitDamageLeft;

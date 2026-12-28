@@ -752,7 +752,8 @@ public class MainMenuUI : MonoBehaviour
     }
 
     /// <summary>Nombre legible del personaje: "TheForgotten" → "The Forgotten".</summary>
-    private static string CharName(int ch) => System.Text.RegularExpressions.Regex.Replace(((CharacterType)ch).ToString(), "(?<=[a-z])(?=[A-Z])", " ");
+    private static string CharName(int ch) => (CharacterType)ch == CharacterType.BumBo ? "Bum-Bo" : (CharacterType)ch == CharacterType.WhoreOfBabylon ? "Whore of Babylon"
+        : System.Text.RegularExpressions.Regex.Replace(((CharacterType)ch).ToString(), "(?<=[a-z])(?=[A-Z])", " ");
 
     private static string SaveTitle(SaveInfo s) => s.writeTime.ToString("dd-MM-yyyy HH:mm");
 

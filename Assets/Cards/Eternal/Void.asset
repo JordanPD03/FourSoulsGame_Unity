@@ -1,0 +1,71 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Void
+  m_EditorClassIdentifier: 
+  cardId: 1010
+  cardName: Void
+  cardType: 1
+  description: "Tap: elige uno: descarta tu mano y lootea igual al número de cartas descartadas; o pon un monstruo que no esté siendo atacado o un objeto de la tienda en el descarte."
+  frontSprite: {fileID: 21300000, guid: d1465a0e91951bf499998f596de03733, type: 3}
+  backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
+  health: 0
+  diceRequirement: 0
+  attackDamage: 0
+  rewardCoins: 0
+  rewardLootCards: 0
+  rewardTreasure: 0
+  rewardSoulsMin: 0
+  rewardSoulsMax: 0
+  effects: []
+  hasCombatTrigger: 0
+  combatTriggerRollValue: 0
+  combatTriggerAttackerDamage: 0
+  combatTriggerMonsterHeal: 0
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 0
+  isEternal: 1
+  autoAssignBackSprite: 1
+  lootConvertsToTreasure: 0
+  lootTreasureResult: {fileID: 0}
+  treasureDestroyable: 0
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 0
+  counters: 0
+  abilities:
+  - label: Descartar mano y lootear
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.66
+    cardRegionBottom: 0.79
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 7a4bc0de000000000000000000000003, type: 2}
+  - label: Monstruo o tienda al descarte
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.79
+    cardRegionBottom: 0.92
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 7a4bc0de000000000000000000000004, type: 2}
+  monsterRank: 0
+  bossSouls: 0

@@ -280,6 +280,7 @@ public class CardDataSOEditor : Editor
         Field("unlimitedAttacksAtCounters", "Ataques ilimitados con N+ contadores");
         Field("extraAttacksPerTurn", "Ataques extra en tu turno");
         Field("damageTakenBonus", "Daño recibido +N (Daddy Haunt)");
+        Field("blocksCharacterRecharge", "El personaje no se recarga en tu paso de recarga (Mama Haunt)");
         Field("damageTakenSetTo", "Daño recibido se reduce a N (Dry Baby)");
         Field("attackBonusIfEmptyHand", "+N ataque con la mano vacía");
         Field("attackRollBonusIfBroke", "+N a tiradas de ataque con 0¢");
@@ -308,6 +309,15 @@ public class CardDataSOEditor : Editor
         Field("preventDamageRollMax", "Monstruo - The Duke of Flies: cada vez que fuera a recibir daño, el jugador activo tira; con 1..N se previene ese daño");
         Field("cannotBeAttacked", "Monstruo - Stoney: no puede ser atacado");
         Field("diesWhenOtherMonsterDies", "Monstruo - Stoney: cuando otro monstruo muera, esto muere");
+        Field("combatHitNextAttackMod", "Monstruo - Parabite: cada vez que recibe daño de combate, el atacante tiene +N/-N a su próxima tirada de ataque este turno");
+        Field("combatDamageNextAttackMod", "Monstruo - Round Worm: cada vez que causa daño de combate, el atacante tiene +N/-N a su próxima tirada de ataque este turno");
+        Field("damagedNextAttackMod", "Monstruo - Polycephalus: cada vez que recibe daño, la próxima tirada de ataque del turno tiene +N/-N");
+        Field("alsoHitOnRoll", "Monstruo - Knight: el atacante también le causa daño de combate con tiradas de ataque de N");
+        Field("diceGainOnAttackRoll", "Monstruo - Imp: cada vez que el atacante saca N en una tirada de ataque, +1 al dado hasta el final del turno");
+        Field("othersAttackBonus", "Monstruo - Death's Head: los otros monstruos tienen +N de ataque");
+        Field("diceGainOnDamage", "Monstruo - Fistula: cada vez que recibe daño, +N al dado hasta el final del turno");
+        Field("handSizeLimit", "Maldición - Curse of Tiny Hands: tu mano máxima es N (0 = normal)");
+        Field("rechargeOnlyOne", "Maldición - Curse of Fatigue: no puedes recargar más de 1 objeto en tu paso de recarga");
         Field("doubleRewardOnAttackRoll", "Monstruo: recompensa doble si el último dado tirado (el que lo mata) es N");
         Field("extraLootStep", "Lootea +N en tu paso de looteo");
         Field("entersDeactivated", "Entra en juego desactivado");

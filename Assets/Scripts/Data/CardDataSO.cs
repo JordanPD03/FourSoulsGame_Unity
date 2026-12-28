@@ -177,6 +177,8 @@ public class CardDataSO : ScriptableObject
     public int extraAttacksPerTurn = 0;
     [Tooltip("Objeto: cada instancia de daño que recibe su dueño es +N (Daddy Haunt)")]
     public int damageTakenBonus = 0;
+    [Tooltip("Objeto: el personaje de su dueño no se recarga en su paso de recarga (Mama Haunt)")]
+    public bool blocksCharacterRecharge = false;
     [Tooltip("Objeto: cada instancia de daño que recibe su dueño se reduce a N (Dry Baby; 0 = no)")]
     public int damageTakenSetTo = 0;
     [Tooltip("Objeto: +N de ataque mientras su dueño no tenga cartas de Loot en la mano (Empty Vessel)")]
@@ -193,6 +195,15 @@ public class CardDataSO : ScriptableObject
     public int attackGainOnDamage = 0;
     public int mirrorDamageSeat = 0;
     public int doubleRewardOnAttackRoll = 0;
+    public int combatHitNextAttackMod = 0;
+    public int combatDamageNextAttackMod = 0;
+    public int damagedNextAttackMod = 0;
+    public int alsoHitOnRoll = 0;
+    public int diceGainOnAttackRoll = 0;
+    public int othersAttackBonus = 0;
+    public int diceGainOnDamage = 0;
+    public int handSizeLimit = 0;
+    public bool rechargeOnlyOne = false;
     public int lowHealthAttackBonus = 0;
     public int combatDamageAllLoseCoins = 0;
     public int sixHitDamageLeft = 0;
@@ -278,6 +289,7 @@ public class CardDataSO : ScriptableObject
     data.unlimitedAttacksAtCounters = unlimitedAttacksAtCounters;
     data.extraAttacksPerTurn = extraAttacksPerTurn;
     data.damageTakenBonus = damageTakenBonus;
+    data.blocksCharacterRecharge = blocksCharacterRecharge;
     data.damageTakenSetTo = damageTakenSetTo;
     data.attackBonusIfEmptyHand = attackBonusIfEmptyHand;
     data.attackRollBonusIfBroke = attackRollBonusIfBroke;
@@ -289,6 +301,15 @@ public class CardDataSO : ScriptableObject
     data.attackGainOnDamage = attackGainOnDamage;
     data.mirrorDamageSeat = mirrorDamageSeat;
     data.doubleRewardOnAttackRoll = doubleRewardOnAttackRoll;
+    data.combatHitNextAttackMod = combatHitNextAttackMod;
+    data.combatDamageNextAttackMod = combatDamageNextAttackMod;
+    data.damagedNextAttackMod = damagedNextAttackMod;
+    data.alsoHitOnRoll = alsoHitOnRoll;
+    data.diceGainOnAttackRoll = diceGainOnAttackRoll;
+    data.othersAttackBonus = othersAttackBonus;
+    data.diceGainOnDamage = diceGainOnDamage;
+    data.handSizeLimit = handSizeLimit;
+    data.rechargeOnlyOne = rechargeOnlyOne;
     data.lowHealthAttackBonus = lowHealthAttackBonus;
     data.combatDamageAllLoseCoins = combatDamageAllLoseCoins;
     data.sixHitDamageLeft = sixHitDamageLeft;

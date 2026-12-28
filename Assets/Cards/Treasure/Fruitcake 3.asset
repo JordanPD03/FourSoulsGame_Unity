@@ -1,0 +1,59 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Fruitcake 3
+  m_EditorClassIdentifier: 
+  cardId: 1102
+  cardName: "Fruitcake"
+  cardType: 1
+  description: "Tap, tira: 1 lootea 1; 2-3 gana 1¢; 4-6 mira la carta de la cima de un mazo. Cada vez que un jugador tire el mismo resultado dos veces seguidas en un mismo turno, recarga esto."
+  frontSprite: {fileID: 21300000, guid: 47159b25067499d41a53de559629ad36, type: 3}
+  backSprite: {fileID: 0}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 0
+  isEternal: 0
+  autoAssignBackSprite: 1
+  treasureDestroyable: 1
+  itemActivationType: 1
+  activationCostType: 0
+  activationCostAmount: 0
+  rechargeAtEndOfOwnerTurn: 0
+  abilities:
+  - label: "Tirar (Fruitcake)"
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.62
+    cardRegionBottom: 0.92
+    cardRegionLeft: 0.02
+    cardRegionRight: 0.95
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    showAsButton: 0
+    effects:
+    - {fileID: 11400000, guid: 7a4cc0de000000000000000000000001, type: 2}
+  passiveTriggers:
+  - trigger: 18
+    oncePerTurn: 0
+    onlyOnOwnTurn: 0
+    replacesGain: 0
+    rollValueFilter: 0
+    attackRollOnly: 0
+    onlyOwnRolls: 0
+    minCounters: 0
+    evenIfLethal: 0
+    effects:
+    - {fileID: 11400000, guid: b2e0c0de000000000000000000000057, type: 2}
+    description: "Fruitcake: se recarga"

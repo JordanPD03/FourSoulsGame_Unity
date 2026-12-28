@@ -138,6 +138,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         _lastKnownHealthForDamageAnim = player != null ? player.health : int.MinValue;
 
         UpdateCharacterCard();
+        if (characterCardRenderer != null) GuppysEyeIcon.Attach(this, characterCardRenderer); // Guppy's Eye: ojo para ver su mano
         UpdateEternalItem();
         UpdatePlayerName();
         UpdateStats();
@@ -285,8 +286,18 @@ public class PlayerBoardDisplay : MonoBehaviour
     private SpriteRenderer _extraAttackSword; private TMPro.TextMeshPro _extraAttackText; // puede atacar veces adicionales: espada dorada (la de los monstruos)
     private SpriteRenderer _mustAttackBadge; private TMPro.TextMeshPro _mustAttackText; // debe atacar (Ambush, Conquest, Monster Manual): vena de enfado
     private SpriteRenderer _doubleLootBadge; private TMPro.TextMeshPro _doubleLootText; // Two of Clubs: reverso de Loot con "x2"
+    private SpriteRenderer _holyBadge; // Holy Card / Holy Mantle: cruz azul (previene la próxima muerte este turno)
+    private bool _holyWasOn; // para el "pop" al aparecer
+    private SpriteRenderer _lemonBadge; // Lemon Mishap activo este turno
+    private bool _lemonWasOn;
+    private SpriteRenderer _spiderBadge; // Mutant Spider: la próxima tirada se hace con 4 dados
+    private bool _spiderWasOn;
+    private SpriteRenderer _turnShieldBadge; // Trinity Shield / Get Out of Jail Card: los otros no juegan Loot ni activan objetos
+    private bool _turnShieldWasOn;
     private SpriteRenderer _compostBadge, _crystalBadge;          // Compost (mosca con aura verde) / Crystal Ball (bola de cristal con el número)
     private TextMeshPro _crystalText;
+    private SpriteRenderer _telepathyBadge; private TextMeshPro _telepathyText; // Telepathy for Dummies (número para la próxima tirada)
+    private SpriteRenderer _redCandleBadge; private TextMeshPro _redCandleText; // Red Candle (número elegido)
     private SpriteRenderer _mirrorBadge; // The Mirror: pagó ♥ este turno (+1 tesoro por cada monstruo que muera)
     private static Sprite s_mirrorIcon;
     private SpriteRenderer _boxBadge, _blankCardBadge;          // Box! (reverso de Loot dorado con destellos) / Blank Card (carta en blanco)
@@ -482,7 +493,7 @@ public class PlayerBoardDisplay : MonoBehaviour
                     int d = 0;
                     foreach (var e in t.effects) if (e is AddToRollEffect a) d += a.delta;
                     total += d;
-                    if (d != 0) parts?.Add($"{item.cardName}: {(d > 0 ? "+" : "")}{d} a tu primera tirada de ataque del turno");
+                    if (d != 0) parts?.Add($"{item.cardName}: {(d > 0 ? "+" : "")}{d} a tu primera tirada {(t.trigger == TriggerEvent.OnAttackRoll ? "de ataque " : "de dado ")}del turno");
                 }
             }
         }
@@ -540,16 +551,20 @@ public class PlayerBoardDisplay : MonoBehaviour
 
         var current = gm.GetCurrentPlayer();
         bool isTurn = current != null && current.playerId == boundPlayer.playerId;
-        bool showLoot = isTurn && boundPlayer.hasChosenCharacter && boundPlayer.health > 0 && boundPlayer.lootPlaysRemaining > 0 && gm.GetCurrentPhase() != GamePhase.End;
+        bool showLoot = isTurn && boundPlayer.hasChosenCharacter && boundPlayer.health > 0 && gm.GetCurrentPhase() != GamePhase.End
+            && boundPlayer.lootPlaysRemaining + boundPlayer.bonusLootPlays > 0; // Library Card: jugadas extra de tu turno
         int rollBonus = boundPlayer.tempRollBonus;
         var rollParts = new System.Collections.Generic.List<string>();
         int tempRoll = rollBonus; // lo que ya había antes de sumar los objetos (The Empress, etc.: hasta el final del turno)
         int firstRollDice = isTurn ? AvailableRollDiceBonus(boundPlayer, rollParts) : 0; // Bum-Bo! disponible: su +2 se ve hasta que se gaste
         rollBonus += firstRollDice;
+        int nextAtkMod = boundPlayer.nextAttackRollMod; // Parabite / Round Worm / Polycephalus
+        rollBonus += nextAtkMod;
         int atkBonus = boundPlayer.tempAttackBonus;
         if (isTurn) atkBonus += AvailableRollAttackBonus(boundPlayer); // Curved Horn disponible: se muestra su +1 hasta que se gaste
         bool shield = boundPlayer.damageShield;
         int prevent = boundPlayer.damagePrevention + boundPlayer.damageInstanceCap; // Dagaz (puntos) + Guppy's Paw (instancia de hasta N)
+        bool holyOn = boundPlayer.holyCardShield; // Holy Card
         bool braOn = boundPlayer.damageReduceTo1; // Mom's Bra
         var curses = CurseCards(boundPlayer);
         _curseCards = curses;
@@ -571,6 +586,13 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (_blankCardBadge != null) _blankCardBadge.gameObject.SetActive(false);
         if (_compostBadge != null) _compostBadge.gameObject.SetActive(false);
         if (_crystalBadge != null) _crystalBadge.gameObject.SetActive(false);
+        if (_holyBadge != null) _holyBadge.gameObject.SetActive(false);
+        if (_lemonBadge != null) _lemonBadge.gameObject.SetActive(false);
+        bool lemonOn = boundPlayer.lemonMishapActive; // Lemon Mishap
+        if (_spiderBadge != null) _spiderBadge.gameObject.SetActive(false);
+        bool spiderOn = boundPlayer.mutantSpiderPending > 0; // Mutant Spider
+        if (_turnShieldBadge != null) _turnShieldBadge.gameObject.SetActive(false);
+        bool turnShieldOn = boundPlayer.health > 0 && isTurn && gm != null && gm.TurnShieldActive(boundPlayer); // Trinity Shield / Get Out of Jail Card (solo en su turno)
         if (_doubleLootBadge != null) _doubleLootBadge.gameObject.SetActive(false);
         int dblLoot = boundPlayer.doubleLootStacks;
         if (_mustAttackBadge != null) _mustAttackBadge.gameObject.SetActive(false);
@@ -581,10 +603,13 @@ public class PlayerBoardDisplay : MonoBehaviour
         bool mustOn = mustN > 0 || forcedName != null;
         bool compostOn = boundPlayer.compostPending > 0;
         int crystalN = boundPlayer.crystalBallNumber;
+        if (_telepathyBadge != null) _telepathyBadge.gameObject.SetActive(false);
+        if (_redCandleBadge != null) _redCandleBadge.gameObject.SetActive(false);
+        int telepathyN = boundPlayer.telepathyNumber, redCandleN = boundPlayer.redCandleNumber;
         int tempHp = boundPlayer.tempHealthBonus;
         int extraTurns = boundPlayer.extraTurns;
         bool boxOn = boundPlayer.unlimitedLootPlays, blankOn = boundPlayer.blankCardPending;
-        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && skipN <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && dblLoot <= 0 && !mustOn && extraAtkN <= 0 && !mirrorOn && curses.Count == 0) { HideCursePanel(); return; }
+        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && skipN <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && dblLoot <= 0 && !mustOn && extraAtkN <= 0 && !mirrorOn && !holyOn && !lemonOn && !turnShieldOn && telepathyN <= 0 && redCandleN <= 0 && !spiderOn && curses.Count == 0) { HideCursePanel(); _holyWasOn = false; _lemonWasOn = false; _turnShieldWasOn = false; return; } // sin bufos: no hay fila
 
         // Bordes del texto del nombre (no del cuadro entero): si el nombre cambió, primero se regenera su malla
         if (playerNameText3D.havePropertiesChanged) playerNameText3D.ForceMeshUpdate();
@@ -606,7 +631,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         {
             if (_lootBackBadge == null) _lootBackBadge = NewBadgeSprite(transform, "LootPlayBadge", Resources.Load<Sprite>("Cards/Back/Loot_Back"), nameR, 1);
             if (_lootBackBadge.sprite != null) PlaceInRow(_lootBackBadge, ref cursor, dir, y, z, h * 1.5f);
-            int lp = boundPlayer.lootPlaysRemaining;
+            int lp = boundPlayer.lootPlaysRemaining + boundPlayer.bonusLootPlays; // Library Card
             AddHover(new[] { _lootBackBadge }, "Jugar Loot", lp > 1 ? $"Puedes jugar {lp} cartas de Loot este turno." : "Puedes jugar 1 carta de Loot este turno.", new Color(0.85f, 0.72f, 0.45f));
         }
         if (rollBonus != 0)
@@ -614,9 +639,10 @@ public class PlayerBoardDisplay : MonoBehaviour
             if (_rollBuffDie == null)
             {
                 _rollBuffDie = NewBadgeSprite(transform, "RollBuffDie", Resources.Load<Sprite>("Elementos/icon_dice"), nameR, 2);
-                _rollBuffDie.color = new Color(0.35f, 1f, 0.4f, 1f); // dado de la cadena, en verde
                 _rollBuffText = NewBadgeText(_rollBuffDie, attackText3D, nameR, 3);
             }
+            bool debuff = rollBonus < 0;
+            _rollBuffDie.color = debuff ? new Color(1f, 0.2f, 0.2f, 1f) : new Color(0.35f, 1f, 0.4f, 1f); // verde = bufo, rojo = debufo
             if (_rollBuffDie.sprite != null)
             {
                 _rollBuffText.text = rollBonus > 0 ? $"+{rollBonus}" : rollBonus.ToString();
@@ -625,7 +651,8 @@ public class PlayerBoardDisplay : MonoBehaviour
                 var lines = new System.Collections.Generic.List<string>();
                 if (tempRoll != 0) lines.Add($"{(tempRoll > 0 ? "+" : "")}{tempRoll} a tus tiradas de dado hasta el final del turno");
                 lines.AddRange(rollParts);
-                AddHover(new[] { _rollBuffDie }, "Bonificación de tirada", string.Join("\n", lines), new Color(0.35f, 1f, 0.4f));
+                if (nextAtkMod != 0) lines.Add($"{(nextAtkMod > 0 ? "+" : "")}{nextAtkMod} a tu próxima tirada de ataque este turno");
+                AddHover(new[] { _rollBuffDie }, debuff ? "Penalización de tirada" : "Bonificación de tirada", string.Join("\n", lines), debuff ? new Color(1f, 0.3f, 0.3f) : new Color(0.35f, 1f, 0.4f));
             }
         }
         if (atkBonus != 0)
@@ -826,6 +853,87 @@ public class PlayerBoardDisplay : MonoBehaviour
                 AddHover(new[] { _crystalBadge }, "Crystal Ball", $"Si la próxima tirada es un {crystalN}, lootea 3.", new Color(1f, 0.55f, 1f), new Color(0.32f, 0.06f, 0.34f));
             }
         }
+        if (telepathyN > 0)
+        {
+            if (_telepathyBadge == null)
+            {
+                _telepathyBadge = NewBadgeSprite(transform, "TelepathyForDummies", Resources.Load<Sprite>("Elementos/telepathy_icon"), nameR, 2);
+                _telepathyText = NewBadgeText(_telepathyBadge, attackText3D, nameR, 3);
+            }
+            if (_telepathyBadge.sprite != null)
+            {
+                _telepathyText.text = telepathyN.ToString();
+                _telepathyText.color = Color.white;
+                PlaceInRow(_telepathyBadge, ref cursor, dir, y, z, h * 1.3f);
+                float ts = Mathf.Max(0.0001f, _telepathyBadge.transform.lossyScale.y);
+                _telepathyText.transform.localScale = Vector3.one * (h * 1.6f / ts);
+                _telepathyText.transform.localPosition = Vector3.zero;
+                AddHover(new[] { _telepathyBadge }, "Telepathy for Dummies", $"Puede cambiar el resultado de su próxima tirada de este turno a {telepathyN}.", new Color(1f, 0.9f, 0.35f), new Color(0.25f, 0.2f, 0.4f));
+            }
+        }
+        if (redCandleN > 0)
+        {
+            if (_redCandleBadge == null)
+            {
+                _redCandleBadge = NewBadgeSprite(transform, "RedCandle", Resources.Load<Sprite>("Elementos/red_candle_icon"), nameR, 2);
+                _redCandleText = NewBadgeText(_redCandleBadge, attackText3D, nameR, 3);
+            }
+            if (_redCandleBadge.sprite != null)
+            {
+                _redCandleText.text = redCandleN.ToString();
+                _redCandleText.color = Color.white;
+                PlaceInRow(_redCandleBadge, ref cursor, dir, y, z, h * 1.3f);
+                float rs = Mathf.Max(0.0001f, _redCandleBadge.transform.lossyScale.y);
+                _redCandleText.transform.localScale = Vector3.one * (h * 1.6f / rs);
+                _redCandleText.transform.localPosition = Vector3.zero;
+                AddHover(new[] { _redCandleBadge }, "Red Candle", $"Hasta el final del turno, cada vez que salga un {redCandleN}, causa 1 de daño a un monstruo o jugador.", new Color(1f, 0.45f, 0.4f), new Color(0.35f, 0.08f, 0.08f));
+            }
+        }
+        if (holyOn)
+        {
+            if (_holyBadge == null) _holyBadge = NewBadgeSprite(transform, "HolyMantle", Resources.Load<Sprite>("Elementos/holy_mantle_icon"), nameR, 2);
+            if (_holyBadge.sprite != null)
+            {
+                PlaceInRow(_holyBadge, ref cursor, dir, y, z, h * 1.3f);
+                if (!_holyWasOn) { var ht = _holyBadge.transform; ht.DOKill(true); ht.DOPunchScale(ht.localScale * 0.6f, 0.45f, 6, 0.6f).SetLink(ht.gameObject); } // aparece con un salto
+                AddHover(new[] { _holyBadge }, "Holy Mantle", "La próxima vez que fueras a morir este turno, se previene la muerte (quedas con 1♥). Si es tu turno, se cancela todo lo que no se haya resuelto y el turno termina.", new Color(0.55f, 0.8f, 1f));
+            }
+        }
+        _holyWasOn = holyOn;
+        if (lemonOn)
+        {
+            if (_lemonBadge == null) _lemonBadge = NewBadgeSprite(transform, "LemonMishap", Resources.Load<Sprite>("Elementos/lemon_mishap_icon"), nameR, 2);
+            if (_lemonBadge.sprite != null)
+            {
+                PlaceInRow(_lemonBadge, ref cursor, dir, y, z, h * 1.3f);
+                if (!_lemonWasOn) { var lt = _lemonBadge.transform; lt.DOKill(true); lt.DOPunchScale(lt.localScale * 0.6f, 0.45f, 6, 0.6f).SetLink(lt.gameObject); } // aparece con un salto
+                AddHover(new[] { _lemonBadge }, "Lemon Mishap", "Hasta el final del turno, cada vez que un jugador realice una tirada de ataque de 1 o 2, causa 1 de daño a cada monstruo.", new Color(0.85f, 0.95f, 0.35f));
+            }
+        }
+        _lemonWasOn = lemonOn;
+        if (spiderOn)
+        {
+            if (_spiderBadge == null) _spiderBadge = NewBadgeSprite(transform, "MutantSpider", Resources.Load<Sprite>("Elementos/mutant_spider_icon"), nameR, 2);
+            if (_spiderBadge.sprite != null)
+            {
+                PlaceInRow(_spiderBadge, ref cursor, dir, y, z, h * 1.3f);
+                if (!_spiderWasOn) { var stt = _spiderBadge.transform; stt.DOKill(true); stt.DOPunchScale(stt.localScale * 0.6f, 0.45f, 6, 0.6f).SetLink(stt.gameObject); } // aparece con un salto
+                AddHover(new[] { _spiderBadge }, "Mutant Spider", "La próxima vez que un jugador fuera a tirar un dado, tira 4 dados en su lugar y este jugador elige uno como resultado.", new Color(0.55f, 0.85f, 0.45f));
+            }
+        }
+        _spiderWasOn = spiderOn;
+        if (turnShieldOn)
+        {
+            if (_turnShieldBadge == null) _turnShieldBadge = NewBadgeSprite(transform, "TurnShield", Resources.Load<Sprite>("Elementos/trinity_shield_icon"), nameR, 2);
+            if (_turnShieldBadge.sprite != null)
+            {
+                PlaceInRow(_turnShieldBadge, ref cursor, dir, y, z, h * 1.3f);
+                if (!_turnShieldWasOn) { var st = _turnShieldBadge.transform; st.DOKill(true); st.DOPunchScale(st.localScale * 0.6f, 0.45f, 6, 0.6f).SetLink(st.gameObject); } // aparece con un salto
+                string src = boundPlayer.jailShield ? "Get Out of Jail Card" : "Trinity Shield";
+                AddHover(new[] { _turnShieldBadge }, src, "Los otros jugadores no pueden jugar cartas de Loot ni activar objetos en este turno.", new Color(0.45f, 0.75f, 1f));
+            }
+        }
+        _turnShieldWasOn = turnShieldOn;
         if (prevent > 0 || braOn)
         {
             // "Previene el próximo N de daño": corazón azul con +N (Mom's Bra: "1")

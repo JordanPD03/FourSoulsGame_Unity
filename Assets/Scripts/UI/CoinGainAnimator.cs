@@ -60,9 +60,13 @@ public class CoinGainAnimator : MonoBehaviour
     /// <param name="player">Jugador que recibe las monedas</param>
     /// <param name="amount">Cantidad ganada</param>
     /// <param name="startScreenPos">Posición inicial en pantalla (opcional). Si es null, parte del centro del layer.</param>
+    /// <summary>Empieza una animación de ganancia de monedas (GameAudioHooks: el sonido pospuesto suena ahora).</summary>
+    public static event Action<PlayerData, int> CoinGainStarted;
+
     public void PlayCoinGain(PlayerData player, int amount, Vector2? startScreenPos = null)
     {
         if (player == null || amount <= 0) return;
+        CoinGainStarted?.Invoke(player, amount);
         if (UIRegistry.Instance == null) return;
 
         RectTransform layer = ResolveAnimationLayer();

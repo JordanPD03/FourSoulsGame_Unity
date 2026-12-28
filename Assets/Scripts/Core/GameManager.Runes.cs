@@ -24,6 +24,20 @@ public partial class GameManager
         }));
     }
 
+    /// <summary>Libra: la tirada pendiente (se elige cuál si hay varias) pasa a ser 'value'.</summary>
+    internal void SetRollTo(PlayerData player, int value)
+    {
+        if (player == null) return;
+        PickRollLink(player, null, l =>
+        {
+            if (l.state != ChainLinkState.Pending) return;
+            l.rollValue = Mathf.Clamp(value, 1, l.sides);
+            l.label = $"Tirada: {l.rollValue}";
+            OnChainRollChanged?.Invoke(l.id, l.rollValue, false);
+            FireRollValueChanged(l);
+        });
+    }
+
     // ---------------------------------------------------------------- Dagaz
 
     /// <summary>"Elige uno": destruir una maldición (aún no existen: opción en gris) o prevenir el próximo daño a un jugador este turno.</summary>
@@ -118,6 +132,8 @@ public partial class GameManager
     internal void CancelEverythingAndEndTurn(PlayerData player)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || player == null || GetCurrentPlayer() != player) return;
+        // El turno ya está terminando (efectos de "al final del turno", p.ej. Plan C): no se vuelve a terminar, o el siguiente jugador perdería su turno
+        if (_endTurnTriggersFired || _endOfTurnResolving) { Debug.Log($"[GameManager] {player.playerName}: el turno ya está terminando, no se termina otra vez"); return; }
         _turnAbortRequested = true;
         // Lo retenido (daño/muerte/ganancia a la espera de una tirada) se cancela junto con la cadena: sin esto el turno se quedaba esperando una tirada que ya no existe
         _replacementEpoch++;
@@ -130,13 +146,32 @@ public partial class GameManager
     {
         yield return null;
         float waited = 0f;
-        while ((Chain.IsRunning || _pendingDamageReplacements > 0 || IsCardDecisionOpen) && waited < GameClock.NoLimit)
+        while ((Chain.IsRunning || (_pendingDamageReplacements > 0 || _abaddonPending > 0) || IsCardDecisionOpen) && waited < GameClock.NoLimit)
         {
             waited += GameClock.DeltaTime;
             yield return null;
         }
         if (isInCombat) EndCombat(monsterDefeated: false, playerDefeated: false);
         _turnAbortRequested = false;
-        EndCurrentTurn();
+        // Lo que dejó la cadena (consulta de "¿pasar de habitación?", reposición de monstruos, tesoros volando, descartes por
+        // muerte) también hay que esperarlo: antes EndCurrentTurn salía sin hacer nada por eso y el turno no terminaba (Holy Mantle + Boom Fly)
+        int serial = _turnSerial;
+        waited = 0f;
+        while (serial == _turnSerial && waited < GameClock.NoLimit)
+        {
+            if (IsRoomPromptOpen) CloseRoomPrompt(); // el turno se canceló: no se pregunta si se cambia la habitación
+            if (!(Chain.IsRunning || (_pendingDamageReplacements > 0 || _abaddonPending > 0) || IsCardDecisionOpen || MonsterRefillPending || TreasureRevealActive
+                  || awaitingLootDiscardSelection || awaitingItemDiscardSelection || _deathPenaltyInProgress || _deckRearrange != null || isInCombat))
+            {
+                _mustAttackPenaltyChecked = true; // el turno se canceló: los ataques obligatorios no lo bloquean ni se penalizan
+                EndCurrentTurn();
+                if (serial != _turnSerial) yield break;
+                yield return new WaitForSeconds(0.5f); // algo lo retuvo (p.ej. descartar por exceso de mano): se reintenta
+                waited += 0.5f;
+                continue;
+            }
+            waited += GameClock.DeltaTime;
+            yield return null;
+        }
     }
 }

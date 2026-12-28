@@ -31,6 +31,8 @@ public partial class GameManager
 
     private void TrackMonsterDamageHit(CardData monster)
     {
+        if (monster != null && monster.diceGainOnDamage > 0 && monster.health > 0) ApplyTempDiceBuff(monster, monster.diceGainOnDamage);
+        if (monster != null && monster.damagedNextAttackMod != 0) AddNextAttackRollMod(GetCurrentPlayer(), monster.damagedNextAttackMod, monster); // Polycephalus: -2 a la próxima tirada de ataque del turno // Fistula: +1 al dado hasta el final del turno
         if (monster == null || monster.diceGainEveryOtherDamage <= 0 || monster.health <= 0) return;
         _damageHitsThisTurn.TryGetValue(monster, out int n);
         n++;

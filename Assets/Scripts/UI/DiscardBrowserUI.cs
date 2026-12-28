@@ -30,7 +30,29 @@ public class DiscardBrowserUI : MonoBehaviour
     private CardData _lastTop;
     private CardData _selected;
     private bool _cursesMode;          // con _soulsPlayer: lista las MALDICIONES de ese jugador en vez de sus almas
-    private List<CardData> PlayerList() => _cursesMode ? CurseList(_soulsPlayer) : _soulsPlayer.soulCards;
+    private List<CardData> PlayerList() => _cursesMode ? CurseList(_soulsPlayer) : SoulList(_soulsPlayer);
+
+    // The Lost: su propia carta de personaje cuenta como alma (empieza con 1). Se muestra en la lista de almas.
+    private static readonly Dictionary<int, CardData> s_characterSoulCards = new Dictionary<int, CardData>();
+    private static List<CardData> SoulList(PlayerData p)
+    {
+        var list = new List<CardData>();
+        if (p == null) return list;
+        var gm = GameManager.Instance;
+        var so = gm != null ? gm.GetCharacterSO(p.character) : null;
+        if (so != null && so.startingSouls > 0 && p.souls > p.soulCards.Count)
+        {
+            if (!s_characterSoulCards.TryGetValue(p.playerId, out var cc) || cc == null || cc.cardName != so.characterName)
+            {
+                cc = new CardData(-1, so.characterName, CardType.Character, null) { frontSprite = so.characterCardFront };
+                s_characterSoulCards[p.playerId] = cc;
+            }
+            int n = Mathf.Min(so.startingSouls, p.souls - p.soulCards.Count);
+            for (int i = 0; i < n; i++) list.Add(cc); // primero (abajo): fue su primera alma
+        }
+        list.AddRange(p.soulCards);
+        return list;
+    }
     private static List<CardData> CurseList(PlayerData p)
     {
         var list = new List<CardData>();
@@ -103,7 +125,7 @@ public class DiscardBrowserUI : MonoBehaviour
         if (_open && _soulsPlayer == player && _cursesMode == curses) { Close(); return; }
         // el clic fuera ya cerró el visor al pulsar; el botón dispara al soltar: no reabrir en ese mismo clic
         if (_soulsPlayer == player && _cursesMode == curses && Time.unscaledTime - _closedAt < 0.4f) return;
-        var list = curses ? CurseList(player) : player.soulCards;
+        var list = curses ? CurseList(player) : SoulList(player);
         if (list == null || list.Count == 0) { if (_open) Close(); return; }
         if (GameManager.Instance == null || !EnsureUI()) return;
         _cursesMode = curses;

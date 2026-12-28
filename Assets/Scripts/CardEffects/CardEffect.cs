@@ -20,6 +20,9 @@ public abstract class CardEffect : ScriptableObject
     /// </summary>
     public virtual TargetType[] AllowedTargets => System.Array.Empty<TargetType>();
 
+    /// <summary>Objetivo jugador: no se puede elegir a quien juega la carta (Joker: "mira la mano de OTRO jugador").</summary>
+    public virtual bool ExcludeSelfTarget => false;
+
     /// <summary>
     /// Ejecuta el efecto de la carta. Puede recibir un objetivo opcional.
     /// </summary>

@@ -19,6 +19,11 @@ public enum TriggerEvent
     OnRollMade = 12,        // CUALQUIER jugador acaba de tirar (antes de resolverse la tirada; ctx.amount = cara del dado, ctx.roller). Dad's Lost Coin
     OnItemActivated = 13,   // el dueño activó un objeto (↷ o $) (Shiny Rock)
     OnMonsterDied = 14,     // murió un monstruo (cualquiera, lo mate quien lo mate) (The Midas Touch)
+    OnAttackRollResolved = 15, // se resolvió una tirada de ataque del dueño (Bob's Brain: después de cada tirada de ataque)
+    OnHurtOnAttackRoll1 = 17, // el dueño recibió daño de combate de un monstruo o jugador con una tirada de ataque de 1 (Pink Eye). ctx.attackTarget = monstruo, ctx.roller = jugador
+    OnSameRollTwice = 18,   // un jugador tiró el mismo resultado dos veces seguidas en un mismo turno (Fruitcake: recarga esto). ctx.amount, ctx.roller
+    OnAttackMiss = 19,      // el dueño falló una tirada de ataque (contra un monstruo, Gus o un jugador) (Tape Worm)
+    OnOwnRoll = 16,         // el dueño tira un dado (cualquier tirada). Con AddToRollEffect es un bufo instantáneo (Cancer: +1 a tu primera tirada cada turno)
 }
 
 /// <summary>

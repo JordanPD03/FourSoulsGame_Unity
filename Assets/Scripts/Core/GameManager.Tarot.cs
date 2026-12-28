@@ -94,7 +94,7 @@ public partial class GameManager
         {
             if (slot == null || !slot.HasMonster()) continue;
             var m = slot.GetMonsterData();
-            if (m == null || (m.cardType != CardType.Monster && m.cardType != CardType.Boss)) continue;
+            if (m == null || !IsMonsterLike(m)) continue; // también Gus (habitación atacable)
             MonsterSlotManager.Instance.DamageMonster(slot, amount);
         }
     }

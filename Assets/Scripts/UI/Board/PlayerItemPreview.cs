@@ -95,6 +95,8 @@ public class PlayerItemPreview : MonoBehaviour
     {
         if (WorldTargetable.AttackClickFrame == Time.frameCount) return; // el doble clic lanzó un ataque a este jugador: sin vista previa
         if (PanelMinimizeUtil.IsPointerOverBlockingPanel()) return;
+        if (characterOwner != null && (TargetingManager.Instance == null || !TargetingManager.Instance.IsTargeting)
+            && GuppysEyeIcon.HandleCharacterClick(characterOwner)) return; // Guppy's Eye: el ojo del centro muestra su mano
         // Si estamos en modo targeting (seleccionando objetivo para carta), NO abrir preview
         // El click debe procesarse por WorldTargetable/TargetingManager
         if (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)

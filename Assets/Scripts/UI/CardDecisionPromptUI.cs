@@ -419,6 +419,8 @@ public class CardDecisionPromptUI : MonoBehaviour
         // Rehacer los clics de cada carta: marcar/desmarcar en vez de responder
         var picks = new System.Collections.Generic.List<Button>();
         foreach (var b in _pickRow.GetComponentsInChildren<Button>(true)) if (b.gameObject.name == "Pick") picks.Add(b);
+        // Los botones del panel anterior siguen ahí hasta el final del frame (Destroy diferido): solo valen los últimos, los de estas cartas
+        if (picks.Count > cards.Count) picks.RemoveRange(0, picks.Count - cards.Count);
         for (int i = 0; i < picks.Count; i++)
         {
             int index = i;
@@ -459,6 +461,7 @@ public class CardDecisionPromptUI : MonoBehaviour
         {
             for (int i = 0; i < badges.Count; i++)
             {
+                if (badges[i] == null || picks[i] == null) continue;
                 int pos = order.IndexOf(i);
                 badges[i].SetActive(pos >= 0);
                 if (pos >= 0) badges[i].GetComponentInChildren<TextMeshProUGUI>(true).text = (pos + 1).ToString();
@@ -628,8 +631,113 @@ public class CardDecisionPromptUI : MonoBehaviour
         onPick?.Invoke(index);
     }
 
+    // ---------------------------------------------------------------- Elegir una habilidad sobre la carta (Placebo / ? Card)
+
+    private RectTransform _zoneRoot;
+    private readonly System.Collections.Generic.List<Button> _zones = new System.Collections.Generic.List<Button>();
+
+    /// <summary>
+    /// Muestra 'card' grande con una zona clicable sobre cada habilidad de 'indices' (la fila impresa en la carta, como The Bible).
+    /// Si una habilidad no tiene zona definida, se reparte el cuadro de texto entre ellas y se muestra su nombre.
+    /// </summary>
+    public void ShowAbilityPick(CardData card, string title, System.Collections.Generic.List<int> indices, Action<int> onPick)
+    {
+        if (!EnsureUI() || card == null || indices == null || indices.Count == 0) { onPick?.Invoke(-1); return; }
+        _answered = false;
+        _waitDeadline = 0f;
+        _onAnswer = null;
+        _rootImage.raycastTarget = true;
+        SetCompact(false);
+        _title.text = title;
+        SetCard(card);
+        if (_pickRow != null) _pickRow.SetActive(false);
+        if (_buttonsRow != null) _buttonsRow.SetActive(false);
+
+        if (_zoneRoot == null)
+        {
+            var zgo = new GameObject("AbilityZones", typeof(RectTransform));
+            _zoneRoot = zgo.GetComponent<RectTransform>();
+            _zoneRoot.SetParent(_cardImage.transform, false);
+            _zoneRoot.anchorMin = Vector2.zero; _zoneRoot.anchorMax = Vector2.one;
+            _zoneRoot.offsetMin = Vector2.zero; _zoneRoot.offsetMax = Vector2.zero;
+        }
+        while (_zones.Count < indices.Count) _zones.Add(CreateZone(_zones.Count));
+        var abilities = card.abilities;
+        int n = indices.Count;
+        for (int z = 0; z < _zones.Count; z++)
+        {
+            bool used = z < n;
+            _zones[z].gameObject.SetActive(used);
+            if (!used) continue;
+            int idx = indices[z];
+            var ab = abilities != null && idx >= 0 && idx < abilities.Count ? abilities[idx] : null;
+            bool hasY = ab != null && ab.cardRegionBottom > ab.cardRegionTop;
+            float top = hasY ? ab.cardRegionTop : 0.64f + 0.28f * z / n;
+            float bottom = hasY ? ab.cardRegionBottom : 0.64f + 0.28f * (z + 1) / n;
+            bool hasX = ab != null && ab.cardRegionRight > ab.cardRegionLeft;
+            float left = hasX ? ab.cardRegionLeft : 0.04f, right = hasX ? ab.cardRegionRight : 0.96f;
+            var rt = (RectTransform)_zones[z].transform;
+            rt.anchorMin = new Vector2(left, 1f - bottom); // la fracción es desde ARRIBA; los anchors, desde abajo
+            rt.anchorMax = new Vector2(right, 1f - top);
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            var lbl = _zones[z].GetComponentInChildren<TextMeshProUGUI>(true);
+            if (lbl != null)
+            {
+                lbl.text = ab != null ? ab.label : "";
+                lbl.gameObject.SetActive(!hasY || right - left < 0.8f); // sin zona impresa (o fila partida): se ve el nombre
+            }
+            _zones[z].interactable = true;
+            _zones[z].onClick.RemoveAllListeners();
+            _zones[z].onClick.AddListener(() =>
+            {
+                if (_answered) return;
+                _answered = true;
+                Hide();
+                onPick?.Invoke(idx);
+            });
+        }
+        _zoneRoot.gameObject.SetActive(true);
+        _zoneRoot.SetAsLastSibling();
+        _root.gameObject.SetActive(true);
+        _root.SetAsLastSibling();
+    }
+
+    private Button CreateZone(int i)
+    {
+        var go = new GameObject($"Zone_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        go.transform.SetParent(_zoneRoot, false);
+        var img = go.GetComponent<Image>();
+        img.color = Color.white;
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = img;
+        var cb = btn.colors;
+        // Igual que las zonas de la preview (Incubus): invisible en reposo, se resalta al pasar el mouse
+        cb.normalColor = new Color(1f, 1f, 1f, 0f);
+        cb.highlightedColor = new Color(1f, 0.95f, 0.5f, 0.28f);
+        cb.pressedColor = new Color(1f, 0.95f, 0.5f, 0.45f);
+        cb.selectedColor = new Color(1f, 1f, 1f, 0f);
+        cb.colorMultiplier = 1f;
+        cb.fadeDuration = 0.08f;
+        btn.colors = cb;
+        var lgo = new GameObject("Label", typeof(RectTransform));
+        lgo.transform.SetParent(go.transform, false);
+        var lrt = lgo.GetComponent<RectTransform>();
+        lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one;
+        lrt.offsetMin = Vector2.zero; lrt.offsetMax = Vector2.zero;
+        var t = lgo.AddComponent<TextMeshProUGUI>();
+        t.alignment = TextAlignmentOptions.Center;
+        t.fontSize = 30f;
+        t.color = Color.white;
+        t.raycastTarget = false;
+        var mat = Resources.Load<Material>("Fonts/boi SDF Outline");
+        if (mat != null) t.fontSharedMaterial = mat;
+        lgo.SetActive(false);
+        return btn;
+    }
+
     private void SetCard(CardData card)
     {
+        if (_zoneRoot != null) _zoneRoot.gameObject.SetActive(false); // las zonas solo existen en ShowAbilityPick
         Sprite sp = null;
         if (card != null)
         {

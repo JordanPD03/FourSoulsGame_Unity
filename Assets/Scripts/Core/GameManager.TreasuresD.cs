@@ -163,11 +163,11 @@ public partial class GameManager
     // ---------------------------------------------------------------- Dead Bird
 
     /// <summary>Dead Bird: 'owner' mira la mano de 'victim' y puede robarle una carta de Loot.</summary>
-    internal void BeginDeadBird(PlayerData owner, PlayerData victim)
+    internal void BeginDeadBird(PlayerData owner, PlayerData victim, int srcFlag = 0)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || owner == null || victim == null || victim == owner || victim.hand == null || victim.hand.Count == 0) return;
         var cards = new List<CardData>(victim.hand);
-        int vi = players.IndexOf(victim);
+        int vi = players.IndexOf(victim) + srcFlag; // srcFlag 100: Joker (solo cambia el título)
         _cardDecision = new CardDecision
         {
             player = owner, card = cards[0], options = cards, kind = KindDeadBirdHand, swapTheirCount = vi,
@@ -188,9 +188,12 @@ public partial class GameManager
     // ---------------------------------------------------------------- Dad's Lost Coin
 
     /// <summary>Dad's Lost Coin: su dueño decide si la tirada de 1 que está debajo se vuelve a tirar.</summary>
+    internal static int LostCoinValue(CardData c) => c != null && c.cardName == "The Missing Page" ? 5 : 1;
+
     internal void BeginDadsLostCoin(PlayerData owner, CardData coin)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || owner == null || coin == null) return;
-        PickRollLink(owner, x => x.rollValue == 1, rl => BeginCardDecision(owner, coin, yes => { if (yes) RerollRollLink(rl); }, KindDadsLostCoin));
+        int v = LostCoinValue(coin); // Dad's Lost Coin: 1; The Missing Page: 5
+        PickRollLink(owner, x => x.rollValue == v, rl => BeginCardDecision(owner, coin, yes => { if (yes) RerollRollLink(rl); }, KindDadsLostCoin));
     }
 }

@@ -49,6 +49,12 @@ public class PlayerData
     /// <summary>"Previene la próxima instancia de hasta N de daño este turno" (Guppy's Paw). 0 = sin escudo de este tipo.</summary>
     public int damageInstanceCap = 0;
     public bool damageReduceTo1 = false; // Mom's Bra: la próxima instancia de daño se reduce a 1
+    public bool holyCardShield = false; // Holy Card: la próxima vez que fuera a morir este turno, se previene la muerte
+    public bool jailShield = false; // Get Out of Jail Card: hasta el final del turno los otros no juegan Loot ni activan objetos (como Trinity Shield)
+    public bool lemonMishapActive = false; // Lemon Mishap activado por este jugador (bufo hasta el final del turno)
+    public int bonusLootPlays = 0; // Library Card: jugadas de Loot extra este turno (solo en tu turno)
+    public int nextAttackRollMod = 0; // Parabite / Round Worm / Polycephalus: +N/-N a la próxima tirada de ataque este turno (solo servidor)
+    public int attackedMonsterDiceMod = 0; // Pills!: los monstruos que ataque tienen +N/-N al dado hasta el final del turno
     /// <summary>"+N♥ hasta el final del turno" (The Lovers, The Chariot): se suma a la vida máxima y se quita al terminar el turno.</summary>
     public int tempHealthBonus = 0;
     // Box!: cualquier cantidad de cartas de Loot hasta el final del turno. Blank Card: copia la próxima carta de Loot jugada este turno
@@ -66,6 +72,9 @@ public class PlayerData
     public int compostPending = 0;
     /// <summary>Crystal Ball: número elegido para la próxima tirada (0 = ninguno). Se replica.</summary>
     public int crystalBallNumber = 0;
+    public int telepathyNumber = 0;   // Telepathy for Dummies: resultado de su tirada de inicio de turno (bufo para su próxima tirada)
+    public int redCandleNumber = 0;   // Red Candle: número elegido (hasta el final del turno)
+    public int mutantSpiderPending = 0; // Mutant Spider activado: la próxima tirada (de cualquiera) se hace con 4 dados
     /// <summary>Two of Clubs: copias activas este turno (cada una duplica lo que lootea). Se replica.</summary>
     public int doubleLootStacks = 0;
     /// <summary>Ataques obligatorios este turno (Conquest: cualquiera / Ambush: al mazo de monstruos). Se replica.</summary>
@@ -166,5 +175,9 @@ public enum CharacterType
     Lilith,
     Keeper,
     Apollyon,
-    TheForgotten
+    TheForgotten,
+    WhoreOfBabylon,
+    Guppy,
+    DarkJudas,
+    BumBo
 }

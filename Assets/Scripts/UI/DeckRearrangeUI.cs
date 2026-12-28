@@ -27,6 +27,8 @@ public class DeckRearrangeUI : MonoBehaviour
     private readonly List<TextMeshProUGUI> _badges = new List<TextMeshProUGUI>();
     private Button _confirmButton;
     private bool _submitted;
+    private int _mode;       // 0 normal; 1 Ouija Board (solo Eventos); 2 More Options (solo mirar)
+    private bool _ouijaHasEvent;
     private bool _pickOne;   // El Emperador / El Ermitaño: elegir UNA carta (cima); el resto va al fondo
 
     // Minimizar: clic en un espacio vacío fuera del panel lo oculta; el botón (arriba a la izquierda, con la carta en miniatura) lo reabre
@@ -66,9 +68,43 @@ public class DeckRearrangeUI : MonoBehaviour
         string deckName = deck == DeckType.Loot ? "Loot" : deck == DeckType.Treasure ? "Tesoros" : deck == DeckType.Room ? "Habitaciones" : "Monstruos";
         _title.text = pickOne ? $"Mazo de {deckName}: elige la carta de la cima" : $"{(string.IsNullOrEmpty(NextSourceName) ? "Sleight of Hand" : NextSourceName)}: mazo de {deckName}";
         _hint.text = pickOne ? "Elige 1 carta: queda arriba del mazo y las demás van al fondo" : "Haz clic en las cartas en el orden que quieres: la 1 queda arriba del mazo";
+        _mode = NextSourceName == "Ouija Board" && pickOne ? 1 : NextSourceName == "More Options" && !pickOne ? 2 : 0;
+        _ouijaHasEvent = false;
+        if (_mode == 1) foreach (var c in cards) if (c != null && c.monsterKind == MonsterKind.Event) _ouijaHasEvent = true;
+        if (_mode == 1)
+        {
+            _title.text = "Ouija Board: mazo de Monstruos";
+            _hint.text = _ouijaHasEvent ? "Elige un Evento para ponerlo en un espacio de monstruos. El resto va al fondo al azar"
+                                        : "No se reveló ningún Evento: todas van al fondo del mazo al azar";
+        }
+        else if (_mode == 2)
+        {
+            _title.text = "More Options: mazo de Tesoros";
+            _hint.text = "Estas son las 2 cartas de la cima del mazo de Tesoros";
+        }
+        if (NextSourceName == "Black Candle" && !pickOne)
+        {
+            bool anyCurse = false;
+            foreach (var c in cards) if (c != null && c.monsterKind == MonsterKind.Curse) anyCurse = true;
+            _title.text = "Black Candle: mazo de Monstruos";
+            if (anyCurse)
+            {
+                _mode = 2; // solo mirar: luego se reparten las maldiciones
+                _hint.text = "Cartas reveladas: a continuación das las maldiciones";
+            }
+            else _hint.text = "Haz clic en el orden en que irán al fondo del mazo: la 1 queda más arriba";
+        }
 
         for (int i = 0; i < cards.Count; i++) AddCardSlot(i, cards[i]);
 
+        if (_mode == 2 || (_mode == 1 && !_ouijaHasEvent))
+        {
+            // Solo mirar (More Options) / Ouija sin Eventos: un único botón OK
+            _confirmButton = AddButton("OK", new Color(0.2f, 0.65f, 0.25f, 1f), Submit);
+            RefreshOrder();
+            OpenPanel(deck); // antes este camino volvía sin mostrar el panel (More Options / Ouija sin Eventos / Black Candle con maldiciones)
+            return;
+        }
         AddButton("Reiniciar", new Color(0.55f, 0.55f, 0.6f, 1f), () => { _picked.Clear(); RefreshOrder(); });
         if (!pickOne) AddButton("Mantener orden", new Color(0.8f, 0.55f, 0.15f, 1f), () =>
         {
@@ -78,7 +114,11 @@ public class DeckRearrangeUI : MonoBehaviour
         });
         _confirmButton = AddButton("Confirmar", new Color(0.2f, 0.65f, 0.25f, 1f), Submit);
         RefreshOrder();
+        OpenPanel(deck);
+    }
 
+    private void OpenPanel(DeckType deck)
+    {
         _minimized = false;
         if (_toggleIcon != null) _toggleIcon.sprite = FindSleightSprite() ?? Resources.Load<Sprite>(deck == DeckType.Loot ? "Cards/Back/Loot_Back" : deck == DeckType.Treasure ? "Cards/Back/Treasure_Back" : deck == DeckType.Room ? "Cards/Back/Room_Back" : "Cards/Back/Monster_Back");
         _root.gameObject.SetActive(true);
@@ -196,7 +236,13 @@ public class DeckRearrangeUI : MonoBehaviour
 
     private void Submit()
     {
-        if (_pickOne)
+        if (_mode == 2 || (_mode == 1 && !_ouijaHasEvent))
+        {
+            if (_submitted) return;
+            _picked.Clear();
+            if (_mode == 1) _picked.Add(-1); // Ouija sin Eventos: ninguna elegida, todas al fondo
+        }
+        else if (_pickOne)
         {
             if (_submitted || _cards == null || _picked.Count != 1) return;
             // orden = [elegida, resto en su orden original]: el servidor manda las demás al fondo
@@ -214,6 +260,12 @@ public class DeckRearrangeUI : MonoBehaviour
     private void OnSlotClicked(int index)
     {
         if (_submitted) return;
+        if (_mode == 2 || (_mode == 1 && !_ouijaHasEvent)) return; // solo mirar
+        if (_mode == 1 && (_cards == null || index < 0 || index >= _cards.Count || _cards[index] == null || _cards[index].monsterKind != MonsterKind.Event))
+        {
+            if (GameManager.Instance != null) GameManager.Instance.PlayDeniedFor(null); // Ouija Board: solo Eventos
+            return;
+        }
         if (_pickOne) { _picked.Clear(); _picked.Add(index); RefreshOrder(); return; }
         int at = _picked.IndexOf(index);
         if (at >= 0) _picked.RemoveAt(at); else _picked.Add(index);
@@ -227,9 +279,12 @@ public class DeckRearrangeUI : MonoBehaviour
             int pos = _picked.IndexOf(i);
             _badges[i].text = pos >= 0 ? (pos + 1).ToString() : "";
             _badges[i].transform.parent.gameObject.SetActive(pos >= 0);
-            if (i < _slotBorders.Count && _slotBorders[i] != null) { if (pos >= 0) UIPulseBorder.Remove(_slotBorders[i]); else UIPulseBorder.Apply(_slotBorders[i].gameObject); }
+            bool selectable = _mode == 0 || (_mode == 1 && _cards != null && i < _cards.Count && _cards[i] != null && _cards[i].monsterKind == MonsterKind.Event);
+            var slotImg = _badges[i].transform.parent != null && _badges[i].transform.parent.parent != null ? _badges[i].transform.parent.parent.GetComponent<Image>() : null;
+            if (slotImg != null && _mode == 1) slotImg.color = selectable || !_ouijaHasEvent ? Color.white : new Color(0.55f, 0.55f, 0.55f, 1f); // Ouija: lo que no es Evento, apagado
+            if (i < _slotBorders.Count && _slotBorders[i] != null) { if (pos >= 0 || !selectable) UIPulseBorder.Remove(_slotBorders[i]); else UIPulseBorder.Apply(_slotBorders[i].gameObject); }
         }
-        if (_confirmButton != null) _confirmButton.interactable = _cards != null && (_pickOne ? _picked.Count == 1 : _picked.Count == _cards.Count);
+        if (_confirmButton != null) _confirmButton.interactable = _cards != null && (_mode == 2 || (_mode == 1 && !_ouijaHasEvent) || (_pickOne ? _picked.Count == 1 : _picked.Count == _cards.Count));
     }
 
     // ---------------------------------------------------------------- Construcción

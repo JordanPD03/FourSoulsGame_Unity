@@ -1,0 +1,64 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Gimpy
+  m_EditorClassIdentifier: 
+  cardId: 2090
+  cardName: "Gimpy"
+  cardType: 1
+  description: "Cada vez que recibas daño, elige uno: gana 2¢; lootea 1, luego descarta una carta de Loot; o gana +2 de ataque hasta el final del turno."
+  frontSprite: {fileID: 21300000, guid: 40535fdd794d71946b11d4286f4d742e, type: 3}
+  backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
+  health: 0
+  diceRequirement: 0
+  attackDamage: 0
+  rewardCoins: 0
+  rewardLootCards: 0
+  rewardTreasure: 0
+  rewardSoulsMin: 0
+  rewardSoulsMax: 0
+  effects: []
+  hasCombatTrigger: 0
+  combatTriggerRollValue: 0
+  combatTriggerAttackerDamage: 0
+  combatTriggerMonsterHeal: 0
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 1
+  isEternal: 1
+  autoAssignBackSprite: 1
+  lootConvertsToTreasure: 0
+  lootTreasureResult: {fileID: 0}
+  treasureDestroyable: 0
+  itemActivationType: 0
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 0
+  counters: 0
+  abilities: []
+  passiveTriggers:
+  - trigger: 3
+    oncePerTurn: 0
+    onlyOnOwnTurn: 0
+    replacesGain: 0
+    rollValueFilter: 0
+    attackRollOnly: 0
+    onlyOwnRolls: 0
+    minCounters: 0
+    evenIfLethal: 0
+    effects:
+    - {fileID: 11400000, guid: 7a50c0de000000000000000000000002, type: 2}
+    description: "Gimpy: elige uno"
+  monsterRank: 0
+  bossSouls: 0

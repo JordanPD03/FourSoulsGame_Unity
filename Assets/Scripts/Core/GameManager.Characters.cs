@@ -351,7 +351,10 @@ public partial class GameManager
         OnCoinTransfer?.Invoke(from, to); // antes que los cambios de monedas (los RPC llegan en orden)
         ChangePlayerCoins(from, -n);
         pendingCoinAnimStartScreenPos = PlayerCoinsScreenPos(from);
-        ChangePlayerCoins(to, n);
+        // Robar / recibir monedas de otro jugador NO es "ganar ¢": sin Equality, Poker Chip, Counterfeit Penny, Magnet...
+        _suppressCoinTriggers++; _giftingCoins++;
+        try { ChangePlayerCoins(to, n); }
+        finally { _suppressCoinTriggers = Mathf.Max(0, _suppressCoinTriggers - 1); _giftingCoins = Mathf.Max(0, _giftingCoins - 1); }
     }
 
     private Vector2? PlayerCoinsScreenPos(PlayerData p)

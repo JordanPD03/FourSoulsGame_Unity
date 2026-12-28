@@ -31,6 +31,14 @@ public class TargetingManager : MonoBehaviour
     [Tooltip("Posición anclada del prompt dentro del overlay")] public Vector2 promptAnchoredPosition = new Vector2(0f, -20f);
     [Tooltip("Tamaño del rectángulo del prompt")] public Vector2 promptSize = new Vector2(800f, 100f);
 
+    // Leyenda de controles (clic = Seleccionar, clic derecho = Omitir), abajo al centro, sin bloquear clics
+    private RectTransform _hintRow;
+    private GameObject _hintCancelPart;
+    private TextMeshProUGUI _hintCancelText;
+    /// <summary>Texto del clic derecho en esta selección (null = "Omitir"). Se borra al terminar la selección.</summary>
+    [NonSerialized] public string cancelHintLabel;
+    private string _promptCancelLabel;
+
     private Action<TargetSelection> onTargetChosen;
     private HashSet<TargetType> allowedTypes = new HashSet<TargetType>();
     /// <summary>Filtro opcional de objetivos del mundo (p. ej. solo ciertos jugadores): los que no lo cumplen no se resaltan ni se pueden elegir. Se limpia al terminar.</summary>
@@ -90,6 +98,7 @@ public class TargetingManager : MonoBehaviour
 
     private void Update()
     {
+        UpdateHintRow();
         // Permitir cancelar con ESC o click derecho
         if (isActive && allowCancel)
         {
@@ -177,14 +186,21 @@ public class TargetingManager : MonoBehaviour
         // Prompt
         if (overlayPromptText != null)
         {
-            overlayPromptText.text = string.IsNullOrEmpty(prompt) ? defaultPrompt : prompt;
+            string full = string.IsNullOrEmpty(prompt) ? defaultPrompt : prompt;
+            _promptCancelLabel = CancelLabelFrom(full); // "(clic derecho: terminar)" → la leyenda dice "Terminar"
+            overlayPromptText.text = StripCancelHint(full); // el clic derecho ya lo explica la leyenda
             if (promptFont != null) overlayPromptText.font = promptFont;
             overlayPromptText.color = promptColor;
             overlayPromptText.fontSize = promptFontSize;
             overlayPromptText.alignment = promptAlignment;
             // Reaplicar tamaño/posición por si cambiaron en inspector
             var tr = overlayPromptText.rectTransform;
-            tr.sizeDelta = promptSize;
+            tr.sizeDelta = new Vector2(Mathf.Max(promptSize.x, 1500f), promptSize.y); // textos largos: se encogen y parten en 2 líneas en vez de salirse
+            overlayPromptText.textWrappingMode = TextWrappingModes.Normal;
+            overlayPromptText.enableAutoSizing = true;
+            overlayPromptText.fontSizeMin = 20f;
+            overlayPromptText.fontSizeMax = promptFontSize;
+            overlayPromptText.overflowMode = TextOverflowModes.Ellipsis;
             tr.anchoredPosition = new Vector2(promptAnchoredPosition.x, Mathf.Min(promptAnchoredPosition.y, -125f)); // por debajo del temporizador
             overlayPromptText.enabled = true;
         }
@@ -235,6 +251,8 @@ public class TargetingManager : MonoBehaviour
         onTargetChosen = null;
         allowedTypes.Clear();
         WorldTargetFilter = null;
+        cancelHintLabel = null;
+        if (_hintRow != null) _hintRow.gameObject.SetActive(false);
 
         // Limpiar UI targets
         foreach (var t in registeredUITargets)
@@ -379,5 +397,111 @@ public class TargetingManager : MonoBehaviour
         overlayPromptText.color = promptColor;
         overlayPromptText.textWrappingMode = TextWrappingModes.NoWrap;
         overlayPromptText.enabled = false;
+    }
+
+    /// <summary>Quita del mensaje el "(clic derecho: ...)" porque ya lo muestra la leyenda de controles.</summary>
+    private static string StripCancelHint(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return s;
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*\((?:[^()]*?)clic derecho(?:[^()]*?)\)", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\s*[·,;-]?\s*clic derecho[^.()]*", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return s.Trim();
+    }
+
+    /// <summary>Del "(clic derecho: X)" del mensaje saca el texto de la leyenda: "no"/"ninguno"/"cancelar" = Omitir; si no, X con mayúscula (Terminar, No votar...).</summary>
+    private static string CancelLabelFrom(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return null;
+        var m = System.Text.RegularExpressions.Regex.Match(s, @"clic derecho\s*:\s*([^)]+)\)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!m.Success) return null;
+        string x = m.Groups[1].Value.Trim().TrimEnd('.');
+        string low = x.ToLowerInvariant();
+        if (x.Length == 0 || low == "no" || low == "ninguno" || low == "ninguna" || low == "cancelar" || low == "cancela") return null;
+        return char.ToUpper(x[0]) + x.Substring(1);
+    }
+
+    private void UpdateHintRow()
+    {
+        bool show = isActive && overlayRect != null && overlayRect.gameObject.activeInHierarchy;
+        if (!show) { if (_hintRow != null && _hintRow.gameObject.activeSelf) _hintRow.gameObject.SetActive(false); return; }
+        EnsureHintRow();
+        if (_hintRow == null) return;
+        if (!_hintRow.gameObject.activeSelf) _hintRow.gameObject.SetActive(true);
+        _hintRow.SetAsLastSibling();
+        if (_hintCancelPart.activeSelf != allowCancel) _hintCancelPart.SetActive(allowCancel); // elección obligatoria: solo "Seleccionar"
+        string lbl = !string.IsNullOrEmpty(cancelHintLabel) ? cancelHintLabel : !string.IsNullOrEmpty(_promptCancelLabel) ? _promptCancelLabel : "Omitir";
+        if (_hintCancelText.text != lbl) _hintCancelText.text = lbl;
+    }
+
+    private void EnsureHintRow()
+    {
+        if (_hintRow != null || overlayRect == null) return;
+        _hintRow = BuildControlsHint(overlayRect, promptFont, "Omitir", out _hintCancelPart, out _hintCancelText);
+        // Abajo al centro, por encima de la mano y por debajo del descarte de Loot: no tapa cartas ni botones
+        _hintRow.anchorMin = _hintRow.anchorMax = new Vector2(0.5f, 0f);
+        _hintRow.pivot = new Vector2(0.5f, 0f);
+        _hintRow.anchoredPosition = new Vector2(0f, 128f);
+        _hintRow.gameObject.SetActive(false);
+    }
+
+    /// <summary>Leyenda de controles reutilizable: [ratón izq.] Seleccionar   [ratón der.] cancelLabel, sobre una píldora clara. No recibe clics.</summary>
+    public static RectTransform BuildControlsHint(Transform parent, TMP_FontAsset font, string cancelLabel, out GameObject cancelPart, out TextMeshProUGUI cancelText)
+    {
+        var go = new GameObject("ControlsHint", typeof(RectTransform), typeof(CanvasRenderer), typeof(UnityEngine.UI.Image),
+            typeof(UnityEngine.UI.HorizontalLayoutGroup), typeof(UnityEngine.UI.ContentSizeFitter));
+        var row = go.GetComponent<RectTransform>();
+        row.SetParent(parent, false);
+        var bg = go.GetComponent<UnityEngine.UI.Image>();
+        bg.sprite = null; // "UI/Skin/UISprite.psd" no existe en tiempo de ejecución (daba error en la consola): fondo liso
+        bg.type = UnityEngine.UI.Image.Type.Simple;
+        bg.color = new Color(0.96f, 0.93f, 0.86f, 0.9f); // claro: los ratones son grises oscuros
+        bg.raycastTarget = false;
+        var hl = go.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+        hl.padding = new RectOffset(16, 20, 5, 5);
+        hl.spacing = 6f;
+        hl.childAlignment = TextAnchor.MiddleCenter;
+        hl.childControlWidth = hl.childControlHeight = true;
+        hl.childForceExpandWidth = hl.childForceExpandHeight = false;
+        var fit = go.GetComponent<UnityEngine.UI.ContentSizeFitter>();
+        fit.horizontalFit = fit.verticalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
+
+        MakeHintPart(row, font, "Elementos/mouse_left_icon", "Seleccionar", out _);
+        var spacer = new GameObject("Gap", typeof(RectTransform), typeof(UnityEngine.UI.LayoutElement));
+        spacer.transform.SetParent(row, false);
+        spacer.GetComponent<UnityEngine.UI.LayoutElement>().preferredWidth = 18f;
+        cancelPart = MakeHintPart(row, font, "Elementos/mouse_right_icon", cancelLabel, out cancelText);
+        return row;
+    }
+
+    private static GameObject MakeHintPart(RectTransform parent, TMP_FontAsset font, string icon, string label, out TextMeshProUGUI text)
+    {
+        var part = new GameObject("Hint_" + label, typeof(RectTransform), typeof(UnityEngine.UI.HorizontalLayoutGroup));
+        part.transform.SetParent(parent, false);
+        var hl = part.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+        hl.spacing = 4f;
+        hl.childAlignment = TextAnchor.MiddleCenter;
+        hl.childControlWidth = hl.childControlHeight = true;
+        hl.childForceExpandWidth = hl.childForceExpandHeight = false;
+
+        var ig = new GameObject("Icon", typeof(RectTransform), typeof(CanvasRenderer), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.LayoutElement));
+        ig.transform.SetParent(part.transform, false);
+        var img = ig.GetComponent<UnityEngine.UI.Image>();
+        img.sprite = Resources.Load<Sprite>(icon);
+        img.preserveAspect = true;
+        img.raycastTarget = false;
+        var le = ig.GetComponent<UnityEngine.UI.LayoutElement>();
+        le.preferredWidth = le.preferredHeight = 38f;
+
+        var tg = new GameObject("Label", typeof(RectTransform));
+        tg.transform.SetParent(part.transform, false);
+        text = tg.AddComponent<TextMeshProUGUI>();
+        if (font != null) text.font = font;
+        text.text = label;
+        text.fontSize = 24f;
+        text.color = new Color(0.16f, 0.12f, 0.1f, 1f);
+        text.alignment = TextAlignmentOptions.MidlineLeft;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
+        text.raycastTarget = false;
+        return part;
     }
 }

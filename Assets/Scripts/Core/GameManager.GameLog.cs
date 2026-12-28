@@ -120,6 +120,17 @@ public partial class GameManager
         LogGame(text(now - before));
     }
 
+    /// <summary>Daño o muerte prevenidos / reducidos (Holy Card, Infamy, Placenta, Dagaz...): para saber en el chat cómo ocurrió.</summary>
+    internal void LogPrevention(string text) { if (!string.IsNullOrEmpty(text)) LogGame($"<color=#9fe3ff>{text}</color>"); }
+    private static string LogCardName(string name) => $"<color=#f2e3b3>{Sanitize(name)}</color>";
+
+    /// <summary>Chat: un monstruo recibió daño (con su vida restante).</summary>
+    internal void LogMonsterDamaged(CardData m, int dmg)
+    {
+        if (m == null || dmg <= 0) return;
+        LogGame($"{LogCard(m)} recibe {dmg} de daño (<color=#ff6b6b>vida {Mathf.Max(0, m.health)}</color>)");
+    }
+
     internal void LogMonsterDied(CardData m) { if (m != null) LogGame($"Murió {LogCard(m)}"); }
 
     private string DescribeLinkShort(ChainLink l)

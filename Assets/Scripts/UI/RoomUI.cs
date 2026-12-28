@@ -127,7 +127,9 @@ public class RoomUI : MonoBehaviour
         Sprite sp = newRoom.frontSprite;
         if (sp == null && !string.IsNullOrEmpty(newRoom.frontSpritePath)) sp = Resources.Load<Sprite>(newRoom.frontSpritePath);
         _cardSR.sprite = sp;
-        if (_deckRenderer != null) _cardGO.transform.position = _deckRenderer.bounds.center;
+        // Un poco por delante del mazo (hacia la cámara): a la misma profundidad, el clic a veces lo tomaba el colisionador del
+        // mazo de abajo y la vista previa de la habitación no se abría
+        if (_deckRenderer != null) { var c = _deckRenderer.bounds.center; _cardGO.transform.position = new Vector3(c.x, c.y, _deckRenderer.transform.position.z - 0.2f); }
 
         // Escala para que la carta ocupe el mismo recuadro que el mazo
         Vector3 target = Vector3.one;
@@ -142,6 +144,8 @@ public class RoomUI : MonoBehaviour
         if (col != null && sp != null) { col.size = sp.bounds.size; col.offset = sp.bounds.center; }
 
         if (_cardTarget != null) _cardTarget.SetBaseScale(target);
+        var click = _cardGO.GetComponent<RoomCardClick>();
+        if (click != null) click.baseScale = target;
         SwapDeckTargetable();
         _cardGO.SetActive(true);
         _cardGO.transform.DOKill();
@@ -741,6 +745,31 @@ public class RoomUI : MonoBehaviour
     /// <summary>Clic sobre la carta de habitación: vista previa grande.</summary>
     private class RoomCardClick : MonoBehaviour
     {
+        public Vector3 baseScale = Vector3.one;
+        private const float HoverFactor = 1.08f;
+        private bool _hovered;
+
+        private static bool Targeting => TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting;
+
+        // Hover como la tienda: crece un poco al pasar el mouse
+        private void OnMouseEnter()
+        {
+            if (PanelMinimizeUtil.IsPointerOverBlockingPanel() || Targeting) return;
+            _hovered = true;
+            transform.DOKill();
+            transform.DOScale(baseScale * HoverFactor, 0.15f).SetEase(Ease.OutSine).SetUpdate(true).SetLink(gameObject);
+        }
+
+        private void OnMouseExit()
+        {
+            if (!_hovered) return;
+            _hovered = false;
+            transform.DOKill();
+            transform.DOScale(baseScale, 0.15f).SetEase(Ease.OutSine).SetUpdate(true).SetLink(gameObject);
+        }
+
+        private void OnDisable() { _hovered = false; }
+
         private void OnMouseDown()
         {
             // Solo bloquea un panel visible o UI clicable bajo el puntero (antes cualquier imagen/texto invisible encima, p.ej. un aviso

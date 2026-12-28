@@ -535,6 +535,7 @@ public class MonsterSlotManager : MonoBehaviour
         if (monster.damageReduceTo1 && damage > 0) { damage = 1; monster.damageReduceTo1 = false; }
         monster.health = Mathf.Max(0, monster.health - damage); // nunca menos de 0 aunque el daño sobre
         // Dark One: +N de ataque hasta el final del turno cada vez que recibe daño
+        if (damage > 0 && GameManager.Instance != null) GameManager.Instance.LogMonsterDamaged(monster, damage); // chat: daño y vida restante
         if (damage > 0 && GameManager.Instance != null) GameManager.Instance.OnMonsterTookDamage(monster, damage);
 
         // Debug.Log($"[MonsterSlotManager] {monster.cardName} recibe {damage} de daño. Vida restante: {monster.health}");
@@ -547,7 +548,7 @@ public class MonsterSlotManager : MonoBehaviour
         {
             DefeatMonster(slot, GameManager.Instance != null ? GameManager.Instance.GetCurrentPlayer() : null);
         }
-            else
+            else if (damage > 0)
             {
                 // Solo reproducir animación si el monstruo sobrevive
                 slot.PlayTakeDamageAnimation();

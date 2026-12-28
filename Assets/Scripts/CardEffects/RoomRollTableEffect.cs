@@ -16,6 +16,14 @@ public class RoomRollTableEffect : CardEffect
 
     public int sides = 6;
     public List<Entry> entries = new List<Entry>();
+    [Tooltip("Como disparador: solo entra en la cadena si hay algún objeto desactivado para recargar (AAA Battery)")]
+    public bool requireRechargeableItem = false;
+
+    public override bool CanTriggerWith(GameManager gameManager, PlayerData owner, TriggerContext ctx)
+    {
+        if (requireRechargeableItem && gameManager != null && !gameManager.HasRechargeableItem()) return false;
+        return base.CanTriggerWith(gameManager, owner, ctx);
+    }
 
     protected override void ExecuteInternal(PlayerData player, CardData card, GameManager gameManager, TargetSelection target)
     {

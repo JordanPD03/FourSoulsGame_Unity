@@ -30,12 +30,16 @@ public class MonsterAuraFx : MonoBehaviour
     private MonsterAura _shown = MonsterAura.None;
 
     private int _shownDiceBonus;
+    private int _shownAttack = int.MinValue;
 
     private void LateUpdate()
     {
         // Baby Haunt: el +1 al dado depende del turno; se refresca el número cuando cambia
         int db = slot != null && slot.CurrentMonster != null ? MonsterSlot.DiceBonusFor(slot.CurrentMonster) : 0;
         if (db != _shownDiceBonus && slot != null && slot.CurrentMonster != null) { _shownDiceBonus = db; slot.UpdateDiceDisplay(); }
+        // Death's Head: el ataque de los demás cambia cuando entra / sale
+        int atk = slot != null && slot.CurrentMonster != null ? GameManager.MonsterAttack(slot.CurrentMonster) : int.MinValue;
+        if (atk != _shownAttack && slot != null && slot.CurrentMonster != null) { _shownAttack = atk; slot.UpdateAttackDisplay(); }
 
         var card = CardRenderer(out var monster);
         var aura = monster != null ? monster.monsterAura : MonsterAura.None;

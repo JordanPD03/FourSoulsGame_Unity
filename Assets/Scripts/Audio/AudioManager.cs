@@ -260,8 +260,8 @@ public class AudioManager : MonoBehaviour
     // medidos en los archivos: después de un pequeño bajón de volumen empieza la frase final que termina la canción
     private static readonly Dictionary<string, float> BossOutroSeconds = new Dictionary<string, float>
     {
-        { "Mudeth-Invictus-_Boss-Fight_", 5.9f },
-        { "Mudeth-Tandava-_Boss_", 5.5f },
+        { "Mudeth-Invictus-_Boss-Fight_", 6.9f }, // +1 s: se oía cortado
+        { "Mudeth-Tandava-_Boss_", 6.5f },
     };
 
     private string _resumeTrack;
@@ -308,14 +308,14 @@ public class AudioManager : MonoBehaviour
         var clip = src.clip;
         if (clip != null)
         {
-            float outro = BossOutroSeconds.TryGetValue(track, out var o) ? o : 6f;
+            float outro = BossOutroSeconds.TryGetValue(track, out var o) ? o : 7f;
             float outroStart = Mathf.Max(0f, clip.length - outro);
             if (src.time < outroStart - 0.3f)
                 src = StartTrack(track, clip, outroStart, false, 0.5f); // salta al cierre con un fundido corto (misma pista)
             else
                 src.loop = false; // ya estaba en el cierre: que termine
             // espera a que acabe (las pistas terminan con ~1 s de silencio: el regreso empieza un poco antes)
-            while (src != null && src.isPlaying && src.clip == clip && clip.length - src.time > 0.9f) yield return null;
+            while (src != null && src.isPlaying && src.clip == clip && clip.length - src.time > 0.4f) yield return null;
         }
         _bossOutro = null;
         string back = _resumeTrack;

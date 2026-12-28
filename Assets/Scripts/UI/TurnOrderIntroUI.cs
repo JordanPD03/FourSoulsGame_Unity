@@ -181,22 +181,36 @@ public class TurnOrderIntroUI : MonoBehaviour
             for (int i = 0; i < n; i++) _seats[i].dice.DOFade(rolling.Contains(i) ? 1f : 0.35f, 0.2f).SetUpdate(true).SetTarget(this);
             AudioManager.Play("dice_roll", 1f, 0.06f, 0.15f);
 
-            // Caras al azar mientras gira
+            // Giro continuo que se va frenando + saltitos; las caras cambian cada vez más lento (antes la rotación saltaba
+            // a ángulos al azar cada 70 ms y se veía entrecortado)
+            if (_diceUI == null) _diceUI = FindFirstObjectByType<DiceRollerUI>(FindObjectsInactive.Include); // buscarlo antes, no en el primer cuadro del giro
             float t = 0f;
             const float spin = 1.0f;
             float next = 0f;
+            var basePos = new Dictionary<int, Vector2>();
+            var angle = new Dictionary<int, float>();
+            var dir = new Dictionary<int, float>();
+            foreach (var i in rolling)
+            {
+                basePos[i] = _seats[i].dice.rectTransform.anchoredPosition;
+                angle[i] = 0f;
+                dir[i] = Random.value < 0.5f ? -1f : 1f;
+            }
             while (t < spin)
             {
-                if (t >= next)
+                float k = Mathf.Clamp01(t / spin);
+                float speed = Mathf.Lerp(1080f, 60f, k * k); // grados por segundo
+                float hop = Mathf.Abs(Mathf.Sin(t * Mathf.PI * 4f)) * 22f * (1f - k); // saltos que se apagan
+                bool swap = t >= next;
+                foreach (var i in rolling)
                 {
-                    foreach (var i in rolling)
-                    {
-                        SetDice(_seats[i], Random.Range(1, 7));
-                        var rt = _seats[i].dice.rectTransform;
-                        rt.localRotation = Quaternion.Euler(0f, 0f, Random.Range(-25f, 25f));
-                    }
-                    next = t + 0.07f + t * 0.08f; // se va frenando
+                    var rt = _seats[i].dice.rectTransform;
+                    if (swap) SetDice(_seats[i], Random.Range(1, 7));
+                    angle[i] += dir[i] * speed * Time.unscaledDeltaTime;
+                    rt.localRotation = Quaternion.Euler(0f, 0f, angle[i]);
+                    rt.anchoredPosition = basePos[i] + new Vector2(0f, hop);
                 }
+                if (swap) next = t + Mathf.Lerp(0.05f, 0.16f, k); // se va frenando
                 t += Time.unscaledDeltaTime;
                 yield return null;
             }
@@ -204,7 +218,10 @@ public class TurnOrderIntroUI : MonoBehaviour
             {
                 SetDice(_seats[i], rollsFlat[r * n + i]);
                 var rt = _seats[i].dice.rectTransform;
-                rt.localRotation = Quaternion.identity;
+                rt.anchoredPosition = basePos[i];
+                float a = Mathf.DeltaAngle(0f, angle[i]);
+                rt.localRotation = Quaternion.Euler(0f, 0f, a);
+                rt.DOLocalRotate(Vector3.zero, 0.2f).SetEase(Ease.OutBack).SetUpdate(true).SetTarget(this); // se endereza suave
                 rt.localScale = Vector3.one * 1.3f;
                 rt.DOScale(1f, 0.25f).SetEase(Ease.OutBack).SetUpdate(true).SetTarget(this);
             }

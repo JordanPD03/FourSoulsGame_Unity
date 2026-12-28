@@ -178,6 +178,7 @@ public partial class GameManager
             discounts++;
         if (!fromDeck) discounts += SteamySaleCount(buyer);
         if (IsPityFree(buyer, fromDeck)) return 0; // Pity for the Poor
+        if (!fromDeck && CreditCardActive) return 0; // Credit Card: el primer objeto de la tienda de este turno
         int price = BaseTreasurePrice;
         for (int i = 0; i < discounts; i++) price = (price + 1) / 2;
         return Mathf.Max(1, price);
@@ -211,11 +212,11 @@ public partial class GameManager
 
     /// <summary>
     /// Pagar vida (corazón rojo) como costo: quita vida directamente; ningún escudo ni efecto lo previene (Yum Heart, Dagaz, The Dead Cat...).
-    /// countsAsDamage: si además cuenta como recibir daño para otros efectos (Blood Donation sí; Guppy's Paw no, es solo un pago).
+    /// Nunca cuenta como recibir daño (Abaddon, Fanny Pack...): el parámetro countsAsDamage se ignora.
     /// </summary>
     private void PayHealthCost(PlayerData p, int amount, bool countsAsDamage)
     {
-        ChangePlayerHealth(p, -amount, preventable: false, countsAsDamage: countsAsDamage);
+        ChangePlayerHealth(p, -amount, preventable: false, countsAsDamage: false); // pagar vida NUNCA cuenta como daño (regla del usuario): solo "recibe X daño" lo es
     }
 
     public string ExplainRoomAbility(PlayerData p, int abilityIndex)
@@ -313,6 +314,7 @@ public partial class GameManager
     {
         if (NetworkPrototypeHelper.IsRemoteClient) return;
         FireMonsterDiedTriggers(); // The Midas Touch
+        FireHeadOfKeeper(rewardPlayer, 2, "mató a un monstruo"); // Head of the Keeper
         FireRoomMonsterDied(rewardPlayer); // Challenge Room / Conjoined Twin
         FireMirrorMonsterDied(); // The Mirror (pagado este turno)
         AddSocialGoal(1); // Social Goals: mata 3 monstruos
@@ -338,9 +340,7 @@ public partial class GameManager
         {
             // Murió mientras se resolvían los efectos (p.ej. el monstruo al morir le hizo daño): no se pregunta, se mantiene la habitación
             if (prompt.player == null || prompt.player.health <= 0) { if (_roomPrompt == prompt) CloseRoomPrompt(); yield break; }
-            bool busy = Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsDiceRolling || (ChainUI.Instance != null && ChainUI.Instance.IsActive)
-                || _deathPenaltyInProgress || RewardsStillShowing() || IsCardDecisionOpen || _charEffectBusy > 0
-                || (isInCombat && combatSlot != null && combatSlot.IsRoomSlot); // combatiendo contra Gus: se pregunta cuando termine ese combate
+            bool busy = RoomPromptBusy();
             calm = busy ? 0f : calm + GameClock.DeltaTime;
             waited += GameClock.DeltaTime;
             yield return null;
@@ -359,6 +359,23 @@ public partial class GameManager
         }
     }
 
+    /// <summary>¿Hay algo en curso (cadena, tirada, recompensas, elección) que impide preguntar si se cambia la habitación?</summary>
+    private bool RoomPromptBusy() =>
+        Chain.IsRunning || Chain.IsResolving || Chain.IsWindowOpen || IsDiceRolling || (ChainUI.Instance != null && ChainUI.Instance.IsActive)
+        || _deathPenaltyInProgress || RewardsStillShowing() || IsCardDecisionOpen || _charEffectBusy > 0
+        || (isInCombat && combatSlot != null && combatSlot.IsRoomSlot); // combatiendo contra Gus: se pregunta cuando termine ese combate
+
+    /// <summary>La consulta ya estaba en pantalla y empezó una cadena (se jugó una carta, se activó algo): se oculta y vuelve a salir al terminar.</summary>
+    private void SuspendRoomPrompt(RoomPrompt pr)
+    {
+        if (pr == null || !pr.shown) return;
+        pr.shown = false;
+        if (pr.timerPaused) { pr.timerPaused = false; ResumeTurnTimer(); }
+        OnRoomPromptChanged?.Invoke(pr.player, false);
+        if (RoomChangePromptUI.Instance != null) RoomChangePromptUI.Instance.Hide();
+        StartCoroutine(ShowRoomPromptRoutine(pr));
+    }
+
     private void CloseRoomPrompt()
     {
         var pr = _roomPrompt;
@@ -374,6 +391,7 @@ public partial class GameManager
     {
         var pr = _roomPrompt;
         if (pr == null || !pr.shown || pr.player != p) return;
+        if (RoomPromptBusy()) { SuspendRoomPrompt(pr); return; } // no se cambia la habitación con la cadena sin resolver
         CloseRoomPrompt();
         if (yes && !IsRoomMonsterDying(currentRoom)) DiscardCurrentRoom(true); // Gus (habitación atacable) también se descarta así; si ya murió, se revela otra sola
     }
@@ -389,6 +407,7 @@ public partial class GameManager
     {
         var pr = _roomPrompt;
         if (pr != null && pr.player != null && pr.player.health <= 0) { CloseRoomPrompt(); return; } // murió con la consulta abierta: se mantiene la habitación
+        if (pr != null && pr.shown && RoomPromptBusy()) { SuspendRoomPrompt(pr); return; }
         if (pr != null && pr.shown && GameClock.Now > pr.deadline) AnswerRoomChange(pr.player, false);
     }
 

@@ -42,11 +42,14 @@ public partial class GameManager
     }
 
     /// <summary>Baby Haunt: +N al dado de los monstruos durante el turno de quien lo tenga (también lo usa la UI de los clientes).</summary>
+    /// <summary>Tesoros que se están revelando / volando al tablero de su dueño (aún no "llegaron").</summary>
+    private static readonly HashSet<CardData> s_itemsArriving = new HashSet<CardData>();
+
     public int MonsterDiceBonus()
     {
         var cur = GetCurrentPlayer();
         int n = 0;
-        foreach (var c in OwnedItems(cur)) n += Mathf.Max(0, c.monsterDiceOnOwnerTurn);
+        foreach (var c in OwnedItems(cur)) if (!s_itemsArriving.Contains(c)) n += Mathf.Max(0, c.monsterDiceOnOwnerTurn); // Soy Milk: cuenta cuando termina de llegar al tablero
         n += RoomMonsterDiceBonus; // White Champions
         return n;
     }

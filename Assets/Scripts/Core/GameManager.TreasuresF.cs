@@ -9,19 +9,19 @@ public partial class GameManager
     // ---------------------------------------------------------------- Mini Mush / Lucky Foot
 
     /// <summary>Hay una tirada pendiente que modificar ('nonAttackOnly': que no sea de ataque).</summary>
-    internal bool HasRollToModify(bool nonAttackOnly)
+    internal bool HasRollToModify(bool nonAttackOnly, bool attackOnly = false)
     {
         var l = Chain.FindRollLinkBelow(null);
-        return l != null && (!nonAttackOnly || l.rollCategory != RollCatAttack);
+        return l != null && (!nonAttackOnly || l.rollCategory != RollCatAttack) && (!attackOnly || l.rollCategory == RollCatAttack);
     }
 
     /// <summary>Suma (sign +1) o resta (sign -1) hasta 'max' a la tirada pendiente: el jugador elige cuánto.</summary>
-    internal void BeginRollUpTo(PlayerData player, int sign, int max, bool nonAttackOnly)
+    internal void BeginRollUpTo(PlayerData player, int sign, int max, bool nonAttackOnly, bool attackOnly = false)
     {
         if (player == null || NetworkPrototypeHelper.IsRemoteClient) return;
         max = Mathf.Clamp(max, 1, 6);
         int extra = (sign > 0 ? 1 : 0) | (max << 1);
-        PickRollLink(player, x => !nonAttackOnly || x.rollCategory != RollCatAttack, l => BeginChoice(player, ChoiceSetRollUpTo, extra, idx =>
+        PickRollLink(player, x => (!nonAttackOnly || x.rollCategory != RollCatAttack) && (!attackOnly || x.rollCategory == RollCatAttack), l => BeginChoice(player, ChoiceSetRollUpTo, extra, idx =>
         {
             if (idx < 0 || l.state != ChainLinkState.Pending) return;
             int delta = (sign > 0 ? 1 : -1) * (idx + 1);

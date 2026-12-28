@@ -99,7 +99,9 @@ public partial class GameManager
         int n = MonsterDiceBonus();
         foreach (var o in VisibleMonsters())
             if (o != null && o != m && o.othersDiceBonus > 0) n += o.othersDiceBonus;
-        if (m != null && m.lowHealthDiceBonus > 0 && m.health <= m.lowHealthDiceAt) n += m.lowHealthDiceBonus; // Larry Jr. / Mask of Infamy
+        if (m != null && m.lowHealthDiceBonus != 0 && m.health <= m.lowHealthDiceAt) n += m.lowHealthDiceBonus; // Gurglings: -1 // Larry Jr. / Mask of Infamy
+        var atk = GetCurrentPlayer(); // Pills!: "los monstruos que ataques" (el jugador activo es quien ataca)
+        if (atk != null) n += atk.attackedMonsterDiceMod;
         return n;
     }
 
@@ -111,6 +113,7 @@ public partial class GameManager
         if (monster.attackGainOnDamage > 0 && monster.health > 0)
             ApplyTemporaryAttackBuff(new TargetSelection { targetType = TargetType.Monster, targetMonsterCard = monster }, monster.attackGainOnDamage);
         TrackMonsterDamageHit(monster); // The Haunt: cada segunda vez en el turno, +1 al dado
+        HeadOfKeeperMonsterHit(); // Head of the Keeper: quien lo dañó gana 1¢
         FireSplashDamage(); // Splash Damage: quien lo dañó causa 1 de daño al jugador de su izquierda
         // Evil Twin / Dople: el mismo daño lo recibe el jugador a la izquierda (-1, el anterior en turno) o a la derecha (+1, el siguiente) del activo
         if (monster.mirrorDamageSeat != 0)
@@ -170,7 +173,9 @@ public partial class GameManager
     {
         if (m == null) return 0;
         int roomBonus = Instance != null && Instance.currentRoom != null && Instance.currentRoom.roomPassive == RoomPassive.MonstersAttackPlus1 ? 1 : 0; // Black Champions
-        return m.attackDamage + (m.lowHealthAttackBonus > 0 && m.health == 1 ? m.lowHealthAttackBonus : 0) + roomBonus;
+        int others = 0; // Death's Head: los otros monstruos tienen +1 de ataque
+        if (Instance != null) foreach (var o in Instance.VisibleMonsters()) if (o != null && o != m && o.othersAttackBonus > 0) others += o.othersAttackBonus;
+        return m.attackDamage + (m.lowHealthAttackBonus > 0 && m.health == 1 ? m.lowHealthAttackBonus : 0) + roomBonus + others;
     }
 
     /// <summary>Greed: cada vez que causa daño de combate, cada jugador pierde N¢.</summary>
@@ -193,6 +198,26 @@ public partial class GameManager
         // Lust: cada vez que recibe daño de combate, causa N de daño al jugador atacante
         if (monster.combatHitDamageAttacker > 0 && attacker != null && attacker.health > 0)
             ChangePlayerHealth(attacker, -monster.combatHitDamageAttacker);
+        if (monster.combatHitNextAttackMod != 0) AddNextAttackRollMod(attacker, monster.combatHitNextAttackMod, monster); // Parabite: -1 a su próxima tirada de ataque
+    }
+
+    /// <summary>Parabite / Round Worm / Polycephalus: +N/-N a la próxima tirada de ataque de 'p' este turno.</summary>
+    internal void AddNextAttackRollMod(PlayerData p, int delta, CardData source)
+    {
+        if (p == null || delta == 0 || NetworkPrototypeHelper.IsRemoteClient) return;
+        p.nextAttackRollMod += delta;
+        OnPlayerLootStateChanged?.Invoke(p); // dado en el tablero (rojo si es negativo)
+        LogGame($"{LogName(p)} tiene {(delta > 0 ? "+" : "")}{delta} a su próxima tirada de ataque ({LogCard(source)})");
+    }
+
+    /// <summary>Se consume al hacer una tirada de ataque.</summary>
+    internal int TakeNextAttackRollMod(PlayerData p)
+    {
+        if (p == null || p.nextAttackRollMod == 0) return 0;
+        int n = p.nextAttackRollMod;
+        p.nextAttackRollMod = 0;
+        OnPlayerLootStateChanged?.Invoke(p);
+        return n;
     }
 
     /// <summary>El monstruo de verdad le causó daño de combate a 'target' (no se previno): Mega Fatty se cura, Keeper Head le quita ¢.</summary>
@@ -205,6 +230,7 @@ public partial class GameManager
             var left = SeatFromActive(-1);
             if (left != null && left != target && left.health > 0 && !IsRoundOneDead(left)) ChangePlayerHealth(left, -dealt);
         }
+        if (monster.combatDamageNextAttackMod != 0) AddNextAttackRollMod(target, monster.combatDamageNextAttackMod, monster); // Round Worm: +1 a su próxima tirada de ataque
         if (monster.healOnCombatDamage > 0 && slot != null && slot.CurrentMonster == monster && MonsterSlotManager.Instance != null)
         {
             MonsterSlotManager.Instance.HealMonster(slot, monster.healOnCombatDamage);
@@ -283,8 +309,10 @@ public partial class GameManager
         if (p == null || n <= 0 || NetworkPrototypeHelper.IsRemoteClient) return;
         if (!_treasureQueueRunning && _treasureQueue.Count == 0 && !TreasureRevealActive)
         {
-            GrantTreasureToPlayer(p); // nada en curso: el primero sale ya
-            n--;
+            // nada en curso: salen ya, todos juntos (se revelan en grupo, uno al lado del otro, hasta 5)
+            int now = Mathf.Min(n, MaxRevealsAtOnce);
+            for (int i = 0; i < now; i++) GrantTreasureToPlayer(p);
+            n -= now;
         }
         for (int i = 0; i < n; i++) _treasureQueue.Add(p);
         _treasureGrantsPending = _treasureQueue.Count;
@@ -309,10 +337,12 @@ public partial class GameManager
                 while (TreasureRevealActive && w < 12f) { w += GameClock.DeltaTime; yield return null; }
                 yield return new WaitForSeconds(0.25f);
                 if (_treasureQueue.Count == 0) break;
+                // Los seguidos del mismo jugador salen juntos (revelado en grupo, hasta 5)
                 var next = _treasureQueue[0];
-                _treasureQueue.RemoveAt(0);
+                int k = 0;
+                while (k < MaxRevealsAtOnce && _treasureQueue.Count > 0 && _treasureQueue[0] == next) { _treasureQueue.RemoveAt(0); k++; }
                 _treasureGrantsPending = _treasureQueue.Count;
-                if (next != null) GrantTreasureToPlayer(next);
+                if (next != null) for (int i = 0; i < k; i++) GrantTreasureToPlayer(next);
             }
         }
         finally { _treasureQueueRunning = false; _treasureQueue.Clear(); _treasureGrantsPending = 0; }

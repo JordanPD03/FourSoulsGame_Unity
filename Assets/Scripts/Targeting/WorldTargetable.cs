@@ -215,6 +215,8 @@ public class WorldTargetable : MonoBehaviour
                             return;
                         }
                         // Si no, intentar iniciar combate rápidamente (si es legal)
+                        if (player != null && !gm.CanPerformAction(player, "Attack") && gm.GetCurrentPhase() == GamePhase.Action && gm.GetRemainingAttacks(player) <= 0)
+                            gm.PlayDeniedFor(null); // sin ataques disponibles: buzz
                         if (player != null && gm.CanPerformAction(player, "Attack"))
                         {
                             bool started = gm.BeginCombat(player, slot);

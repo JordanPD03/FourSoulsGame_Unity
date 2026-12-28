@@ -130,18 +130,22 @@ public partial class GameManager
         if (NetworkPrototypeHelper.IsRemoteClient || h == null || gus == null || h.health <= 0 || !_gusHelpers.Contains(h)) return;
         if (!isInCombat || combatSlot == null || !combatSlot.HasMonster() || combatSlot.CurrentMonster != gus || IsMonsterDying(gus)) return;
         if (combatPlayer == null || combatPlayer.health <= 0) return;
-        if (v >= gus.diceRequirement + MonsterDiceBonusFor(gus))
+        if (v >= Mathf.Min(6, gus.diceRequirement + MonsterDiceBonusFor(gus))) // requisito máximo 6
         {
             int dmg = h.attackDamage + bonus;
             if (dmg <= 0) return;
+            var ownedBeforeHit = ItemsSnapshot(h);
+            int splashN = OtherMonstersSplashCount(h, v, out var splashSrc); // contados antes del golpe (no los de la recompensa)
             MonsterDamageSourceOverride = h; // Splash Damage: el daño lo causa el unido
             try { MonsterSlotManager.Instance.DamageMonster(combatSlot, dmg); } // el alma igual la gana el activo (DamageMonster → DefeatMonster con el activo)
             finally { MonsterDamageSourceOverride = null; }
-            FireTrigger(TriggerEvent.OnDealCombatDamage, h); // Brimstone del unido
+            FireCombatDamageTrigger(h, ownedBeforeHit); // Brimstone del unido
+            FireMomsKnife(h, gus, v, splashN, splashSrc); // Mom's Knife del unido
         }
         else
         {
-            int atk = MonsterAttack(gus);
+            FireTrigger(TriggerEvent.OnAttackMiss, h); // Tape Worm del unido
+            int atk = InfamyBlocks(h, v) ? 0 : MonsterAttack(gus); // Infamy del unido
             if (atk > 0) StartCoroutine(Busy(GusHelperMissRoutine(h, atk)));
         }
     }

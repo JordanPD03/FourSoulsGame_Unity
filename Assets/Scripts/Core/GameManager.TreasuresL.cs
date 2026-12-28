@@ -16,7 +16,7 @@ public partial class GameManager
     public event System.Action<int> OnPurchasesChanged;
 
     /// <summary>Regla: se puede comprar 1 tesoro por turno (tienda o mazo); cada There's Options da una compra más.</summary>
-    public int MaxPurchasesPerTurn(PlayerData p) => 1 + CountItemsNamed(p, "There's Options");
+    public int MaxPurchasesPerTurn(PlayerData p) => 1 + CountItemsNamed(p, "There's Options") + CountItemsNamed(p, "More Options");
 
     private static int CountItemsNamed(PlayerData p, string name)
     {
@@ -64,7 +64,20 @@ public partial class GameManager
     public bool TrinityShieldBlocks(PlayerData p)
     {
         var cur = GetCurrentPlayer();
-        return p != null && cur != null && cur != p && cur.health > 0 && CountItemsNamed(cur, "Trinity Shield") > 0;
+        return p != null && cur != null && cur != p && cur.health > 0 && TurnShieldActive(cur);
+    }
+
+    /// <summary>¿'p' tiene el escudo del turno? (Trinity Shield, o Get Out of Jail Card hasta el final del turno). Lo que ya está en la cadena no se cancela.</summary>
+    public bool TurnShieldActive(PlayerData p) => p != null && (p.jailShield || CountItemsNamed(p, "Trinity Shield") > 0);
+
+    /// <summary>Get Out of Jail Card: solo en tu turno activo; hasta el final del turno nadie más juega Loot ni activa objetos.</summary>
+    internal void ActivateJailShield(PlayerData p)
+    {
+        if (p == null || NetworkPrototypeHelper.IsRemoteClient) return;
+        if (GetCurrentPlayer() != p) { Debug.Log("[Get Out of Jail Card] Solo funciona en tu turno"); return; }
+        p.jailShield = true;
+        LogGame($"{LogName(p)}: los otros jugadores no pueden jugar Loot ni activar objetos hasta el final del turno ({LogCardName("Get Out of Jail Card")})");
+        OnPlayerLootStateChanged?.Invoke(p);
     }
 
     // ---------------------------------------------------------------- Two of Clubs

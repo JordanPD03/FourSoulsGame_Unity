@@ -1051,6 +1051,7 @@ public partial class CharacterSelectionUI : MonoBehaviour
                 player.maxHealth = charData.startingHealth;
                 player.maxHealthBonusApplied = 0; // ReconcilePassiveMaxHealth vuelve a sumar los +N♥ (objetos, Maggy's Blessing)
                 player.coins = charData.startingCoins;
+                if (charData.startingSouls > 0) player.souls = Mathf.Max(player.souls, charData.startingSouls); // The Lost
                 // +N de ataque de objetos: en el servidor lo vuelve a sumar GameManager.ReconcilePassiveAttack; en un cliente se suma aquí
                 // (si no, el cliente pisaba el valor que mandó el servidor y mostraba solo el ataque base)
                 if (NetworkPrototypeHelper.IsRemoteClient) player.attackDamage = charData.startingAttack + GameManager.PassiveAttackBonusOf(player);

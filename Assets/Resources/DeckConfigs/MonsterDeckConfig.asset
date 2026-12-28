@@ -229,4 +229,44 @@ MonoBehaviour:
     quantity: 1
   - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000060, type: 2}
     quantity: 1
-  totalCards: 107
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000061, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000062, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000063, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000064, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000065, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000066, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000067, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000068, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000069, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de00000000000000000000006a, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de00000000000000000000006b, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de00000000000000000000006c, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de00000000000000000000006d, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de00000000000000000000006e, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de00000000000000000000006f, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000070, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000071, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000072, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000073, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a46c0de000000000000000000000074, type: 2}
+    quantity: 1
+  totalCards: 127

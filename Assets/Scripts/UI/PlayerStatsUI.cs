@@ -552,7 +552,7 @@ public class PlayerStatsUI : MonoBehaviour
 
         if (s_soulPopupTitle != null)
         {
-            s_soulPopupTitle.text = $"Almas de {currentPlayer.playerName} ({currentPlayer.soulCards.Count})";
+            s_soulPopupTitle.text = $"Almas de {currentPlayer.playerName} ({Mathf.Max(currentPlayer.souls, currentPlayer.soulCards.Count)})";
         }
 
         foreach (Transform child in s_soulPopupCardContainer)

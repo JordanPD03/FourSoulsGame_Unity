@@ -74,11 +74,12 @@ public partial class GameManager
     internal bool HasD20Target() => AllDestroyableItems().Count > 0 || D20ShopOptions().Count > 0;
 
     /// <summary>The D20: re-rolea un objeto, de cualquier jugador o de la tienda (el de la tienda va al descarte y su espacio se repone con la cima del mazo).</summary>
-    internal void BeginD20(PlayerData owner)
+    internal void BeginD20(PlayerData owner, bool ownOnly = false)
     {
         if (owner == null || NetworkPrototypeHelper.IsRemoteClient) return;
         var opts = AllDestroyableItems();
         var shopSlots = D20ShopOptions();
+        if (ownOnly) { opts.RemoveAll(kv => kv.Key != owner); shopSlots.Clear(); } // "re-rolea un objeto que controles" (Pills!)
         int total = opts.Count + shopSlots.Count;
         if (total == 0) return;
         var first = opts.Count > 0 ? opts[0].Value : shopRevealed[shopSlots[0]];

@@ -8,6 +8,9 @@ using UnityEngine;
 [CreateAssetMenu(fileName = "RearrangeDeckTopEffect", menuName = "Four Souls/Effects/Rearrange Deck Top")]
 public class RearrangeDeckTopEffect : CardEffect
 {
+    [Tooltip("Cuántas cartas mira (0 = 5, Sleight of Hand). Ansuz: 4")]
+    public int count = 0;
+
     public override bool RequiresTarget => true;
 
     public override TargetType[] AllowedTargets => new[] { TargetType.Deck };
@@ -24,11 +27,11 @@ public class RearrangeDeckTopEffect : CardEffect
             Debug.LogWarning("[RearrangeDeckTopEffect] No se eligió un mazo.");
             return;
         }
-        gameManager.BeginDeckRearrange(player, target.targetDeck, card);
+        gameManager.BeginDeckRearrange(player, target.targetDeck, card, false, count);
     }
 
     public override string GetDescription()
     {
-        return "Mira las 5 cartas de la cima de un mazo y ponlas de vuelta en cualquier orden";
+        return $"Mira las {(count > 0 ? count : 5)} cartas de la cima de un mazo y ponlas de vuelta en cualquier orden";
     }
 }

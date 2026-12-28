@@ -1,0 +1,18 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7a50c0de0000000000000000000000f0, type: 3}
+  m_Name: Gimpy_Choose
+  m_EditorClassIdentifier: 
+  effectName: "Gimpy: elige uno (gana 2¢ / lootea 1 y descarta 1 / +2 de ataque)"
+  mode: 1
+  loot: 1
+  discard: 1

@@ -94,6 +94,7 @@ public class MonsterDeckUI : MonoBehaviour
         if (!gm.CanPerformAction(player, "Attack"))
         {
             Debug.LogWarning($"[MonsterDeckUI] No puedes atacar durante la fase {gm.GetCurrentPhase()} o no tienes ataques disponibles.");
+            if (gm.GetCurrentPhase() == GamePhase.Action) gm.PlayDeniedFor(null); // buzz
             return;
         }
 

@@ -11,6 +11,7 @@ public partial class GameManager
     internal const int KindDetonatorVote = 46;   // Remote Detonator: voto de un jugador (tablero)
     internal const int KindPayToPlay = 47;       // Pay To Play: objeto que se roba (tablero)
     internal const int KindRestock = 48;         // Restock: objeto de la tienda al descarte (tablero, repetible)
+    internal const int KindPlaceboAbility = 77;  // Placebo / ? Card: el objeto copiado tiene varias habilidades ↷ → se elige en su carta
     internal const int KindPlacebo = 49;         // Placebo: objeto cuya habilidad ↷ se copia (tablero)
 
     // ---------------------------------------------------------------- Restock
@@ -445,39 +446,49 @@ public partial class GameManager
         return fx == null || !fx.Exists(e => e is AddCounterEffect);
     }
 
-    private List<KeyValuePair<PlayerData, CardData>> PlaceboOptions()
+    /// <summary>Objetos con habilidad ↷ que se pueden copiar. Placebo: no eternos. ? Card (allowEternal): también los eternos.</summary>
+    private List<KeyValuePair<PlayerData, CardData>> PlaceboOptions(bool allowEternal = false)
     {
         var opts = new List<KeyValuePair<PlayerData, CardData>>();
         if (players == null) return opts;
         foreach (var o in players)
         {
             if (o == null) continue;
-            foreach (var c in GetDonatableItems(o, null))
+            var items = allowEternal ? AllBoardItemsOf(o) : GetDonatableItems(o, null);
+            foreach (var c in items)
                 if (!IsCurse(c) && !c.hiddenCurse && c.copyOriginal == null && c.cardName != "Placebo" && HasTapAbility(c)) opts.Add(new KeyValuePair<PlayerData, CardData>(o, c));
         }
         return opts;
     }
 
-    private List<int> PlaceboShopOptions()
+    private static List<CardData> AllBoardItemsOf(PlayerData o)
+    {
+        var list = new List<CardData>();
+        foreach (var c in o.activeItems) if (c != null && c.cardType != CardType.Soul) list.Add(c);
+        foreach (var c in o.passiveItems) if (c != null && c.cardType != CardType.Soul) list.Add(c);
+        return list;
+    }
+
+    private List<int> PlaceboShopOptions(bool allowEternal = false)
     {
         var list = new List<int>();
         if (shopRevealed == null) return list;
         for (int s = 0; s < shopRevealed.Count; s++)
         {
             var c = shopRevealed[s];
-            if (c != null && !c.isEternal && !c.hiddenCurse && !IsCurse(c) && c.cardName != "Placebo" && HasTapAbility(c)) list.Add(s);
+            if (c != null && (allowEternal || !c.isEternal) && !c.hiddenCurse && !IsCurse(c) && c.cardName != "Placebo" && HasTapAbility(c)) list.Add(s);
         }
         return list;
     }
 
-    internal bool HasPlaceboTarget() => PlaceboOptions().Count > 0 || PlaceboShopOptions().Count > 0;
+    internal bool HasPlaceboTarget(bool allowEternal = false) => PlaceboOptions(allowEternal).Count > 0 || PlaceboShopOptions(allowEternal).Count > 0;
 
     /// <summary>Placebo: elige un objeto no eterno con habilidad ↷ y hace ESE efecto como Placebo (Placebo no cambia: se ve su carta).</summary>
-    internal void BeginPlacebo(PlayerData owner, CardData placebo)
+    internal void BeginPlacebo(PlayerData owner, CardData placebo, bool asLoot = false)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || owner == null || placebo == null) return;
-        var opts = PlaceboOptions();
-        var shopSlots = PlaceboShopOptions();
+        var opts = PlaceboOptions(asLoot); // ? Card: también objetos eternos
+        var shopSlots = PlaceboShopOptions(asLoot);
         int total = opts.Count + shopSlots.Count;
         if (total == 0) return;
         var first = opts.Count > 0 ? opts[0].Value : shopRevealed[shopSlots[0]];
@@ -486,7 +497,7 @@ public partial class GameManager
             if (idx < 0 || idx >= total) return;
             var src = idx < opts.Count ? opts[idx].Value : shopRevealed[shopSlots[idx - opts.Count]];
             if (src == null) return;
-            UsePlaceboCopiedAbility(owner, placebo, src);
+            UsePlaceboCopiedAbility(owner, placebo, src, asLoot);
         };
         _cardDecision = new CardDecision { player = owner, card = first, itemOptions = opts, shopSlotOptions = shopSlots, onPick = onPick, kind = KindPlacebo, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
@@ -495,31 +506,83 @@ public partial class GameManager
     }
 
     /// <summary>Efectos de la habilidad ↷ que Placebo copia de 'src'.</summary>
-    private static List<CardEffect> PlaceboEffectsOf(CardData src)
+    private static List<CardEffect> PlaceboEffectsOf(CardData src, int abilityIdx = -1)
     {
         if (src.abilities != null && src.abilities.Count > 0)
         {
-            var ab = src.abilities.Find(IsPlaceboAbility);
+            var ab = abilityIdx >= 0 && abilityIdx < src.abilities.Count && IsPlaceboAbility(src.abilities[abilityIdx]) ? src.abilities[abilityIdx] : src.abilities.Find(IsPlaceboAbility);
             return ab != null && ab.effects != null ? new List<CardEffect>(ab.effects) : new List<CardEffect>();
         }
         return src.sourceScriptableObject != null && src.sourceScriptableObject.effects != null ? new List<CardEffect>(src.sourceScriptableObject.effects) : new List<CardEffect>();
     }
 
-    /// <summary>Placebo hace el efecto copiado: si pide objetivo, su dueño lo elige; luego entra en la cadena como un eslabón de Placebo.</summary>
-    private void UsePlaceboCopiedAbility(PlayerData owner, CardData placebo, CardData src)
+    /// <summary>¿Se puede hacer ahora la habilidad 'idx' de 'src'? (cada efecto con su CanPlayNow, como al activarla)</summary>
+    private bool PlaceboAbilityUsable(CardData src, int idx, PlayerData owner)
     {
-        var effects = PlaceboEffectsOf(src);
+        if (src == null || src.abilities == null || idx < 0 || idx >= src.abilities.Count) return false;
+        var ab = src.abilities[idx];
+        if (ab == null || ab.effects == null) return false;
+        foreach (var e in ab.effects) if (e != null && !e.CanPlayNow(this, owner)) return false;
+        return true;
+    }
+
+    /// <summary>Índices de las habilidades ↷ de 'src' que se pueden copiar (vacío si no usa la lista de habilidades).</summary>
+    internal static List<int> PlaceboAbilityIndices(CardData src)
+    {
+        var list = new List<int>();
+        if (src == null || src.abilities == null) return list;
+        for (int i = 0; i < src.abilities.Count; i++) if (IsPlaceboAbility(src.abilities[i])) list.Add(i);
+        return list;
+    }
+
+    /// <summary>Placebo hace el efecto copiado: si pide objetivo, su dueño lo elige; luego entra en la cadena como un eslabón de Placebo.</summary>
+    private void UsePlaceboCopiedAbility(PlayerData owner, CardData placebo, CardData src, bool asLoot = false, int abilityIdx = -1)
+    {
+        // Varias habilidades ↷: se abre la carta copiada y su dueño elige cuál hacer directamente sobre ella (como The Bible); luego entra en la cadena
+        if (abilityIdx < 0)
+        {
+            var all = PlaceboAbilityIndices(src);
+            // Solo las que se pueden hacer ahora (p.ej. The Bible: "cancela tu ataque" solo si estás atacando)
+            var idxs = all.FindAll(i => PlaceboAbilityUsable(src, i, owner));
+            if (idxs.Count == 0) idxs = all;
+            // Objeto con VARIAS habilidades en la carta (The Bible): siempre se elige en su preview, aunque solo una se pueda usar ahora.
+            // Objeto de un solo efecto: se usa directo, como antes.
+            if (src.abilities != null && src.abilities.Count > 1 && idxs.Count > 0)
+            {
+                int mask = 0;
+                foreach (var i in idxs) if (i < 30) mask |= 1 << i;
+                _cardDecision = new CardDecision
+                {
+                    player = owner, card = src, kind = KindPlaceboAbility, choiceExtra = mask, deadline = GameClock.Now + CardDecisionTimeoutSeconds,
+                    onPick = i => UsePlaceboCopiedAbility(owner, placebo, src, asLoot, idxs.Contains(i) ? i : idxs.Count > 0 ? idxs[0] : int.MaxValue),
+                };
+                PauseTurnTimer();
+                OnCardDecisionChanged?.Invoke(owner, src, true);
+                ShowCardDecisionLocal(owner, src, KindPlaceboAbility, null, null, null, CardDecisionOptionIds);
+                return;
+            }
+        }
+        var effects = PlaceboEffectsOf(src, abilityIdx);
         if (effects.Count == 0) return;
         var allowed = new HashSet<TargetType>();
         foreach (var e in effects) if (e != null && e.RequiresTarget) foreach (var t in e.AllowedTargets) allowed.Add(t);
         string label = $"{placebo.cardName}: {src.cardName}";
+        // Chat (para todos): qué objeto se copió y, si tiene varias habilidades, cuál se eligió
+        string abName = null;
+        if (src.abilities != null && src.abilities.Count > 1)
+        {
+            var ab = abilityIdx >= 0 && abilityIdx < src.abilities.Count ? src.abilities[abilityIdx] : src.abilities.Find(IsPlaceboAbility);
+            if (ab != null) abName = !string.IsNullOrEmpty(ab.label) ? ab.label : ab.effects != null && ab.effects.Count > 0 && ab.effects[0] != null ? ab.effects[0].GetDescription() : null;
+        }
+        LogGame($"{LogName(owner)} usa {LogCardName(placebo.cardName)} para copiar {LogCardName(src.cardName)}{(abName != null ? $": {abName}" : "")}");
         System.Action<TargetSelection> push = sel =>
         {
-            var link = new ChainLink { kind = ChainLinkKind.ItemAbility, owner = owner, card = placebo, abilityIndex = -1, target = sel, label = label };
+            // ? Card (asLoot): la copia es la propia carta de Loot (Butter Bean / Pills la cancelan como Loot)
+            var link = new ChainLink { kind = asLoot ? ChainLinkKind.Loot : ChainLinkKind.ItemAbility, owner = owner, card = placebo, abilityIndex = -1, target = sel, label = label };
             link.resolve = () =>
             {
                 foreach (var e in effects) e?.Execute(owner, placebo, this, sel);
-                OnItemStateChanged?.Invoke(owner, placebo);
+                if (!asLoot) OnItemStateChanged?.Invoke(owner, placebo);
                 return true;
             };
             PushChainLink(link);

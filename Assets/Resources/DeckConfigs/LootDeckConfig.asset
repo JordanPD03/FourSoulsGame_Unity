@@ -227,4 +227,100 @@ MonoBehaviour:
     quantity: 1
   - card: {fileID: 11400000, guid: 7a47c0de000000000000000000000006, type: 2}
     quantity: 1
-  totalCards: 106
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000001, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000002, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000003, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000004, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000005, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000006, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000007, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000008, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000009, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de00000000000000000000000a, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de00000000000000000000000b, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de00000000000000000000000c, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de00000000000000000000000d, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de00000000000000000000000e, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de00000000000000000000000f, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000010, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000011, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000012, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000013, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ac0de000000000000000000000014, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000001, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000002, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000003, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000004, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000005, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000006, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000007, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000008, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000009, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de00000000000000000000000a, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de00000000000000000000000b, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de00000000000000000000000c, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de00000000000000000000000d, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de00000000000000000000000e, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de00000000000000000000000f, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000010, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000011, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4ec0de000000000000000000000012, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000020, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000021, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000022, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000023, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000024, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000025, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000026, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000027, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000028, type: 2}
+    quantity: 1
+  - card: {fileID: 11400000, guid: 7a4fc0de000000000000000000000029, type: 2}
+    quantity: 1
+  totalCards: 154

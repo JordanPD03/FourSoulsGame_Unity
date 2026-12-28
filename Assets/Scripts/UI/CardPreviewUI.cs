@@ -222,6 +222,9 @@ public partial class CardPreviewUI : MonoBehaviour
 
     void Update()
     {
+        // Placebo / ? Card: si algo cerró la preview mientras se elige la habilidad, se vuelve a abrir (el efecto no se pierde)
+        if (_copyPick != null && (!isShowing || previewContainer == null || !previewContainer.gameObject.activeInHierarchy)) { if (!OpenCopyPick(_copyPick)) { var cb = _copyPick; _copyPick = null; _copyPickItem = null; cb(0); } return; }
+        if (_copyPick != null) return; // sin ESC ni clic afuera: hay que elegir
         RefreshLiveItemPreview();
         // Detectar tecla ESC para cerrar la preview
         if (ChatUI.EscPressed() && isShowing)
@@ -394,6 +397,7 @@ public partial class CardPreviewUI : MonoBehaviour
     /// </summary>
     public void ShowCard(CardUI card)
     {
+        if (_copyPick != null) return; // eligiendo la habilidad copiada: no se cambia la preview
         ResetPreviewSize();
         if (card == null || previewImage == null) return;
 
@@ -492,6 +496,7 @@ public partial class CardPreviewUI : MonoBehaviour
 
     public void HidePreview()
     {
+        if (_copyPick != null) return; // eligiendo la habilidad copiada (Placebo / ? Card): la preview se queda abierta
         _attackTargetPlayer = null;
         // Aviso de una habitación (Dice Room: "entra en juego"): su vista grande es de RoomUI y antes nunca se cerraba
         if (_roomPreviewRedirected) { _roomPreviewRedirected = false; if (RoomUI.Instance != null) RoomUI.Instance.HidePreview(); }
@@ -563,6 +568,7 @@ public partial class CardPreviewUI : MonoBehaviour
 
     public void ShowCardData(CardData data, bool grayscale = false, PlayerData owner = null)
     {
+        if (_copyPick != null) return; // eligiendo la habilidad copiada: no se cambia la preview
         MarkPreviewRequest();
         _attackTargetPlayer = null;
         // Las habitaciones son horizontales: usan su propia vista previa (con su proporción real)
@@ -722,6 +728,7 @@ public partial class CardPreviewUI : MonoBehaviour
     /// </summary>
     public void ShowMonster(MonsterSlot monsterSlot)
     {
+        if (_copyPick != null) return;
         MarkPreviewRequest();
         _attackTargetPlayer = null;
         ResetPreviewSize();
@@ -842,6 +849,7 @@ public partial class CardPreviewUI
 
     public void ShowShopTreasure(CardData data, int slotIndex)
     {
+        if (_copyPick != null) return;
         MarkPreviewRequest();
         ResetPreviewSize();
         if (data == null || previewImage == null) return;
@@ -942,6 +950,7 @@ public partial class CardPreviewUI
 
     private void OnUseClicked()
     {
+        if (_copyPick != null) { HandleAbilityButtonClicked(_copyPickItem, null, 0); return; } // Placebo / ? Card: objeto de un solo efecto
         // Objeto de UNA sola habilidad (D6): el botón "Usar" activa esa habilidad
         if (_singleAbilityActive && _pendingAbilityItem != null)
         {
@@ -1770,11 +1779,11 @@ public partial class CardPreviewUI
         }
 
         var gm = GameManager.Instance;
-        bool controlled = IsLocallyControlled(owner);
+        bool controlled = _copyPick != null || IsLocallyControlled(owner); // Placebo / ? Card: elige quien copia
         for (int i = 0; i < _splitButtons.Count; i++)
         {
             bool inUse = i < item.abilities.Count;
-            _splitButtons[i].gameObject.SetActive(inUse && controlled);
+            _splitButtons[i].gameObject.SetActive(inUse && controlled && CopyPickAllows(i));
             if (!inUse) continue;
 
             var ability = item.abilities[i];
@@ -1792,7 +1801,7 @@ public partial class CardPreviewUI
             _splitButtons[i].colors = colors;
             var splitImg = _splitButtons[i].targetGraphic as Image ?? _splitButtons[i].GetComponent<Image>();
             if (splitImg != null) splitImg.color = c;
-            _splitButtons[i].interactable = canUse;
+            _splitButtons[i].interactable = _copyPick != null || canUse;
             _splitLabels[i].text = single ? "Usar" : ability.label;
 
             int capturedIndex = i;
@@ -1911,11 +1920,11 @@ public partial class CardPreviewUI
         }
 
         var gm = GameManager.Instance;
-        bool controlled = IsLocallyControlled(owner);
+        bool controlled = _copyPick != null || IsLocallyControlled(owner); // Placebo / ? Card: elige quien copia
         for (int i = 0; i < _overlayButtons.Count; i++)
         {
             bool inUse = i < item.abilities.Count;
-            _overlayButtons[i].gameObject.SetActive(inUse && controlled);
+            _overlayButtons[i].gameObject.SetActive(inUse && controlled && CopyPickAllows(i));
             if (!inUse) continue;
 
             var ability = item.abilities[i];
@@ -1936,7 +1945,7 @@ public partial class CardPreviewUI
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            _overlayButtons[i].interactable = gm != null && gm.CanActivateAbility(owner, item, i);
+            _overlayButtons[i].interactable = _copyPick != null || (gm != null && gm.CanActivateAbility(owner, item, i));
             if (gm != null && gm.Chain.IsWindowOpen) Debug.Log($"[CardPreviewUI][DIAG] Zona de habilidad (ventana de cadena abierta): {gm.ExplainAbility(owner, item, i)}, interactable={_overlayButtons[i].interactable}");
 
             // Habilidades usables EN RESPUESTA a la cadena: resaltadas en verde suave para que se vea dónde hacer click
@@ -1987,16 +1996,16 @@ public partial class CardPreviewUI
         }
 
         var gm = GameManager.Instance;
-        bool controlled = IsLocallyControlled(owner);
+        bool controlled = _copyPick != null || IsLocallyControlled(owner); // Placebo / ? Card: elige quien copia
         for (int i = 0; i < _abilityButtons.Count; i++)
         {
             bool inUse = i < item.abilities.Count;
-            _abilityButtons[i].gameObject.SetActive(inUse && controlled);
+            _abilityButtons[i].gameObject.SetActive(inUse && controlled && CopyPickAllows(i));
             if (!inUse) continue;
 
             var ability = item.abilities[i];
             bool canUse = gm != null && gm.CanActivateAbility(owner, item, i);
-            _abilityButtons[i].interactable = canUse;
+            _abilityButtons[i].interactable = _copyPick != null || canUse;
 
             string costText = AbilityCostText(ability);
             string label = string.IsNullOrEmpty(ability.label) ? ability.effects?.Count > 0 ? ability.effects[0].GetDescription() : "Usar" : ability.label;
@@ -2021,6 +2030,67 @@ public partial class CardPreviewUI
         _abilityPanelRoot.gameObject.SetActive(true);
     }
 
+    // ---------------------------------------------------------------- Placebo / ? Card: elegir la habilidad copiada en la preview
+
+    private System.Action<int> _copyPick;
+    private System.Collections.Generic.HashSet<int> _copyPickAllowed;
+    public static bool CopyPickActive => Instance != null && Instance._copyPick != null;
+    private bool CopyPickAllows(int i) => _copyPick == null || _copyPickAllowed == null || _copyPickAllowed.Contains(i);
+
+    /// <summary>
+    /// Abre la preview de 'item' (p.ej. The Bible) como si se fuera a usar, con solo las habilidades de 'allowed':
+    /// el clic en una de ellas la elige (onPick con su índice). Mientras tanto, la preview no se cambia ni se cierra.
+    /// </summary>
+    public bool BeginCopyAbilityPick(CardData item, System.Collections.Generic.List<int> allowed, System.Action<int> onPick)
+    {
+        if (item == null || onPick == null) return false;
+        CancelCopyPick();
+        _copyPickItem = item;
+        _copyPickAllowed = new System.Collections.Generic.HashSet<int>(allowed ?? new System.Collections.Generic.List<int>());
+        if (!OpenCopyPick(onPick)) { _copyPickItem = null; _copyPickAllowed = null; return false; }
+        return true;
+    }
+
+    private CardData _copyPickItem;
+
+    /// <summary>Abre (o reabre) la preview de la carta copiada con sus habilidades elegibles.</summary>
+    private bool OpenCopyPick(System.Action<int> onPick)
+    {
+        var item = _copyPickItem;
+        _copyPick = null; // para que ShowCardData no se bloquee
+        ShowCardData(item, false, null);
+        if (!isShowing) return false;
+        _copyPick = onPick;
+        bool hasAbilities = item.abilities != null && item.abilities.Count > 0 && _copyPickAllowed != null && _copyPickAllowed.Count > 0;
+        if (hasAbilities)
+        {
+            ShowAbilityPanel(item, null);
+            if (useButton != null) useButton.gameObject.SetActive(false);
+        }
+        else if (useButton != null) // objeto de un solo efecto: botón "Usar"
+        {
+            HideAbilityPanel();
+            useButton.gameObject.SetActive(true);
+            useButton.interactable = true;
+            if (useButtonLabel != null) useButtonLabel.text = "Usar";
+            if (useButtonBackground != null && _useButtonDefaultColor != default(Color)) useButtonBackground.color = _useButtonDefaultColor;
+        }
+        else return false;
+        if (attackButton != null) attackButton.gameObject.SetActive(false);
+        if (cancelButton != null) cancelButton.gameObject.SetActive(false); // hay que elegir una: no se puede cancelar
+        return true;
+    }
+
+    /// <summary>La decisión se cerró por otro lado (red, fin del turno): se suelta la preview.</summary>
+    public static void CancelCopyPickIfActive() { if (Instance != null) Instance.CancelCopyPick(); }
+
+    private void CancelCopyPick()
+    {
+        if (_copyPick == null) return;
+        _copyPick = null; _copyPickAllowed = null; _copyPickItem = null;
+        HidePreview();
+    }
+
     private void HideAbilityPanel()
     {
         if (_abilityPanelRoot != null) _abilityPanelRoot.gameObject.SetActive(false);
@@ -2039,6 +2109,14 @@ public partial class CardPreviewUI
     /// </summary>
     private void HandleAbilityButtonClicked(CardData item, PlayerData owner, int abilityIndex)
     {
+        if (_copyPick != null) // Placebo / ? Card: el clic elige qué habilidad copiar (no la activa)
+        {
+            var cb = _copyPick;
+            _copyPick = null; _copyPickAllowed = null; _copyPickItem = null;
+            HidePreview();
+            cb(abilityIndex);
+            return;
+        }
         var gm = GameManager.Instance;
         if (gm == null) return;
         Debug.Log($"[CardPreviewUI][DIAG] Click en habilidad: {gm.ExplainAbility(owner, item, abilityIndex)}, remoto={NetworkPrototypeHelper.IsRemoteClient}");

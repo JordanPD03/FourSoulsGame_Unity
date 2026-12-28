@@ -231,7 +231,7 @@ public partial class GameManager
     }
 
     /// <summary>'source' elige en el tablero un monstruo o un jugador (vivo) y le causa 'amount' de daño. Sin elegir a tiempo, al azar.</summary>
-    internal void DamageMonsterOrPlayerChoice(PlayerData source, int amount, Action done = null)
+    internal void DamageMonsterOrPlayerChoice(PlayerData source, int amount, Action done = null, int setId = ChoiceSetMonsterOrPlayer)
     {
         if (source == null || NetworkPrototypeHelper.IsRemoteClient) { done?.Invoke(); return; }
         var valid = new List<int>();
@@ -269,6 +269,6 @@ public partial class GameManager
         if (valid.Count == 1) { hit(valid[0]); return; }
         int mask = 0;
         foreach (var v in valid) mask |= 1 << v;
-        BeginChoice(source, ChoiceSetMonsterOrPlayer, mask, idx => hit(valid.Contains(idx) ? idx : valid[UnityEngine.Random.Range(0, valid.Count)]));
+        BeginChoice(source, setId, mask, idx => hit(valid.Contains(idx) ? idx : valid[UnityEngine.Random.Range(0, valid.Count)]));
     }
 }

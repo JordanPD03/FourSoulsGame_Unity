@@ -505,7 +505,7 @@ public class ChainUI : MonoBehaviour
                 .OnComplete(() => { if (!_closing) return; _closing = false; _entries.Clear(); Hide(); });
         }
 
-        if (_selecting && ChatUI.EscPressed()) EndSelection(true);
+        if (_selecting && (ChatUI.EscPressed() || Input.GetMouseButtonDown(1))) EndSelection(true); // ESC o clic derecho = omitir
 
         // Mientras ESTE jugador elige un objetivo (bomba, Sleight of Hand...), la cadena se oculta para no tapar el tablero
         bool hideForTarget = !_selecting && TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting;
@@ -893,11 +893,20 @@ public class ChainUI : MonoBehaviour
         ClearButtons();
         if (_hint != null)
         {
-            if (_selecting) _hint.text = !string.IsNullOrEmpty(_selectHint) ? _selectHint : "Haz clic en el eslabón a elegir (ESC cancela)";
+            if (_selecting) _hint.text = !string.IsNullOrEmpty(_selectHint) ? _selectHint : "Elige un eslabón de la cadena";
             else if (!_gm.Chain.IsWindowOpen) _hint.text = "";
             else _hint.text = "Esperando respuestas..."; // corto para todos (con o sin respuestas): el panel no se ensancha
         }
-        if (_selecting) return;
+        if (_selecting)
+        {
+            // Leyenda de controles dentro del panel (clic = Seleccionar, clic derecho / ESC = Omitir)
+            if (_buttonsRow != null)
+            {
+                var row = TargetingManager.BuildControlsHint(_buttonsRow, _hint != null ? _hint.font : null, "Omitir", out _, out _);
+                _buttonObjs.Add(row.gameObject);
+            }
+            return;
+        }
 
         // Sin botones por carta: el jugador elige directamente sus objetos (mesa) y su Loot (mano)
         // como siempre (preview > Usar / zona de la habilidad); acá solo se pasa.

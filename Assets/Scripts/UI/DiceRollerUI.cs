@@ -205,6 +205,128 @@ public class DiceRollerUI : MonoBehaviour
         }
     }
 
+    // ---------------------------------------------------------------- Varios dados a la vez (Mutant Spider)
+
+    /// <summary>Anima varios dados a la vez (uno por resultado, en fila), terminando cada uno en su valor. onDone al ocultarse.</summary>
+    public void RollMultiDice(int sides, int[] results, Action onDone)
+    {
+        if (results == null || results.Length == 0) { onDone?.Invoke(); return; }
+        StartCoroutine(MultiRollRoutine(Mathf.Max(2, sides), results, onDone));
+    }
+
+    private IEnumerator MultiRollRoutine(int sides, int[] results, Action onDone)
+    {
+        while (isRolling) yield return null; // espera a la tirada que se esté animando
+        isRolling = true;
+        float waited = 0f;
+        while (ChainUI.Instance != null && ChainUI.Instance.IsPanelVisible && waited < 0.5f) { waited += Time.unscaledDeltaTime; yield return null; }
+
+        var dice = new List<Image>();
+        Vector2 basePos = Vector2.zero;
+        Vector3 baseScale = Vector3.one;
+        RectTransform baseRt = diceImage != null ? diceImage.rectTransform : null;
+        Vector2 windowSize = windowRoot != null ? windowRoot.sizeDelta : Vector2.zero;
+        if (diceImage != null)
+        {
+            diceImage.enabled = true;
+            basePos = baseRt.anchoredPosition;
+            baseScale = baseRt.localScale;
+            dice.Add(diceImage);
+            for (int i = 1; i < results.Length; i++)
+            {
+                var go = Instantiate(diceImage.gameObject, diceImage.transform.parent, false);
+                go.name = "ExtraDie" + i;
+                dice.Add(go.GetComponent<Image>());
+            }
+            // En fila, centrados, un poco más chicos para que entren
+            float w = baseRt.rect.width * baseScale.x;
+            float scale = results.Length > 2 ? 0.8f : 1f;
+            float step = w * scale * 1.15f;
+            for (int i = 0; i < dice.Count; i++)
+            {
+                var rt = dice[i].rectTransform;
+                rt.localScale = baseScale * scale;
+                rt.anchoredPosition = basePos + new Vector2((i - (dice.Count - 1) * 0.5f) * step, 0f);
+            }
+            // La ventana se ensancha para que entren todos los dados (se restaura al terminar)
+            if (windowRoot != null)
+            {
+                float row = step * (dice.Count - 1) + w * scale;
+                float need = row + w * scale * 0.6f;
+                if (need > windowRoot.rect.width) windowRoot.sizeDelta = new Vector2(windowSize.x + (need - windowRoot.rect.width), windowSize.y);
+            }
+        }
+        if (windowRoot != null) windowRoot.gameObject.SetActive(true);
+        if (overlayGroup != null)
+        {
+            overlayGroup.DOKill();
+            overlayGroup.blocksRaycasts = true;
+            overlayGroup.interactable = true;
+            yield return overlayGroup.DOFade(1f, overlayFadeDuration).WaitForCompletion();
+        }
+        if (windowRoot != null)
+        {
+            windowRoot.DOKill();
+            windowRoot.localScale = Vector3.one;
+            yield return windowRoot.DOPunchScale(Vector3.one * (windowPopScale - 1f), windowPopDuration, 10, 0.8f).SetUpdate(true).WaitForCompletion();
+        }
+
+        bool useNumeric = diceFaceSprites == null || diceFaceSprites.Count < Mathf.Min(6, sides);
+        AudioManager.Play("dice_roll", 1f, 0.06f, 0.15f);
+        foreach (var d in dice) d.transform.DOShakeRotation(rollDuration, new Vector3(0, 0, 14f), vibrato: 20, randomness: 90f, fadeOut: true);
+        float t = 0f, nextShuffle = 0f;
+        var rng = new System.Random();
+        while (t < rollDuration)
+        {
+            t += Time.unscaledDeltaTime;
+            nextShuffle -= Time.unscaledDeltaTime;
+            if (nextShuffle <= 0f)
+            {
+                foreach (var d in dice) ApplyFaceTo(d, rng.Next(1, sides + 1), useNumeric);
+                nextShuffle = faceShuffleInterval;
+            }
+            yield return null;
+        }
+        for (int i = 0; i < dice.Count; i++)
+        {
+            ApplyFaceTo(dice[i], results[i], useNumeric);
+            dice[i].transform.localRotation = Quaternion.identity;
+            dice[i].transform.DOPunchScale(Vector3.one * 0.1f, 0.2f, 10, 0.9f);
+        }
+        AudioManager.Play("dice_land", 1f, 0.03f, 0.1f);
+        yield return new WaitForSecondsRealtime(resultHoldDuration + 0.6f); // un poco más: hay 4 resultados que mirar
+
+        if (overlayGroup != null)
+        {
+            overlayGroup.DOKill();
+            yield return overlayGroup.DOFade(0f, overlayFadeDuration).WaitForCompletion();
+            overlayGroup.blocksRaycasts = false;
+            overlayGroup.interactable = false;
+        }
+        if (windowRoot != null) { windowRoot.gameObject.SetActive(false); windowRoot.sizeDelta = windowSize; }
+        for (int i = 1; i < dice.Count; i++) if (dice[i] != null) { dice[i].transform.DOKill(); Destroy(dice[i].gameObject); }
+        if (baseRt != null) { baseRt.DOKill(); baseRt.anchoredPosition = basePos; baseRt.localScale = baseScale; baseRt.localRotation = Quaternion.identity; }
+
+        isRolling = false;
+        try { onDone?.Invoke(); }
+        finally
+        {
+            if (!isRolling && _pending.Count > 0)
+            {
+                var next = _pending.Dequeue();
+                RollDice(next.sides, next.cb, next.forced);
+            }
+        }
+    }
+
+    private void ApplyFaceTo(Image img, int value, bool useNumeric)
+    {
+        if (img == null) return;
+        img.enabled = true;
+        if (!useNumeric && diceFaceSprites != null && value >= 1 && diceFaceSprites.Count >= value) img.sprite = diceFaceSprites[value - 1];
+        else if (diceFaceSprites != null && diceFaceSprites.Count > 0) img.sprite = diceFaceSprites[0];
+    }
+
     /// <summary>Sprite de la cara 'value' (1..N) o null si no hay sprites configurados.</summary>
     public Sprite GetFaceSprite(int value)
     {
