@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Nerve Ending"
   cardType: 2
   description: "Esforzaos con todos sus nervios para entrar por la puerta angosta (Lucas 13:24)."
-  frontSprite: {fileID: 21300000, guid: 7a59c0de0000000000000000000000a1, type: 3}
+  frontSprite: {fileID: 21300000, guid: 93fa77f0a09aee94c9d1e6bb6a88bb57, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

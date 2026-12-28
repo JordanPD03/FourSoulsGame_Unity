@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Globin"
   cardType: 2
   description: "Cuando esto llegue a 1 de vida, el jugador activo tira. 1-4: esto recibe 1 de daño. 5-6: esto se cura en 2."
-  frontSprite: {fileID: 21300000, guid: 7a57c0de0000000000000000000000a4, type: 3}
+  frontSprite: {fileID: 21300000, guid: ed5faed6af92c634ba1f75fd1c2d6b46, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

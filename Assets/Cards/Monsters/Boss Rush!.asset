@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Boss Rush!"
   cardType: 2
   description: "Evento: revela cartas de la cima del mazo de monstruos hasta que reveles 2 cartas de jefe. Ponlas en espacios de monstruos que no estén siendo atacados y pon el resto en el descarte. El jugador activo debe atacar una vez adicional a uno de ellos este turno."
-  frontSprite: {fileID: 21300000, guid: 7a56c0de0000000000000000000000a0, type: 3}
+  frontSprite: {fileID: 21300000, guid: 205f23aaff4ebab4bb6872ca2d81a87e, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Roundy"
   cardType: 2
   description: "Cada vez que esto cause daño de combate, esto causa 1 de daño a cada otro monstruo."
-  frontSprite: {fileID: 21300000, guid: 7a59c0de0000000000000000000000a0, type: 3}
+  frontSprite: {fileID: 21300000, guid: 6086dbadf6480d8459d1389baacba63b, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Isaac!"
   cardType: 2
   description: "Cada vez que esto reciba daño, el jugador activo elige a un jugador vivo. Esto causa 1 de daño a ese jugador."
-  frontSprite: {fileID: 21300000, guid: 7a58c0de0000000000000000000000a4, type: 3}
+  frontSprite: {fileID: 21300000, guid: e1bf847e77ba19f43bf2fa816349bcea, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

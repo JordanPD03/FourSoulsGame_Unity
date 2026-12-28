@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Sucker"
   cardType: 2
   description: "Cuando esto muera, esto causa 1 de daño a cada jugador."
-  frontSprite: {fileID: 21300000, guid: 7a5ac0de0000000000000000000000a3, type: 3}
+  frontSprite: {fileID: 21300000, guid: ece56eee2dc90b54a917411d1080d587, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

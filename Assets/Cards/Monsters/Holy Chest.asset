@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Holy Chest"
   cardType: 2
   description: "Evento: tira. 1-2: previene los próximos 2 de daño que fueras a recibir este turno y puedes atacar una vez adicional. 3-5: gana 7¢. 6: esto se convierte en un alma, gánala."
-  frontSprite: {fileID: 21300000, guid: 7a58c0de0000000000000000000000a5, type: 3}
+  frontSprite: {fileID: 21300000, guid: 80f27064dd6743b45bfb028e0d2f3f82, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

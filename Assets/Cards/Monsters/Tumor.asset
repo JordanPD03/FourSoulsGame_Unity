@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Tumor"
   cardType: 2
   description: "Cada vez que esto reciba daño, esto causa 1 de daño a cada jugador no activo."
-  frontSprite: {fileID: 21300000, guid: 7a5ac0de0000000000000000000000a5, type: 3}
+  frontSprite: {fileID: 21300000, guid: fc38bfaae8cf73741a793e94a508a014, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

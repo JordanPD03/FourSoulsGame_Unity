@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Bony"
   cardType: 2
   description: "Cada vez que el jugador atacante realice una tirada de ataque de 1, esto gana +2 de ataque hasta el final del turno."
-  frontSprite: {fileID: 21300000, guid: 7a56c0de0000000000000000000000a5, type: 3}
+  frontSprite: {fileID: 21300000, guid: 63df9f65322425740996d6b839ae46df, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Angel Room"
   cardType: 2
   description: "Evento: tira. 1: gana +2 tesoros. 2-3: gana +1 tesoro. 4-6: lootea 2."
-  frontSprite: {fileID: 21300000, guid: 7a56c0de0000000000000000000000a2, type: 3}
+  frontSprite: {fileID: 21300000, guid: 5d4b58e0b1252564d8e931f372c92fa9, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

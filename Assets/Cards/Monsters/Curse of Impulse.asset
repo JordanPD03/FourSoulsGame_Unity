@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Curse of Impulse"
   cardType: 2
   description: "Al final de tu turno, desactiva cada objeto que controles y a tu personaje."
-  frontSprite: {fileID: 21300000, guid: 7a57c0de0000000000000000000000a0, type: 3}
+  frontSprite: {fileID: 21300000, guid: f3bccd533a0bda842bd13ad55552e25b, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

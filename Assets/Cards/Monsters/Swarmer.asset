@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Swarmer"
   cardType: 2
   description: "Cuando esto muera, expande los espacios de monstruos en 2."
-  frontSprite: {fileID: 21300000, guid: 7a5ac0de0000000000000000000000a1, type: 3}
+  frontSprite: {fileID: 21300000, guid: d435e251a77cc4543a5d851571d2d504, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

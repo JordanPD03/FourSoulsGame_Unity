@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Dingle"
   cardType: 2
   description: "Cada vez que el jugador activo cause daño a esto, este tira. 1-2: este recibe 1 de daño. 3-4: cada jugador recibe 1 de daño. 5-6: esto recibe 1 de daño."
-  frontSprite: {fileID: 21300000, guid: 7a57c0de0000000000000000000000a5, type: 3}
+  frontSprite: {fileID: 21300000, guid: a421f62d470ba674aa3aee6aaa40c12a, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

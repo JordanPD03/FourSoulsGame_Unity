@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Krampus"
   cardType: 2
   description: "El jugador activo debe atacar esto una vez cada turno si es capaz."
-  frontSprite: {fileID: 21300000, guid: 7a59c0de0000000000000000000000a4, type: 3}
+  frontSprite: {fileID: 21300000, guid: 185e1c9bae0ac7e408947f61285ee6f5, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

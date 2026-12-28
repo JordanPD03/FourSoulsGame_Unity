@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Brain"
   cardType: 2
   description: "Cada vez que el jugador atacante realice una tirada de ataque de 6, este recibe 1 de daño."
-  frontSprite: {fileID: 21300000, guid: 7a56c0de0000000000000000000000a3, type: 3}
+  frontSprite: {fileID: 21300000, guid: 468e7e81f60064d45aa09bc94620fd1b, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

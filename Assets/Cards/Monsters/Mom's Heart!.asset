@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Mom's Heart!"
   cardType: 2
   description: "Cuando un jugador gane esta alma, elige al jugador que controle más almas o uno de los empatados con más. Ese jugador gana."
-  frontSprite: {fileID: 21300000, guid: 7a59c0de0000000000000000000000a2, type: 3}
+  frontSprite: {fileID: 21300000, guid: 98f16971cb3c65b418170cf983f0eab3, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

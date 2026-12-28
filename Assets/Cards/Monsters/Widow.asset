@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Widow"
   cardType: 2
   description: "Porque su esperanza será cortada, y su confianza es tela de araña (Job 8:14)."
-  frontSprite: {fileID: 21300000, guid: 7a5ac0de0000000000000000000000a4, type: 3}
+  frontSprite: {fileID: 21300000, guid: a621fec6399ab6141a638365b3520163, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

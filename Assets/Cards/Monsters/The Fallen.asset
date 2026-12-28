@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "The Fallen"
   cardType: 2
   description: "Cuando esto muera, mira las primeras 5 cartas del mazo de monstruos y ponlas de vuelta en cualquier orden."
-  frontSprite: {fileID: 21300000, guid: 7a5ac0de0000000000000000000000a2, type: 3}
+  frontSprite: {fileID: 21300000, guid: 9e67f4e1d7c2fc84dbabb84a31b2a01e, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Headless Horseman"
   cardType: 2
   description: "La primera vez que esto fuera a morir cada turno, previene la muerte. Esto se cura en 2 y gana +1 al dado y -1 de ataque hasta el final del turno."
-  frontSprite: {fileID: 21300000, guid: 7a58c0de0000000000000000000000a2, type: 3}
+  frontSprite: {fileID: 21300000, guid: 718f3f79b219b024684ad13bfdbf7e67, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

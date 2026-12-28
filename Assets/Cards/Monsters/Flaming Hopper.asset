@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Flaming Hopper"
   cardType: 2
   description: "Esto no recibe daño de combate con tiradas de ataque de 6."
-  frontSprite: {fileID: 21300000, guid: 7a57c0de0000000000000000000000a3, type: 3}
+  frontSprite: {fileID: 21300000, guid: c7afe2a496c176f46bd7c5acd05fc340, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

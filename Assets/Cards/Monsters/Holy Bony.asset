@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Holy Bony"
   cardType: 2
   description: "Cada vez que un jugador tire un 6, este puede mirar las 3 primeras cartas de un mazo y ponerlas de vuelta en cualquier orden."
-  frontSprite: {fileID: 21300000, guid: 7a58c0de0000000000000000000000a1, type: 3}
+  frontSprite: {fileID: 21300000, guid: f32842a359810b44da86d58048dc9bf8, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1

@@ -16,7 +16,7 @@ MonoBehaviour:
   cardName: "Spiked Chest"
   cardType: 2
   description: "Evento: tira. 1-2: recibe 1 de daño. 3-4: recibe 1 de daño, lootea 1. 5-6: recibe 1 de daño, gana +1 tesoro."
-  frontSprite: {fileID: 21300000, guid: 7a59c0de0000000000000000000000a5, type: 3}
+  frontSprite: {fileID: 21300000, guid: 55c1cc0f8b97aee488697d56771931f4, type: 3}
   backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
   isUnique: 1
   isSingleUse: 1
