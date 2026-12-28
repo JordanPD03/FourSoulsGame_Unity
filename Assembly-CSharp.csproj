@@ -56,6 +56,7 @@
     <Compile Include="Assets\Scripts\CardEffects\KillPlayerEffect.cs" />
     <Compile Include="Assets\Scripts\UI\DiscardBrowserUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RerollDiceEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.MonstersQ.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_TextEventHandler.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Characters.cs" />
     <Compile Include="Assets\Scripts\UI\ChatUI.cs" />
@@ -67,6 +68,7 @@
     <Compile Include="Assets\Scripts\CardEffects\CancelLinkPromptEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\TreasureJEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamageEachOtherPlayerEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.MonstersR.cs" />
     <Compile Include="Assets\Scripts\UI\Board\CardPreviewManager.cs" />
     <Compile Include="Assets\Scripts\CardEffects\JusticeEffect.cs" />
     <Compile Include="Assets\Scripts\UI\PlayerStatsPanel.cs" />
@@ -211,12 +213,14 @@
     <Compile Include="Assets\Scripts\UI\PlayerStatsUI.cs" />
     <Compile Include="Assets\Scripts\Board\MonsterManager.cs" />
     <Compile Include="Assets\Scripts\CardEffects\PreventDamageInstanceCapEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.MonstersS.cs" />
     <Compile Include="Assets\Scripts\Data\CardDataSO.cs" />
     <Compile Include="Assets\Scripts\CardEffects\CambionConceptionEffect.cs" />
     <Compile Include="Assets\Scripts\Core\Save\SaveFiles.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresN.cs" />
     <Compile Include="Assets\Scripts\Items\ItemActivationType.cs" />
     <Compile Include="Assets\Scripts\UI\DeckRearrangeUI.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\MonsterREffect.cs" />
     <Compile Include="Assets\Scripts\UI\Board\BoardUIManager.cs" />
     <Compile Include="Assets\Scripts\Core\PlayerData.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DevilTarotEffect.cs" />
@@ -261,6 +265,7 @@
     <Compile Include="Assets\Scripts\UI\CharacterSelectionUI.cs" />
     <Compile Include="Assets\Scripts\UI\TurnTimerUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\ReplaceMonsterEffect.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\MonsterQEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamageMonsterChoiceEffect.cs" />
     <Compile Include="Assets\Scripts\UI\BonusSoulsUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GlassCannonEffect.cs" />

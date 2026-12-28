@@ -113,6 +113,9 @@ public partial class GameManager
         if (monster.attackGainOnDamage > 0 && monster.health > 0)
             ApplyTemporaryAttackBuff(new TargetSelection { targetType = TargetType.Monster, targetMonsterCard = monster }, monster.attackGainOnDamage);
         TrackMonsterDamageHit(monster); // The Haunt: cada segunda vez en el turno, +1 al dado
+        if (monster.rollWhenActiveDamages) FireDingle(monster); // Dingle
+        if (monster.damageActiveChoosesHit) FireIsaacHit(monster); // Isaac!
+        if (monster.damageHitsNonActive > 0) FireTumor(monster, monster.damageHitsNonActive); // Tumor
         HeadOfKeeperMonsterHit(); // Head of the Keeper: quien lo dañó gana 1¢
         FireSplashDamage(); // Splash Damage: quien lo dañó causa 1 de daño al jugador de su izquierda
         // Evil Twin / Dople: el mismo daño lo recibe el jugador a la izquierda (-1, el anterior en turno) o a la derecha (+1, el siguiente) del activo

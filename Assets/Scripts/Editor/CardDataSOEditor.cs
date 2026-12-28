@@ -290,6 +290,18 @@ public class CardDataSOEditor : Editor
         Field("othersDiceBonus", "Monstruo: +N al dado de los otros monstruos");
         Field("deathReturnDepth", "Monstruo: al morir vuelve al mazo como la carta N desde la cima");
         Field("attackGainOnDamage", "Monstruo: +N ataque hasta fin de turno al recibir daño");
+        Field("attackGainOnAttackRoll", "Monstruo - Bony: con tiradas de ataque de este valor gana ataque hasta fin de turno");
+        Field("attackGainOnAttackRollAmount", "Monstruo - Bony: cuánto ataque gana");
+        Field("curseMustAttack", "Maldición - Curse of Blood Lust: debes atacar en tu turno si eres capaz");
+        Field("rollAtOneHealth", "Monstruo - Globin: al llegar a 1 de vida, el activo tira (1-4 daño, 5-6 cura 2)");
+        Field("rollWhenActiveDamages", "Monstruo - Dingle: cuando el activo le causa daño, el activo tira");
+        Field("preventFirstDeathPerTurn", "Monstruo - Headless Horseman: la primera vez que fuera a morir cada turno, previene la muerte");
+        Field("combatDamageHitsOtherMonsters", "Monstruo - Roundy: al causar daño de combate, N de daño a cada otro monstruo");
+        Field("combatDamageRollSideHit", "Monstruo - Monstro II: al causar daño de combate, el activo tira (1-3 derecha, 4-6 izquierda)");
+        Field("soulGainMostSoulsWins", "Monstruo - Mom's Heart!: quien gana esta alma elige al jugador con más almas; ese gana");
+        Field("mustBeAttackedEachTurn", "Monstruo - Krampus: el activo debe atacarlo una vez cada turno si es capaz");
+        Field("damageHitsNonActive", "Monstruo - Tumor: al recibir daño, N de daño a cada jugador no activo");
+        Field("damageActiveChoosesHit", "Monstruo - Isaac!: al recibir daño, el activo elige un jugador vivo y le causa 1 de daño");
         Field("mirrorDamageSeat", "Monstruo: su daño también lo recibe el jugador a la izquierda (-1, anterior) / derecha (+1, siguiente) del activo");
         Field("lowHealthAttackBonus", "Monstruo: +N ataque mientras esté a 1 de vida");
         Field("combatDamageAllLoseCoins", "Monstruo: al causar daño de combate, cada jugador pierde N¢");

@@ -27,6 +27,8 @@ public partial class GameManager
         _innerEyeDone = false;
         _roomDutyRoom = null;
         ApplyRoomAttackDuty(active);
+        ApplyCurseAttackDuty(active); // Curse of Blood Lust
+        ApplyKrampusDuty(active); // Krampus: la vena roja sobre él
         _meekGranted = false;
         ApplyMeekExtraAttack(active); // Might for the Meek
     }

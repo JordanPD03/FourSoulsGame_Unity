@@ -723,6 +723,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnTreasurePurchased += Server_OnTreasurePurchased;
         gm.OnDiceRolled += Server_OnDiceRolled;
         gm.OnMultiDiceRolled += Server_OnMultiDiceRolled;
+        gm.OnMonsterDeckReveal += Server_OnMonsterDeckReveal;
         gm.OnRollSourcePreview += Server_OnRollSourcePreview;
         gm.OnTurnTimerUpdated += Server_OnTurnTimerUpdated;
         gm.OnTurnTimerExpired += Server_OnTurnTimerExpired;
@@ -825,6 +826,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnTreasurePurchased -= Server_OnTreasurePurchased;
         gm.OnDiceRolled -= Server_OnDiceRolled;
         gm.OnMultiDiceRolled -= Server_OnMultiDiceRolled;
+        gm.OnMonsterDeckReveal -= Server_OnMonsterDeckReveal;
         gm.OnRollSourcePreview -= Server_OnRollSourcePreview;
         gm.OnTurnTimerUpdated -= Server_OnTurnTimerUpdated;
         gm.OnTurnTimerExpired -= Server_OnTurnTimerExpired;
@@ -2850,6 +2852,9 @@ public partial class NetworkGameBridge : NetworkBehaviour
     [ClientRpc] private void TurnChangedClientRpc(int playerIndex) { if (IsServer) return; GameManager.Instance.Network_MirrorTurn(playerIndex); }
     [ClientRpc] private void DiceRolledClientRpc(int value) { if (IsServer) return; GameManager.Instance.Network_MirrorDiceRolled(value); }
     private void Server_OnMultiDiceRolled(int sides, int[] vals) { if (IsServer) MultiDiceRolledClientRpc(sides, vals); }
+    /// <summary>Boss Rush!: la carta revelada sobre el mazo de monstruos (-1 = se quita).</summary>
+    private void Server_OnMonsterDeckReveal(int cardId) { if (IsServer) MonsterDeckRevealClientRpc(cardId); }
+    [ClientRpc] private void MonsterDeckRevealClientRpc(int cardId) { if (IsServer) return; GameManager.Instance.Network_MirrorMonsterDeckReveal(cardId >= 0 ? ResolveCard(cardId) : null); }
     /// <summary>Mutant Spider: los 4 dados se animan a la vez en cada cliente.</summary>
     [ClientRpc] private void MultiDiceRolledClientRpc(int sides, int[] vals) { if (IsServer) return; GameManager.Instance.Network_MirrorMultiDice(sides, vals); }
     [ClientRpc] private void TurnTimerUpdatedClientRpc(float remaining, float total) { if (IsServer) return; GameManager.Instance.Network_MirrorTimerUpdated(remaining, total); }

@@ -1,9 +1,9 @@
 fileFormatVersion: 2
-guid: f2c6e3513e91fa844bef490dd73daefe
+guid: 7a5ac0de0000000000000000000000a0
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: -3050544568318300782
+      213: -7428444013911342722
     second: b2-troll_bombs_0
   externalObjects: {}
   serializedVersion: 13
@@ -115,8 +115,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: 29de3e9a0e94aa5d0800000000000000
-      internalID: -3050544568318300782
+      spriteID: e7100f4e68dd8e890800000000000000
+      internalID: -7428444013911342722
       vertices: []
       indices: 
       edges: []
@@ -135,7 +135,7 @@ TextureImporter:
     spriteCustomMetadata:
       entries: []
     nameFileIdTable:
-      b2-troll_bombs_0: -3050544568318300782
+      b2-troll_bombs_0: -7428444013911342722
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

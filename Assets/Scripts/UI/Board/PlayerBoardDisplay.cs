@@ -808,8 +808,13 @@ public class PlayerBoardDisplay : MonoBehaviour
                 _mustAttackText.transform.localScale = Vector3.one * (h * 1.3f / ms);
                 _mustAttackText.transform.localPosition = Vector3.zero;
                 var lines = new System.Collections.Generic.List<string>();
-                if (mustN > 0) lines.Add(GameManager.MandatoryAttackHint(boundPlayer) + ". No puedes terminar el turno hasta hacerlo.");
-                if (forcedName != null) lines.Add($"Monster Manual: debes atacar a {forcedName} este turno.");
+                bool bloodCurse = false;
+                foreach (var c in boundPlayer.passiveItems) if (c != null && c.curseMustAttack) bloodCurse = true;
+                foreach (var c in boundPlayer.activeItems) if (c != null && c.curseMustAttack) bloodCurse = true;
+                if (bloodCurse && boundPlayer.mustAttackAny > 0 && boundPlayer.mustAttackDeck <= 0 && mustN == 1)
+                    lines.Add("Curse of Blood Lust: tu ataque de este turno es obligatorio (reemplaza a tu ataque opcional). No puedes terminar el turno sin atacar si eres capaz.");
+                else if (mustN > 0) lines.Add(GameManager.MandatoryAttackHint(boundPlayer) + ". No puedes terminar el turno hasta hacerlo.");
+                if (forcedName != null) lines.Add(gm.ForcedAttackHint + ".");
                 lines.Add("Si se acaba el tiempo sin hacerlo, descartas 1 carta de Loot.");
                 AddHover(new[] { _mustAttackBadge }, "Debes atacar", string.Join("\n", lines), new Color(1f, 0.3f, 0.3f), new Color(0.35f, 0.05f, 0.05f));
             }

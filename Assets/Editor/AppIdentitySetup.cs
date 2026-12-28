@@ -3,7 +3,7 @@ using UnityEditor.Build;
 using UnityEngine;
 
 /// <summary>
-/// Deja puesto el icono del programa (Assets/Art/Icon/app_icon.png), el nombre del producto y la versión 1.5 en Player Settings.
+/// Deja puesto el icono del programa (Assets/Art/Icon/app_icon.png), el nombre del producto y la versión 1.6 en Player Settings.
 /// El título de la ventana lo pone WindowTitle en tiempo de ejecución.
 /// </summary>
 [InitializeOnLoad]
@@ -26,13 +26,13 @@ public static class AppIdentitySetup
             PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { tex }, IconKind.Any);
             changed = true;
         }
-        if (PlayerSettings.bundleVersion != "1.5") { PlayerSettings.bundleVersion = "1.5"; changed = true; }
+        if (PlayerSettings.bundleVersion != "1.6") { PlayerSettings.bundleVersion = "1.6"; changed = true; }
         // Nombre del producto (sin ":", que no vale en carpetas de Windows; la ventana muestra el título con ":")
         if (PlayerSettings.productName != ProductName) { PlayerSettings.productName = ProductName; changed = true; }
         if (changed)
         {
             AssetDatabase.SaveAssets();
-            Debug.Log("[AppIdentitySetup] Icono, nombre y versión 1.5 aplicados en Player Settings");
+            Debug.Log("[AppIdentitySetup] Icono, nombre y versión 1.6 aplicados en Player Settings");
         }
     }
 }

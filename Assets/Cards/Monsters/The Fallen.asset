@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: The Fallen
+  m_EditorClassIdentifier: 
+  cardId: 760
+  cardName: "The Fallen"
+  cardType: 2
+  description: "Cuando esto muera, mira las primeras 5 cartas del mazo de monstruos y ponlas de vuelta en cualquier orden."
+  frontSprite: {fileID: 21300000, guid: 7a5ac0de0000000000000000000000a2, type: 3}
+  backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
+  isUnique: 1
+  isSingleUse: 1
+  autoAssignBackSprite: 1
+  health: 4
+  diceRequirement: 5
+  attackDamage: 2
+  rewardTreasure: 1
+  rewardSoulsMin: 1
+  rewardSoulsMax: 1
+  onDeathEffects:
+  - {fileID: 11400000, guid: 7a5ac0de000000000000000000000001, type: 2}

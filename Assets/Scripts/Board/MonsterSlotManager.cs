@@ -384,6 +384,7 @@ public class MonsterSlotManager : MonoBehaviour
 
         CardData defeatedMonster = slot.GetMonsterData();
         if (GameManager.Instance != null && GameManager.Instance.IsMonsterDying(defeatedMonster)) return; // ya murió: espera su efecto
+        if (GameManager.Instance != null && GameManager.Instance.TryPreventMonsterDeath(slot, defeatedMonster)) return; // Headless Horseman
         if (slot.IsRoomSlot) { GameManager.Instance?.DefeatRoomMonster(slot, playerWhoDefeated); return; } // Gus
         bool wasOverlay = false;
         bool deferRefill = false;
@@ -536,6 +537,7 @@ public class MonsterSlotManager : MonoBehaviour
         monster.health = Mathf.Max(0, monster.health - damage); // nunca menos de 0 aunque el daño sobre
         // Dark One: +N de ataque hasta el final del turno cada vez que recibe daño
         if (damage > 0 && GameManager.Instance != null) GameManager.Instance.LogMonsterDamaged(monster, damage); // chat: daño y vida restante
+        if (damage > 0 && monster.health == 1 && monster.rollAtOneHealth && GameManager.Instance != null) GameManager.Instance.FireGlobinAtOne(monster); // Globin
         if (damage > 0 && GameManager.Instance != null) GameManager.Instance.OnMonsterTookDamage(monster, damage);
 
         // Debug.Log($"[MonsterSlotManager] {monster.cardName} recibe {damage} de daño. Vida restante: {monster.health}");

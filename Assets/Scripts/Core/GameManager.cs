@@ -6345,6 +6345,7 @@ public partial class GameManager : MonoBehaviour
         // Cualquier alma (monstruos incluidos, antes solo las almas globales revisaban la victoria): 4 almas = gana
         if (!NetworkPrototypeHelper.IsRemoteClient && player.souls >= soulsToWin && _declaredWinnerId < 0)
             StartCoroutine(DeclareWinnerWhenSettled(player));
+        else if (sourceMonster != null && sourceMonster.soulGainMostSoulsWins) FireMomsHeartWin(player); // Mom's Heart!
     }
 
     private int _declaredWinnerId = -1;
@@ -6489,7 +6490,7 @@ public partial class GameManager : MonoBehaviour
         combatRollRequested = false;
         PauseTurnTimer();
         Debug.Log($"[GameManager][DIAG] BeginCombat: isInCombat=true, jugador={player.playerName}, slot={slot.name}, turnTimerPauseCount={turnTimerPauseCount}");
-        if (_forcedAttackMonster != null && slot.GetMonsterData() == _forcedAttackMonster) ClearForcedAttack(); // Monster Manual: ya lo atacó
+        if (_forcedAttackMonster != null && IsForcedAttackMonster(slot.GetMonsterData())) ClearForcedAttack(); // Monster Manual / Boss Rush!: ya lo atacó
         OnCombatStarted?.Invoke(player, slot);
         FireTrigger(TriggerEvent.OnDeclareAttack, player); // Bob's Brain: entra en la cadena antes de la primera tirada
         FireMomsEyeShadow(player); // Mom's Eye Shadow: otro jugador puede elegir qué monstruo ataca
@@ -6597,6 +6598,8 @@ public partial class GameManager : MonoBehaviour
 
             int hitReq = Mathf.Min(6, monsterBefore.diceRequirement + MonsterDiceBonusFor(monsterBefore));
             if (monsterBefore.diceGainOnAttackRoll > 0 && rollValue == monsterBefore.diceGainOnAttackRoll && !NetworkPrototypeHelper.IsRemoteClient) ApplyTempDiceBuff(monsterBefore, 1); // Imp: con un 3, +1 al dado hasta el final del turno
+            if (monsterBefore.attackGainOnAttackRoll > 0 && rollValue == monsterBefore.attackGainOnAttackRoll && !NetworkPrototypeHelper.IsRemoteClient) // Bony: con un 1, +2 de ataque hasta el final del turno
+                ApplyTemporaryAttackBuff(TargetSelection.ForMonster(monsterBefore), Mathf.Max(1, monsterBefore.attackGainOnAttackRollAmount));
             if (rollValue >= hitReq) // requisito máximo 6 (un d6 no saca 7) // Baby Haunt: +1 al dado de los monstruos en el turno de su dueño
             {
                 // Hit al monstruo - la animación se maneja en DamageMonster()
@@ -6695,6 +6698,7 @@ public partial class GameManager : MonoBehaviour
                     int dealtToActive = LastDamageDealt; // con reducciones/prevenciones ya aplicadas (Rage Creep pasa este mismo daño)
                     OnMonsterDealtCombatDamage(monsterBefore); // Greed: cada jugador pierde 4¢
                     while (_pendingDamageReplacements > 0 || _abaddonPending > 0 || Chain.IsRunning) yield return null; // Guppy's Hairball: el daño puede estar esperando una tirada
+                    if (combatPlayer.health < hpBeforeHit) { OnMonsterCombatDamageS(monsterBefore, combatSlot); while (_pendingDamageReplacements > 0 || _abaddonPending > 0 || Chain.IsRunning || IsCardDecisionOpen) yield return null; } // Roundy / Monstro II
                     if (combatPlayer.health < hpBeforeHit) OnMonsterHurtPlayerInCombat(monsterBefore, combatPlayer, combatSlot, dealtToActive); // Mega Fatty / Keeper Head / Rage Creep (el daño que de verdad causó, con buffs y reducciones, aunque al activo le quedara menos vida)
                     if (combatPlayer.health < hpBeforeHit && rollValue == 1) { FireHurtOnAttackRoll1(combatPlayer, monsterBefore, null); while (_pendingDamageReplacements > 0 || _abaddonPending > 0 || Chain.IsRunning) yield return null; } // Pink Eye
                 }

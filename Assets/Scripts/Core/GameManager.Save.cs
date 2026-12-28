@@ -29,7 +29,7 @@ public partial class GameManager
         "_gusHelperAttackBonus", "_meekGranted", "_roomHpBuffed", "_roomHpInPlay", "_roomHpGone", "_pityUsed", "_heavyHeadPending",
         "_turnLootPlays", "_turnAbilities", "_turnCountsSerial", "_mirrorPlayer", "_mirrorBadgeTurn", "_mirrorCard", "_mirrorTurn",
         "_socialGoals", "_socialGoalsRewarded", "_crystalPredictions", "_rollSerial", "_itemCopies", "_hostHatShields",
-        "_forcedAttackMonster", "_purchasesThisTurn",
+        "_forcedAttackMonster", "_forcedAttackAlt", "_purchasesThisTurn",
     };
 
     // ============================================================ ¿Se puede guardar ahora?

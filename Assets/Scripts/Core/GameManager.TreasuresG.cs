@@ -101,9 +101,12 @@ public partial class GameManager
         BeginChoice(player, ChoiceSetMonsterManual, mask, idx => { if (valid.Contains(idx)) mark(idx); });
     }
 
-    private void SetForcedAttack(CardData monster)
+    private CardData _forcedAttackAlt; // Boss Rush!: el otro monstruo que también cumple la obligación
+
+    private void SetForcedAttack(CardData monster, CardData alt = null)
     {
         _forcedAttackMonster = monster;
+        _forcedAttackAlt = alt;
         ShowForcedAttackMarker();
         OnForcedAttackChanged?.Invoke(monster);
         if (_forcedAttackWatch != null) StopCoroutine(_forcedAttackWatch);
@@ -116,6 +119,7 @@ public partial class GameManager
         if (_forcedAttackMonster == null && _forcedAttackMarker == null) return;
         bool notify = _forcedAttackMonster != null;
         _forcedAttackMonster = null;
+        _forcedAttackAlt = null;
         HideForcedAttackMarker();
         if (_forcedAttackWatch != null) { StopCoroutine(_forcedAttackWatch); _forcedAttackWatch = null; }
         if (notify && !NetworkPrototypeHelper.IsRemoteClient) OnForcedAttackChanged?.Invoke(null);
@@ -136,8 +140,18 @@ public partial class GameManager
         if (_forcedAttackMonster == null || MonsterSlotManager.Instance == null) return null;
         foreach (var s in MonsterSlotManager.Instance.GetAllSlots())
             if (s != null && s.HasMonster() && s.GetMonsterData() == _forcedAttackMonster) return s;
+        return ForcedAltSlot();
+    }
+
+    private MonsterSlot ForcedAltSlot()
+    {
+        if (_forcedAttackAlt == null || MonsterSlotManager.Instance == null) return null;
+        foreach (var s in MonsterSlotManager.Instance.GetAllSlots())
+            if (s != null && s.HasMonster() && s.GetMonsterData() == _forcedAttackAlt) return s;
         return null;
     }
+
+    internal bool IsForcedAttackMonster(CardData m) => m != null && (m == _forcedAttackMonster || m == _forcedAttackAlt);
 
     /// <summary>¿'p' está obligado (Monster Manual) a atacar a otro monstruo antes de hacer otra cosa con sus ataques?</summary>
     internal bool ForcedAttackBlocks(PlayerData p)
@@ -148,9 +162,12 @@ public partial class GameManager
         return ForcedAttackSlot() != null;
     }
 
-    internal bool ForcedAttackBlocksSlot(PlayerData p, MonsterSlot slot) => ForcedAttackBlocks(p) && slot != ForcedAttackSlot();
+    internal bool ForcedAttackBlocksSlot(PlayerData p, MonsterSlot slot) => ForcedAttackBlocks(p) && (slot == null || !IsForcedAttackMonster(slot.GetMonsterData()));
 
-    internal string ForcedAttackHint => _forcedAttackMonster != null ? $"Monster Manual: debes atacar a {_forcedAttackMonster.cardName} este turno" : "";
+    internal string ForcedAttackHint => _forcedAttackMonster == null ? ""
+        : _forcedAttackAlt != null ? $"Boss Rush!: debes atacar a {_forcedAttackMonster.cardName} o a {_forcedAttackAlt.cardName} este turno"
+        : _forcedAttackMonster.mustBeAttackedEachTurn ? $"Krampus: debes atacarlo una vez este turno antes de pasar o atacar otra cosa"
+        : $"Monster Manual: debes atacar a {_forcedAttackMonster.cardName} este turno";
 
     private void ShowForcedAttackMarker()
     {

@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Headless Horseman
+  m_EditorClassIdentifier: 
+  cardId: 748
+  cardName: "Headless Horseman"
+  cardType: 2
+  description: "La primera vez que esto fuera a morir cada turno, previene la muerte. Esto se cura en 2 y gana +1 al dado y -1 de ataque hasta el final del turno."
+  frontSprite: {fileID: 21300000, guid: 7a58c0de0000000000000000000000a2, type: 3}
+  backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
+  isUnique: 1
+  isSingleUse: 1
+  autoAssignBackSprite: 1
+  health: 3
+  diceRequirement: 3
+  attackDamage: 2
+  rewardTreasure: 1
+  rewardSoulsMin: 1
+  rewardSoulsMax: 1
+  preventFirstDeathPerTurn: 1

@@ -494,6 +494,7 @@ public partial class GameManager
             if (disc) { title = "The Curse\n<size=60%>Elige un descarte: su carta de la cima vuelve a la cima de su mazo</size>"; waitText = "está eligiendo un descarte..."; }
             else if (extra == 1) { title = "Mirar un mazo\n<size=60%>Elige un mazo: mira la carta de su cima</size>"; waitText = "está eligiendo un mazo para mirar..."; } // Forever Alone, Fruitcake...
             else if (extra == 3) { title = "Sack Head\n<size=60%>Elige un mazo: mira la carta de su cima</size>"; waitText = "está eligiendo un mazo para mirar (Sack Head)..."; }
+            else if (extra == 5) { title = "Holy Bony\n<size=60%>Puedes elegir un mazo: mira sus 3 cartas de la cima y ponlas en cualquier orden</size>"; waitText = "está eligiendo un mazo para ordenar (Holy Bony)..."; }
             else if (extra == 4) { title = "Smart Fly\n<size=60%>Elige un mazo: mira la carta de su cima</size>"; waitText = "está eligiendo un mazo para mirar (Smart Fly)..."; }
             else if (extra == 2) { title = "Cheese Grater\n<size=60%>Elige un mazo: revela la carta de su cima</size>"; waitText = "está eligiendo un mazo para revelar su cima (Cheese Grater)..."; }
             else { title = "The Curse\n<size=60%>Elige un mazo: su carta de la cima va al descarte</size>"; waitText = "está eligiendo un mazo..."; }
@@ -666,7 +667,7 @@ public partial class GameManager
             waitText = "está eligiendo qué monstruo se ataca (Mom's Eye Shadow)...";
             return;
         }
-        if (setId == ChoiceSetMonster || setId == ChoiceSetMonsterKill || setId == ChoiceSetMonsterManual || setId == ChoiceSetSpiderMod || setId == ChoiceSetD10 || setId == ChoiceSetPeep || setId == ChoiceSetVoidMonster)
+        if (setId == ChoiceSetMonster || setId == ChoiceSetMonsterKill || setId == ChoiceSetMonsterManual || setId == ChoiceSetSpiderMod || setId == ChoiceSetD10 || setId == ChoiceSetPeep || setId == ChoiceSetVoidMonster || setId == ChoiceSetBossRush)
         {
             labels = new string[16]; enabled = new bool[16];
             for (int i = 0; i < 16; i++) { labels[i] = $"Monstruo {i + 1}"; enabled[i] = (extra & (1 << i)) != 0; } // extra: máscara de espacios de monstruo elegibles
@@ -676,6 +677,7 @@ public partial class GameManager
                 : setId == ChoiceSetSpiderMod ? "está decidiendo si reemplaza un monstruo (Spider Mod)..."
                 : setId == ChoiceSetD10 ? "está decidiendo en qué espacio de monstruos poner la carta..."
                 : setId == ChoiceSetPeep ? "está decidiendo dónde poner The Bloat (Peep)..."
+                : setId == ChoiceSetBossRush ? "está eligiendo en qué espacio poner el jefe (Boss Rush!)..."
                 : setId == ChoiceSetVoidMonster ? "está eligiendo qué monstruo poner en el descarte (Void)..." : "está eligiendo un monstruo...";
             return;
         }
@@ -887,7 +889,8 @@ public partial class GameManager
                 {
                     // Elegir un mazo: directamente en el tablero (como Sleight of Hand)
                     string dprompt = rawIds[1] == 1 ? "Elige un mazo para mirar su cima" : rawIds[1] == 2 ? "Cheese Grater: elige un mazo para revelar su cima"
-                        : rawIds[1] == 3 ? "Sack Head: elige un mazo para mirar su cima" : rawIds[1] == 4 ? "Smart Fly: elige un mazo para mirar su cima" : "The Curse: elige un mazo";
+                        : rawIds[1] == 3 ? "Sack Head: elige un mazo para mirar su cima" : rawIds[1] == 4 ? "Smart Fly: elige un mazo para mirar su cima"
+                        : rawIds[1] == 5 ? "Holy Bony: elige un mazo para mirar y ordenar sus 3 cartas de la cima (clic derecho: no mirar)" : "The Curse: elige un mazo";
                     if (!DeckBoardPicker.Begin(dprompt, RequestAnswerCardPick)) RequestAnswerCardPick(-1);
                 }
                 else if (rawIds[0] == ChoiceSetHangedDeck)
@@ -906,7 +909,7 @@ public partial class GameManager
                     string src = rawIds[0] == ChoiceSetDaddyLongLegs ? "Daddy Long Legs" : rawIds[0] == ChoiceSetRubberCement ? "Rubber Cement" : rawIds[0] == ChoiceSetRedCandleHit ? "Red Candle" : rawIds[0] == ChoiceSetWiz ? "The Wiz" : "Bomb Bum";
                     if (!MonsterOrPlayerBoardPicker.Begin($"{src}: elige un monstruo o jugador: recibe 1 de daño", RequestAnswerCardPick, cenabled)) RequestAnswerCardPick(-1);
                 }
-                else if (rawIds[0] == ChoiceSetMonster || rawIds[0] == ChoiceSetMonsterKill || rawIds[0] == ChoiceSetMonsterManual || rawIds[0] == ChoiceSetSpiderMod || rawIds[0] == ChoiceSetD10 || rawIds[0] == ChoiceSetPeep || rawIds[0] == ChoiceSetVoidMonster)
+                else if (rawIds[0] == ChoiceSetMonster || rawIds[0] == ChoiceSetMonsterKill || rawIds[0] == ChoiceSetMonsterManual || rawIds[0] == ChoiceSetSpiderMod || rawIds[0] == ChoiceSetD10 || rawIds[0] == ChoiceSetPeep || rawIds[0] == ChoiceSetVoidMonster || rawIds[0] == ChoiceSetBossRush)
                 {
                     // Bob's Brain / Chaos Card / Monster Manual: elegir el monstruo directamente en el tablero (solo resaltan los elegibles)
                     string mp = rawIds[0] == ChoiceSetMonsterKill ? "Elige un monstruo para matarlo"
@@ -914,6 +917,7 @@ public partial class GameManager
                         : rawIds[0] == ChoiceSetSpiderMod ? "Spider Mod: elige un monstruo para descartarlo y reemplazarlo (clic derecho: no)"
                         : rawIds[0] == ChoiceSetD10 ? "Elige un espacio de monstruos para la carta" /* The D10, Dad's Key, Ouija Board */
                         : rawIds[0] == ChoiceSetPeep ? "Peep: elige el espacio de monstruo donde va The Bloat"
+                        : rawIds[0] == ChoiceSetBossRush ? "Boss Rush!: elige el espacio de monstruos donde va el jefe"
                         : rawIds[0] == ChoiceSetVoidMonster ? "Void: elige un monstruo que no esté siendo atacado para ponerlo en el descarte" : "Elige un monstruo: recibe 1 de daño";
                     if (!MonsterBoardPicker.Begin(mp, RequestAnswerCardPick, cenabled)) RequestAnswerCardPick(-1);
                 }

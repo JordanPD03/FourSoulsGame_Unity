@@ -102,6 +102,18 @@ public class CardData
     public int combatImmuneRollMax = 0;
     public int othersDiceBonus = 0;      // Delirium: +N al dado de los OTROS monstruos
     public int deathReturnDepth = 0;     // Delirium: al morir vuelve al mazo de monstruos como la carta N desde la cima
+    public int attackGainOnAttackRoll = 0;       // Bony: con tiradas de ataque de N, +attackGainOnAttackRollAmount de ataque hasta el final del turno
+    public int attackGainOnAttackRollAmount = 0;
+    public bool curseMustAttack = false;         // Curse of Blood Lust: debes atacar en tu turno si eres capaz
+    public bool rollAtOneHealth = false;         // Globin: cada vez que llega a 1♥, el activo tira (1-4 recibe 1 de daño, 5-6 se cura en 2)
+    public bool rollWhenActiveDamages = false;
+    public bool preventFirstDeathPerTurn = false;  // Headless Horseman: la primera vez que fuera a morir cada turno, previene la muerte (+cura 2, +1 dado, -1 ataque)
+    public bool damageActiveChoosesHit = false;
+    public int combatDamageHitsOtherMonsters = 0;  // Roundy: cada vez que causa daño de combate, N de daño a cada otro monstruo
+    public bool combatDamageRollSideHit = false;   // Monstro II: cada vez que causa daño de combate, el activo tira (1-3 derecha, 4-6 izquierda)
+    public bool soulGainMostSoulsWins = false;     // Mom's Heart!: quien gana esta alma elige al jugador con más almas; ese gana
+    public bool mustBeAttackedEachTurn = false;
+    public int damageHitsNonActive = 0;            // Tumor: cada vez que recibe daño, N de daño a cada jugador no activo    // Krampus: el jugador activo debe atacarlo una vez cada turno si es capaz    // Isaac!: cada vez que recibe daño, el activo elige un jugador vivo y esto le causa 1 de daño   // Dingle: cada vez que el activo le causa daño, el activo tira (1-2 recibe 1, 3-4 cada jugador 1, 5-6 Dingle 1)
     public int attackGainOnDamage = 0;   // Dark One: +N de ataque hasta el final del turno cada vez que recibe daño
     public int mirrorDamageSeat = 0;     // Evil Twin (-1: a la izquierda del activo = anterior) / Dople (+1: a la derecha = siguiente): el daño que recibe también lo recibe ese jugador
     public int lowHealthAttackBonus = 0;     // Gemini: +N de ataque mientras esté a 1 de vida
@@ -227,6 +239,18 @@ public class CardData
         to.othersDiceBonus = from.othersDiceBonus;
         to.deathReturnDepth = from.deathReturnDepth;
         to.attackGainOnDamage = from.attackGainOnDamage;
+        to.attackGainOnAttackRoll = from.attackGainOnAttackRoll;
+        to.attackGainOnAttackRollAmount = from.attackGainOnAttackRollAmount;
+        to.curseMustAttack = from.curseMustAttack;
+        to.rollAtOneHealth = from.rollAtOneHealth;
+        to.rollWhenActiveDamages = from.rollWhenActiveDamages;
+        to.preventFirstDeathPerTurn = from.preventFirstDeathPerTurn;
+        to.damageActiveChoosesHit = from.damageActiveChoosesHit;
+        to.combatDamageHitsOtherMonsters = from.combatDamageHitsOtherMonsters;
+        to.combatDamageRollSideHit = from.combatDamageRollSideHit;
+        to.soulGainMostSoulsWins = from.soulGainMostSoulsWins;
+        to.mustBeAttackedEachTurn = from.mustBeAttackedEachTurn;
+        to.damageHitsNonActive = from.damageHitsNonActive;
         to.mirrorDamageSeat = from.mirrorDamageSeat;
         to.doubleRewardOnAttackRoll = from.doubleRewardOnAttackRoll;
         to.combatHitNextAttackMod = from.combatHitNextAttackMod;

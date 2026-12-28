@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using DG.Tweening;
 
 /// <summary>
 /// Muestra un temporizador de turno (mm:ss) y un icono de reloj.
@@ -27,6 +28,71 @@ public class TurnTimerUI : MonoBehaviour
 
     private float lastRemaining = 0f;
     private float lastTotal = 0f;
+
+    // ===== Ventana de respuesta de la cadena =====
+    // Mientras está abierta, el reloj muestra su cuenta atrás (segundos:centésimas) en rojo parpadeante y da un saltito cada segundo.
+    private bool _chainMode;
+    private int _chainLastSecond = -1;
+    private Vector2 _textBasePos;
+    private bool _textBaseSaved;
+    private static readonly Color ChainRed = new Color(1f, 0.18f, 0.18f);
+    private static readonly Color ChainRedDim = new Color(0.55f, 0.05f, 0.05f);
+
+    private void LateUpdate()
+    {
+        if (timerText == null || useExternalMode) { if (_chainMode) ExitChainMode(); return; }
+        var gm = GameManager.Instance;
+        var chain = gm != null ? gm.Chain : null;
+        bool open = chain != null && chain.IsWindowOpen && chain.WindowRemaining > 0f && chain.WindowRemaining < 3600f; // sin límite: no hay cuenta atrás que mostrar
+        if (!open) { if (_chainMode) ExitChainMode(); return; }
+        if (!_chainMode) EnterChainMode();
+        float rem = chain.WindowRemaining;
+        int secs = Mathf.FloorToInt(rem);
+        int cents = Mathf.Clamp(Mathf.FloorToInt((rem - secs) * 100f), 0, 99);
+        timerText.text = $"{secs:00}:{cents:00}";
+        // Parpadeo rojo
+        float k = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 4f);
+        timerText.color = Color.Lerp(ChainRedDim, ChainRed, k);
+        // Saltito cada vez que pasa un segundo
+        if (secs != _chainLastSecond)
+        {
+            if (_chainLastSecond >= 0) Jump();
+            _chainLastSecond = secs;
+        }
+    }
+
+    private void EnterChainMode()
+    {
+        _chainMode = true;
+        _chainLastSecond = -1;
+        var rt = timerText.rectTransform;
+        if (!_textBaseSaved) { _textBasePos = rt.anchoredPosition; _textBaseSaved = true; }
+        if (!timerText.gameObject.activeSelf) timerText.gameObject.SetActive(true);
+    }
+
+    private void ExitChainMode()
+    {
+        _chainMode = false;
+        _chainLastSecond = -1;
+        if (timerText == null) return;
+        var rt = timerText.rectTransform;
+        rt.DOKill();
+        if (_textBaseSaved) rt.anchoredPosition = _textBasePos;
+        rt.localScale = Vector3.one;
+        if (useExternalMode) ExternalUpdate(lastRemaining, lastTotal);
+        else HandleTimerUpdated(lastRemaining, lastTotal); // vuelve el reloj del turno
+    }
+
+    private void Jump()
+    {
+        var rt = timerText.rectTransform;
+        rt.DOKill();
+        if (_textBaseSaved) rt.anchoredPosition = _textBasePos;
+        rt.localScale = Vector3.one;
+        float h = Mathf.Max(6f, rt.rect.height * 0.18f);
+        rt.DOPunchAnchorPos(new Vector2(0f, h), 0.28f, 1, 0f).SetUpdate(true);
+        rt.DOPunchScale(Vector3.one * 0.12f, 0.28f, 1, 0f).SetUpdate(true);
+    }
 
     private void OnEnable()
     {
@@ -88,8 +154,8 @@ public class TurnTimerUI : MonoBehaviour
         lastRemaining = remaining;
         lastTotal = total;
 
-        if (timerText == null)
-            return;
+        if (timerText == null || _chainMode)
+            return; // durante la ventana de la cadena manda su cuenta atrás (se restaura al cerrarse)
 
         // Mostrar u ocultar según configuración
         if (hideWhenNoTimer)

@@ -88,7 +88,7 @@ public partial class GameManager
         int idleFrames = 0;
         while (idleFrames < 3) // sin límite de tiempo (pruebas)
         {
-            bool busy = Chain.IsRunning || Chain.IsResolving || IsCardDecisionOpen || _rollsInFlight > 0 || (waitSpecials && _specialsInProgress > 0);
+            bool busy = Chain.IsRunning || Chain.IsResolving || IsCardDecisionOpen || _rollsInFlight > 0 || _bossRushActive > 0 || (waitSpecials && _specialsInProgress > 0); // Boss Rush!: el evento sale de su espacio al terminar
             idleFrames = busy ? 0 : idleFrames + 1;
             yield return null;
         }
@@ -117,7 +117,7 @@ public partial class GameManager
         {
             if (overlay) slot.RemoveTopMonsterOnly(); else slot.ClearMonster();
         }
-        if (card.monsterKind == MonsterKind.Event || !AnyHolds(card)) DiscardMonster(card, slot != null ? slot.transform.position : Vector3.zero);
+        if (card.monsterKind == MonsterKind.Event ? !ConsumeEventBecameSoul(card) : !AnyHolds(card)) DiscardMonster(card, slot != null ? slot.transform.position : Vector3.zero);
         if (slot != null) NotifyMonsterSlotContentChanged(slot);
         if (slot != null && !slot.HasMonster() && MonsterSlotManager.Instance != null)
         {

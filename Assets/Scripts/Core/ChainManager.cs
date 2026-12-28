@@ -77,7 +77,7 @@ public class ChainManager
     /// pasan (botón Pasar). Este valor es solo un tope de seguridad por si alguien se desconecta o
     /// se queda sin responder, para no trabar la partida.
     /// </summary>
-    public const float WindowSeconds = GameClock.NoLimit; // sin tiempo: se cierra cuando todos pasan
+    public const float WindowSeconds = 10f; // 10 s para responder (se reinicia con cada eslabón; se cierra antes si todos pasan). El reloj del turno la muestra
     public const float PauseBetweenLinks = 2.4f; // da tiempo a la animación de cada eslabón en ChainUI (brillo + salida)
 
     private readonly List<ChainLink> _links = new List<ChainLink>();

@@ -72,6 +72,38 @@ public static class CardDealFx
     public const float UndealTime = TravelTime + 2f * FlipHalf;
 
     /// <summary>
+    /// Boss Rush!: una copia de la carta aparece boca abajo sobre el mazo y se da vuelta ahí mismo (queda boca arriba encima del mazo).
+    /// Devuelve el objeto para quitarlo después (null si no se encuentra el mazo).
+    /// </summary>
+    public static GameObject RevealOnDeck(DeckType deck, Sprite front)
+    {
+        if (deck != DeckType.Monster || front == null) return null;
+        var m = Object.FindAnyObjectByType<MonsterDeckUI>();
+        var dr = m != null ? m.deckRenderer : null;
+        if (dr == null) return null;
+        Sprite back = BackSprite(deck);
+        float height = dr.bounds.size.y;
+        if (height <= 0.0001f) return null;
+        var go = new GameObject("MonsterDeckReveal");
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sortingLayerID = dr.sortingLayerID;
+        sr.sortingOrder = dr.sortingOrder + 60;
+        go.transform.position = dr.bounds.center;
+        go.transform.rotation = dr.transform.rotation;
+        float sFront = height / Mathf.Max(0.0001f, front.bounds.size.y);
+        if (back == null) { sr.sprite = front; go.transform.localScale = new Vector3(sFront, sFront, 1f); return go; }
+        float sBack = height / Mathf.Max(0.0001f, back.bounds.size.y);
+        sr.sprite = back;
+        go.transform.localScale = new Vector3(sBack, sBack, 1f);
+        var seq = DOTween.Sequence().SetLink(go);
+        seq.Append(go.transform.DOScaleX(0f, FlipHalf).SetEase(Ease.InQuad));
+        seq.AppendCallback(() => { if (sr != null) sr.sprite = front; if (go != null) go.transform.localScale = new Vector3(0f, sFront, 1f); });
+        seq.Append(go.transform.DOScaleX(sFront, FlipHalf).SetEase(Ease.OutQuad));
+        seq.Append(go.transform.DOPunchScale(new Vector3(sFront, sFront, 0f) * 0.08f, 0.2f, 8, 0.9f));
+        return go;
+    }
+
+    /// <summary>
     /// 'card' ya está colocado en su posición/escala final con su cara puesta. Se oculta, y una copia boca abajo (dorso del mazo
     /// 'deck') viaja desde el mazo hasta ahí; al llegar se da vuelta y en la mitad del giro aparece la carta real, que termina el giro.
     /// La carta real nunca se mueve ni cambia de sprite (así no se rompe su tamaño, su collider ni lo que otros scripts le hagan).
