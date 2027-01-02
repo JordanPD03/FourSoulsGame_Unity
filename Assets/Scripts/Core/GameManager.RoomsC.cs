@@ -148,7 +148,7 @@ public partial class GameManager
         if (mgr == null) return;
         foreach (var slot in new List<MonsterSlot>(mgr.GetAllSlots()))
         {
-            if (slot == null || slot.IsRoomSlot || (isInCombat && slot == combatSlot)) continue; // Gus no sale de su espacio
+            if (slot == null || slot.IsSpecialSlot || (isInCombat && slot == combatSlot)) continue; // Gus no sale de su espacio
             for (int guard = 0; guard < 12 && slot.HasMonster(); guard++)
             {
                 var m = slot.GetMonsterData();

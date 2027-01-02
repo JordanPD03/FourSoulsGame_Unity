@@ -38,6 +38,7 @@ public class GameAudioHooks : MonoBehaviour
 
     private readonly Dictionary<int, Status> _status = new Dictionary<int, Status>();
     private float _nextPoll, _quietUntil;
+    private bool _turnsStarted; // hasta el primer turno (reparto de personajes, objetos iniciales) los cambios de estadísticas no suenan
 
     private static Status Read(PlayerData p)
     {
@@ -79,7 +80,7 @@ public class GameAudioHooks : MonoBehaviour
             var now = Read(p);
             if (!_status.TryGetValue(p.playerId, out var was)) { _status[p.playerId] = now; continue; }
             _status[p.playerId] = now;
-            if (Time.unscaledTime < _quietUntil) continue;
+            if (Time.unscaledTime < _quietUntil || !_turnsStarted) continue; // preparación (personajes, objeto de Eden...): sin sonidos de bufo
             // temporales: suben por encima de 0 = bufo; bajan por debajo de 0 = debufo
             if (now.roll > was.roll && now.roll > 0 || now.rollBuffs > was.rollBuffs && now.rollBuffs > 0) up = true;
             if (now.roll < was.roll && now.roll < 0 || now.rollBuffs < was.rollBuffs && now.rollBuffs < 0) down = true;
@@ -177,6 +178,7 @@ public class GameAudioHooks : MonoBehaviour
     private void OnTurn(int index)
     {
         _quietUntil = Time.unscaledTime + 1.5f; // al cambiar de turno se reinician los bufos del turno: eso no suena
+        _turnsStarted = true;
         foreach (var q in _gm.GetAllPlayers()) // primeros valores conocidos: desde aquí cada cambio suena
         {
             if (q == null) continue;
@@ -195,6 +197,7 @@ public class GameAudioHooks : MonoBehaviour
         if (!had || before == hp) return;
         if (hp < before)
         {
+            if (_gm != null && _gm.MaxHealthClampFrame == Time.frameCount) return; // terminó un bufo de vida (The Lovers...): no es daño
             if (ExplosiveSourceNow()) PlayExplosion();
             if (hp > 0) AudioManager.Play("Hurt_grunt", 1f, 0.03f, 0.1f); // a 0 suena la muerte (OnDied)
         }

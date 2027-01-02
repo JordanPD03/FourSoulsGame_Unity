@@ -58,7 +58,7 @@ public partial class GameManager
     }
 
     /// <summary>Maggy's Blessing: +1 de vida máxima a cada jugador (se suma en ReconcilePassiveMaxHealth, en todos los procesos).</summary>
-    private int RoomMaxHealthBonusOf(PlayerData p) =>
+    internal int RoomMaxHealthBonusOf(PlayerData p) =>
         p != null && currentRoom != null && currentRoom.roomPassive == RoomPassive.MaggysBlessing ? 1 : 0;
 
     private bool _meekGranted; // Might for the Meek: el ataque adicional de este turno ya se dio
@@ -105,7 +105,7 @@ public partial class GameManager
         _roomHpInPlay.Clear();
         foreach (var slot in mgr.GetAllSlots())
         {
-            if (slot == null || slot.IsRoomSlot) continue;
+            if (slot == null || slot.IsSpecialSlot) continue;
             int from = _roomHpInPlay.Count;
             slot.CollectMonsterData(_roomHpInPlay);
             bool changed = false;
@@ -295,12 +295,10 @@ public partial class GameManager
         });
     }
 
-    /// <summary>Planetarium: al inicio del turno, el jugador activo puede ganar +1 tesoro.</summary>
+    /// <summary>Planetarium: al inicio del turno, el jugador activo gana +1 tesoro.</summary>
     internal void BeginPlanetarium(PlayerData p)
     {
         if (NetworkPrototypeHelper.IsRemoteClient || p == null) return;
-        var room = currentRoom;
-        if (room == null) { GrantTreasuresStaggered(p, 1); return; }
-        BeginCardDecision(p, room, yes => { if (yes) GrantTreasuresStaggered(p, 1); }, KindPlanetarium);
+        GrantTreasuresStaggered(p, 1); // siempre gana el tesoro (ya no se pregunta)
     }
 }

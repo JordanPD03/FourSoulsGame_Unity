@@ -4,9 +4,9 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Menú de pausa de la partida (ESC): Reanudar · Opciones · [host] Guardar · [host] Pausar/Reanudar partida (también F11) · Salir al menú
+/// Menú de pausa de la partida (ESC): Reanudar · Opciones · [host] Guardar · [host] Pausar/Reanudar partida (también P, configurable) · Salir al menú
 /// (con confirmación). También muestra el aviso de partida en pausa / esperando a un jugador desconectado y el estado de la carga
-/// de un guardado. Abrir el menú NO pausa la partida: eso solo lo hace el host (F11 o el botón).
+/// de un guardado. Abrir el menú NO pausa la partida: eso solo lo hace el host (P o el botón).
 /// Se crea solo en la escena de la partida.
 /// </summary>
 [DefaultExecutionOrder(-500)] // lee ESC antes que el resto (para saber si había otra ventana abierta que lo use)
@@ -18,12 +18,15 @@ public class PauseMenuUI : MonoBehaviour
 
     private TMP_FontAsset _font;
     private Material _outline;
-    private RectTransform _blocker, _menu, _main, _options, _confirm;
+    private RectTransform _blocker, _menu, _main, _options, _confirm, _controls;
+    private ResolutionCombo _resCombo;
+    private float _fsLabelHoldUntil;
     private TMP_Text _blockerText, _saveLabel, _pauseLabel, _saveStatus, _confirmText, _fullscreenLabel;
     private GameObject _saveBtn, _pauseBtn;
     private Camera _maskedCam;
     private int _savedMask;
     private float _saveStatusUntil;
+    private RectTransform _panel; // el cuadro: más ancho en Opciones / Controles (las filas no quedan justas)
     private bool? _lastCanSave;
     private RectTransform _seatRow;
     private string _shownSeats;
@@ -95,6 +98,7 @@ public class PauseMenuUI : MonoBehaviour
         var panel = NewRect("Panel", _menu, typeof(CanvasRenderer), typeof(Image));
         panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 0.5f);
         panel.sizeDelta = new Vector2(720f, 760f);
+        _panel = panel;
         panel.GetComponent<Image>().color = new Color(0.05f, 0.04f, 0.04f, 0.92f);
 
         _main = NewRect("Main", panel); Stretch(_main);
@@ -114,14 +118,28 @@ public class PauseMenuUI : MonoBehaviour
         _options = NewRect("Options", panel); Stretch(_options);
         var ot = NewText(_options, "OPCIONES", 64f);
         Place(ot.rectTransform, 0.9f, 640f, 90f);
-        _fullscreenLabel = AddOption(_options, FullscreenText(Screen.fullScreen), 0.74f, () =>
+        _fullscreenLabel = AddOption(_options, FullscreenText(Screen.fullScreen), 0.77f, () =>
         {
-            Screen.fullScreen = !Screen.fullScreen;
-            _fullscreenLabel.text = FullscreenText(!Screen.fullScreen); // se aplica al terminar el frame
-        }, 640f);
-        AddVolumeRow(_options, "Música", 0.6f, AudioManager.MusicVolume, AudioManager.SetMusicVolume);
-        AddVolumeRow(_options, "Efectos", 0.43f, AudioManager.SfxVolume, AudioManager.SetSfxVolume);
-        AddOption(_options, "Volver", 0.18f, () => Show(_main));
+            bool on = !Screen.fullScreen;
+            ScreenSettings.SetFullscreen(on); // ventana: con la resolución elegida (no del tamaño del monitor)
+            _fullscreenLabel.text = FullscreenText(on); // se aplica al terminar el frame
+            _fsLabelHoldUntil = Time.unscaledTime + 0.4f;
+            DOVirtual.DelayedCall(0.15f, () => { if (_resCombo != null) _resCombo.Refresh(); }).SetUpdate(true);
+        }, 660f);
+        _resCombo = ResolutionCombo.Create(_options, new Vector2(0.5f, 0.675f), new Vector2(350f, 64f), _font, _outline, 42f, 48f);
+        AddVolumeRow(_options, "Música", 0.56f, AudioManager.MusicVolume, AudioManager.SetMusicVolume);
+        AddVolumeRow(_options, "Efectos", 0.41f, AudioManager.SfxVolume, AudioManager.SetSfxVolume);
+        AddOption(_options, "Controles", 0.26f, () => Show(_controls));
+        AddOption(_options, "Volver", 0.14f, () => Show(_main));
+
+        // Controles: tabla Acción — Tecla (clic en una fila → "Presione una tecla para asignar")
+        _controls = NewRect("Controls", panel); Stretch(_controls);
+        var ct = NewText(_controls, "CONTROLES", 64f);
+        Place(ct.rectTransform, 0.9f, 640f, 90f);
+        var controls = ControlsTable.Create(_controls, new Vector2(0.5f, 0.3f), new Vector2(0.5f, 0.82f), 680f, _font, _outline, 30f);
+        AddOption(_controls, "Restablecer", 0.22f, () => controls.ResetDefaults(), 460f);
+        AddOption(_controls, "Volver", 0.1f, () => Show(_options));
+        _controls.gameObject.SetActive(false);
 
         _confirm = NewRect("Confirm", panel, typeof(CanvasRenderer), typeof(Image)); Stretch(_confirm);
         _confirm.GetComponent<Image>().color = new Color(0.05f, 0.04f, 0.04f, 1f);
@@ -198,7 +216,14 @@ public class PauseMenuUI : MonoBehaviour
     {
         if (!_built) { TryBuild(); if (!_built) return; }
 
-        if (Input.GetKeyDown(KeyCode.F11) && NetworkGameBridge.IsLocalHost && !ChatUI.IsTyping) NetworkGameBridge.RequestTogglePause();
+        if (KeyBindings.Down(KeyBindings.Action.Pause) && NetworkGameBridge.IsLocalHost && !ChatUI.IsTyping) NetworkGameBridge.RequestTogglePause();
+        // Pantalla completa cambiada con su tecla: el texto de Opciones se mantiene al día
+        if (IsOpen && _options.gameObject.activeSelf && Time.unscaledTime > _fsLabelHoldUntil)
+        {
+            var fs = FullscreenText(Screen.fullScreen);
+            if (_fullscreenLabel.text != fs) { _fullscreenLabel.text = fs; if (_resCombo != null) _resCombo.Refresh(); }
+        }
+        if (KeyBindings.Capturing || ControlsTable.EscConsumedThisFrame) return; // esperando la tecla a asignar: ESC es para cancelar
 
         if (NoticeOpen) return; // solo se cierra con "Aceptar"
 
@@ -206,7 +231,8 @@ public class PauseMenuUI : MonoBehaviour
         {
             if (IsOpen)
             {
-                if (_confirm.gameObject.activeSelf || _options.gameObject.activeSelf) Show(_main);
+                if (_controls.gameObject.activeSelf) Show(_options);
+                else if (_confirm.gameObject.activeSelf || _options.gameObject.activeSelf) Show(_main);
                 else Close();
             }
             else if (ChatUI.EscPressed() && !OtherWindowUsesEsc()) Open();
@@ -270,7 +296,7 @@ public class PauseMenuUI : MonoBehaviour
         else if (NetworkGameBridge.HostPaused)
         {
             text = "PARTIDA EN PAUSA";
-            text += NetworkGameBridge.IsLocalHost ? "\n<size=60%><color=#bbbbbb>F11 para reanudar</color></size>" : "\n<size=60%><color=#bbbbbb>El host la reanudará</color></size>";
+            text += NetworkGameBridge.IsLocalHost ? $"\n<size=60%><color=#bbbbbb>{KeyBindings.KeyName(KeyBindings.Get(KeyBindings.Action.Pause))} para reanudar</color></size>" : "\n<size=60%><color=#bbbbbb>El host la reanudará</color></size>";
         }
         bool show = text != null;
         if (_blocker.gameObject.activeSelf != show) _blocker.gameObject.SetActive(show);
@@ -352,7 +378,7 @@ public class PauseMenuUI : MonoBehaviour
             if (hover != null) { hover.ResetVisual(); hover.enabled = canSave; }
             _saveLabel.color = canSave ? Color.white : new Color(0.5f, 0.5f, 0.5f);
         }
-        if (Time.unscaledTime > _saveStatusUntil) _saveStatus.text = canSave ? "" : "Termina las acciones pendientes para guardar";
+        if (Time.unscaledTime > _saveStatusUntil) _saveStatus.text = ""; // sin texto: el botón bloqueado ya lo indica
         _pauseLabel.text = NetworkGameBridge.HostPaused ? "Reanudar partida" : "Pausar partida";
     }
 
@@ -381,7 +407,9 @@ public class PauseMenuUI : MonoBehaviour
     {
         _main.gameObject.SetActive(which == _main);
         _options.gameObject.SetActive(which == _options);
+        _controls.gameObject.SetActive(which == _controls);
         _confirm.gameObject.SetActive(which == _confirm);
+        if (_panel != null) _panel.sizeDelta = new Vector2(which == _options || which == _controls ? 940f : 720f, 760f);
         foreach (var h in _menu.GetComponentsInChildren<MenuOptionHover>(true)) h.ResetVisual();
         if (which == _options) _fullscreenLabel.text = FullscreenText(Screen.fullScreen);
     }

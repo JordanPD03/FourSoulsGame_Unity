@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: The Revenant
+  m_EditorClassIdentifier: 
+  cardId: 2109
+  cardName: "The Revenant"
+  cardType: 2
+  description: "Este objeto puede ser atacado. Cuando llegue a 0 de vida, el jugador que lo atacaba gana su recompensa, luego se voltea. Ese jugador puede atacar una vez adicional en este turno. Recompensa: lootea 2."
+  frontSprite: {fileID: 21300000, guid: ae444e685d6423448a4f13e165966b43, type: 3}
+  backSprite: {fileID: 21300000, guid: cabf475ed8f3ea3469de5ae8820885d4, type: 3}
+  health: 2
+  diceRequirement: 3
+  attackDamage: 2
+  rewardLootCards: 2
+  isUnique: 1
+  autoAssignBackSprite: 1

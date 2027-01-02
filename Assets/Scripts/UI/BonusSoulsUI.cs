@@ -17,7 +17,11 @@ public class BonusSoulsUI : MonoBehaviour
     private RectTransform _button, _panelRoot, _cardsRow, _box;
     private CanvasGroup _group;
     private TextMeshProUGUI _count;
+    private Image _newDot;   // punto verde: subió el contador de un alma y el jugador todavía no abrió el menú
+    private bool _unseen;
     private bool _open;
+    /// <summary>¿Hay contadores nuevos en alguna alma que este jugador aún no miró? (punto verde también en la hamburguesa)</summary>
+    public bool HasUnseen => _unseen && !_open;
     private bool _dirty = true;
     private static readonly Vector2 CornerPos = new Vector2(26f + 46f, -26f - 46f);
     private static readonly Vector2 BelowChainPos = new Vector2(26f + 46f, -130f - 46f);
@@ -37,13 +41,21 @@ public class BonusSoulsUI : MonoBehaviour
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
-        if (GameManager.Instance != null) GameManager.Instance.OnBonusSoulsChanged -= MarkDirty;
+        if (GameManager.Instance != null) { GameManager.Instance.OnBonusSoulsChanged -= MarkDirty; GameManager.Instance.OnBonusSoulCounterChanged -= OnCounterChanged; }
+    }
+
+    private void OnCounterChanged(int index, int value)
+    {
+        if (_open) return; // lo está viendo: la fila se reconstruye sola
+        _unseen = true;
+        if (_newDot != null) { _newDot.transform.DOKill(true); _newDot.transform.DOPunchScale(Vector3.one * 0.5f, 0.4f, 6, 0.6f).SetUpdate(true); }
+        PunchButton();
     }
 
     private void Start()
     {
         Build();
-        if (GameManager.Instance != null) GameManager.Instance.OnBonusSoulsChanged += MarkDirty;
+        if (GameManager.Instance != null) { GameManager.Instance.OnBonusSoulsChanged += MarkDirty; GameManager.Instance.OnBonusSoulCounterChanged += OnCounterChanged; }
     }
 
     private void MarkDirty() { _dirty = true; }
@@ -60,6 +72,7 @@ public class BonusSoulsUI : MonoBehaviour
         // En la esquina; si aparece el botón de la cadena (que usa la esquina), se corre debajo de él
         Vector2 pos = ChainUI.Instance != null && ChainUI.Instance.ToggleVisible ? BelowChainPos : CornerPos;
         if (!HudMenuUI.IsDocked(_button) && (_button.anchoredPosition - pos).sqrMagnitude > 0.5f) _button.anchoredPosition = Vector2.Lerp(_button.anchoredPosition, pos, Mathf.Clamp01(Time.unscaledDeltaTime * 14f));
+        if (_newDot != null && _newDot.gameObject.activeSelf != HasUnseen) _newDot.gameObject.SetActive(HasUnseen);
         if (_dirty && gm != null)
         {
             _dirty = false;
@@ -136,6 +149,17 @@ public class BonusSoulsUI : MonoBehaviour
         _count = NewText(badge, "Count", 26f, Color.white);
         Stretch(_count.rectTransform);
 
+        // Punto verde (arriba a la derecha): hay contadores nuevos sin mirar
+        var nd = NewRect("NewDot", _button, typeof(CanvasRenderer), typeof(Image));
+        nd.anchorMin = nd.anchorMax = new Vector2(1f, 1f);
+        nd.anchoredPosition = new Vector2(-12f, -12f);
+        nd.sizeDelta = new Vector2(24f, 24f);
+        _newDot = nd.GetComponent<Image>();
+        _newDot.sprite = PlayerBoardDisplay.GetCounterCircleSprite();
+        _newDot.color = new Color(0.25f, 0.9f, 0.3f, 1f);
+        _newDot.raycastTarget = false;
+        _newDot.gameObject.SetActive(false);
+
         // Panel: fondo oscuro de pantalla completa (clic = cerrar) + caja centrada con las almas
         var rootGO = new GameObject("BonusSoulsPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
         _panelRoot = rootGO.GetComponent<RectTransform>();
@@ -191,7 +215,7 @@ public class BonusSoulsUI : MonoBehaviour
             if (_open && (_panelRoot == null || !_panelRoot.gameObject.activeSelf)) _open = false;
             if (_button == null || !_button.gameObject.activeSelf)
             {
-                if (Input.GetKeyDown(KeyCode.Tab)) Debug.Log("[BonusSouls][DIAG] Tab ignorado: el botón de las almas no está activo");
+                if (KeyBindings.Down(KeyBindings.Action.BonusSouls)) Debug.Log("[BonusSouls][DIAG] Tecla de almas ignorada: el botón de las almas no está activo");
                 return;
             }
             _heldOpen = true;
@@ -214,6 +238,7 @@ public class BonusSoulsUI : MonoBehaviour
         _box.DOKill();
         if (open)
         {
+            _unseen = false; // entró al menú: ya vio los contadores
             _panelRoot.gameObject.SetActive(true);
             _panelRoot.SetAsLastSibling();
             if (!HudMenuUI.IsDocked(_button)) _button.SetAsLastSibling();
@@ -283,10 +308,42 @@ public class BonusSoulsUI : MonoBehaviour
                 if (CardPreviewUI.Instance != null) { CardPreviewUI.Instance.ShowCardData(card, won); CardPreviewUI.Instance.EnsureAbove(_panelRoot); }
             });
 
+            if (GameManager.BonusSoulUsesCounters(card)) AddCounterPips(col, card, won);
+
             var label = NewText(col, "State", 26f, won ? new Color(1f, 0.8f, 0.35f) : new Color(0.6f, 0.9f, 1f));
             label.text = won ? $"Ganada por {winner.playerName}" : "Disponible";
             label.gameObject.AddComponent<LayoutElement>().preferredHeight = 34f;
         }
+    }
+
+    /// <summary>Fila de contadores debajo de la carta (Soul of Pride / Lust / Wrath): un círculo por contador necesario, llenos los puestos.</summary>
+    private static void AddCounterPips(Transform col, CardData card, bool won)
+    {
+        int max = Mathf.Max(1, card.bonusSoulThreshold);
+        int have = Mathf.Clamp(card.counters, 0, max);
+        var row = NewRect("Counters", col, typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+        row.GetComponent<LayoutElement>().preferredHeight = 34f;
+        var h = row.GetComponent<HorizontalLayoutGroup>();
+        h.spacing = 8f;
+        h.childAlignment = TextAnchor.MiddleCenter;
+        h.childControlWidth = h.childControlHeight = true;
+        h.childForceExpandWidth = h.childForceExpandHeight = false;
+        var circle = PlayerBoardDisplay.GetCounterCircleSprite();
+        for (int k = 0; k < max; k++)
+        {
+            var pip = NewRect("Pip" + k, row, typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
+            var ple = pip.GetComponent<LayoutElement>();
+            ple.preferredWidth = ple.preferredHeight = 26f;
+            var img = pip.GetComponent<Image>();
+            img.sprite = circle;
+            img.raycastTarget = false;
+            bool on = k < have;
+            img.color = on ? (won ? new Color(0.55f, 0.55f, 0.55f, 1f) : new Color(0.25f, 0.9f, 0.3f, 1f)) : new Color(1f, 1f, 1f, 0.18f);
+        }
+        var txt = NewText(row, "Count", 24f, Color.white);
+        txt.text = $"{have}/{max}";
+        var tle = txt.gameObject.AddComponent<LayoutElement>();
+        tle.preferredWidth = 56f; tle.preferredHeight = 30f;
     }
 
     private static Sprite FindSoulIcon()

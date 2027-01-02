@@ -8,7 +8,7 @@ public class RechargeSelfEffect : CardEffect
     protected override void ExecuteInternal(PlayerData player, CardData card, GameManager gameManager, TargetSelection target)
     {
         if (player == null || gameManager == null) return;
-        gameManager.RechargeItemCard(player, card);
+        gameManager.RechargeSelf(player, card); // también Spindown Dice (solo su propio efecto lo recarga)
     }
 
     public override string GetDescription() => "Recarga este objeto";

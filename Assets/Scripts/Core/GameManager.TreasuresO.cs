@@ -120,7 +120,7 @@ public partial class GameManager
     {
         if (source == null || NetworkPrototypeHelper.IsRemoteClient) return;
         CardData item = null;
-        foreach (var c in source.passiveItems) if (c != null && c.cardName == "Head of the Keeper") { item = c; break; }
+        foreach (var c in source.passiveItems) if (c != null && !c.silenced && c.cardName == "Head of the Keeper") { item = c; break; }
         if (item == null) return;
         var link = new ChainLink { kind = ChainLinkKind.Trigger, owner = source, card = item, label = $"Head of the Keeper: gana {coins}¢ ({why})" };
         link.resolve = () => { ChangePlayerCoins(source, coins); return true; };
@@ -144,10 +144,18 @@ public partial class GameManager
     /// <summary>Guppy's Eye: 'viewer' puede ver la mano de los demás jugadores cuando quiera (sin avisar a nadie).</summary>
     public bool HasGuppysEye(PlayerData viewer) => HasItemNamed(viewer, "Guppy's Eye");
 
-    /// <summary>Servidor: cartas de la mano de 'target' para quien tiene Guppy's Eye (null si no puede).</summary>
+    /// <summary>Guppy's Eye: "todos los otros jugadores juegan con sus manos reveladas". La mano de 'target' está revelada si OTRO jugador controla Guppy's Eye (la del dueño no).</summary>
+    public bool HandRevealedByGuppysEye(PlayerData target)
+    {
+        if (target == null || players == null) return false;
+        foreach (var p in players) if (p != null && p != target && HasGuppysEye(p)) return true;
+        return false;
+    }
+
+    /// <summary>Servidor: cartas de la mano de 'target' si está revelada por Guppy's Eye (cualquier otro jugador puede verla; null si no).</summary>
     internal List<CardData> GuppysEyeHand(PlayerData viewer, PlayerData target)
     {
-        if (viewer == null || target == null || viewer == target || !HasGuppysEye(viewer)) return null;
+        if (viewer == null || target == null || viewer == target || !HandRevealedByGuppysEye(target)) return null;
         return new List<CardData>(target.hand);
     }
 

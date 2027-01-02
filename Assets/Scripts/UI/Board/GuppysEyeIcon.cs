@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Guppy's Eye: ojo (el mismo de There's Options) encima de la carta de personaje de cada OTRO jugador,
-/// visible solo en la pantalla de quien tiene Guppy's Eye. Al pulsarlo muestra la mano de ese jugador en un panel.
+/// cuya mano está revelada (la de todos menos el dueño del objeto), en la pantalla de cualquier otro jugador. Al pulsarlo muestra esa mano en un panel.
 /// No avisa a nadie (ni chat ni mensajes) y no entra en la cadena.
 /// </summary>
 public class GuppysEyeIcon : MonoBehaviour
@@ -38,7 +38,7 @@ public class GuppysEyeIcon : MonoBehaviour
         var target = _board != null ? _board.BoundPlayerForSouls : null;
         var me = gm != null ? LocalPlayer(gm) : null;
         bool show = gm != null && _card != null && _card.enabled && _sr.sprite != null && target != null && me != null && me != target
-                    && gm.HasGuppysEye(me) && !gm.IsGameOver && !CardPreviewUI.BoardInputLocked;
+                    && gm.HandRevealedByGuppysEye(target) && !gm.IsGameOver && !CardPreviewUI.BoardInputLocked;
         if (show != _shown) SetShown(show);
         if (!show) return;
 

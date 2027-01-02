@@ -357,7 +357,7 @@ public partial class GameManager
         if (_treasureGrantsPending > 0 || TreasureRevealActive || _bonusSoulAwarding || SoulFlightActive) return true;
         // Un alma global que alguien ya cumple pero que el vigilante aún no entregó (revisa cada 0,2 s)
         for (int i = 0; i < _bonusSouls.Count && i < _bonusSoulWinner.Count; i++)
-            if (_bonusSoulWinner[i] < 0 && players.Exists(pl => pl != null && MeetsBonusSoul(pl, _bonusSouls[i]))) return true;
+            if (_bonusSoulWinner[i] < 0 && BonusSoulReady(i)) return true;
         return false;
     }
 

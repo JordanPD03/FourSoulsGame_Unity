@@ -37,6 +37,27 @@ public class MainMenuUI : MonoBehaviour
     private TMP_FontAsset _font;
     private Material _outline;
     private bool _leaving;
+    private RectTransform _controlsGroup;
+    private TMP_Text _fsLabel;
+    private float _fsLabelHoldUntil;
+    private ResolutionCombo _resCombo;
+
+    // ---- Saltar la intro de la calavera con cualquier tecla o clic ----
+    private const string IntroId = "MainMenuIntro", IntroSfxId = "MainMenuIntroSfx";
+    private bool _introRunning;
+    private float _introStartedAt;
+    private AudioSource _introRattle;
+
+    /// <summary>Lleva la intro a su estado final al instante: se completan sus animaciones (con sus callbacks: la música empieza,
+    /// las mitades de la calavera se destruyen, se habilitan los clics) y se cancelan los sonidos pendientes.</summary>
+    private void SkipIntro()
+    {
+        _introRunning = false;
+        DOTween.Kill(IntroSfxId);
+        if (_introRattle != null) { AudioManager.StopHandle(_introRattle, 0.1f); _introRattle = null; }
+        DOTween.Complete(IntroId, true);
+        if (_fade != null && !_leaving) _fade.blocksRaycasts = false;
+    }
 
     /// <summary>Al volver de una partida con "Jugar otra vez" (cliente): abrir directo la lista de salas.</summary>
     public static bool OpenJoinOnStart;
@@ -177,17 +198,28 @@ public class MainMenuUI : MonoBehaviour
 
         // Panel de opciones (mismo estilo)
         _optionsGroup = NewScreen(root, "OPCIONES");
-        TMP_Text fullscreenLabel = null;
-        fullscreenLabel = AddOption(_optionsGroup, FullscreenText(), 0.445f, () =>
+        _fsLabel = AddOption(_optionsGroup, FullscreenText(), 0.47f, () =>
         {
-            Screen.fullScreen = !Screen.fullScreen;
+            bool on = !Screen.fullScreen;
+            ScreenSettings.SetFullscreen(on); // ventana: con la resolución elegida (no del tamaño del monitor)
             // el cambio se aplica al terminar el frame: se muestra el valor que va a quedar
-            if (fullscreenLabel != null) fullscreenLabel.text = FullscreenText(!Screen.fullScreen);
-        });
+            _fsLabel.text = FullscreenText(on);
+            _fsLabelHoldUntil = Time.unscaledTime + 0.4f;
+            DOVirtual.DelayedCall(0.15f, () => { if (_resCombo != null) _resCombo.Refresh(); }).SetUpdate(true);
+        }, 700f);
+        // Resolución: "Resolución:" + combo box desplegable solo con el valor
+        _resCombo = ResolutionCombo.Create(_optionsGroup, new Vector2(0.5f, 0.405f), new Vector2(380f, 70f), _font, _outline, 46f, 54f);
         // Volumen: barra de 0% a 100% en pasos de 10% (cada paso suena "click")
-        AddVolumeRow(_optionsGroup, "Música", 0.375f, AudioManager.MusicVolume, AudioManager.SetMusicVolume);
-        AddVolumeRow(_optionsGroup, "Efectos", 0.275f, AudioManager.SfxVolume, AudioManager.SetSfxVolume);
-        AddOption(_optionsGroup, "Volver", 0.16f, () => SwitchTo(_mainGroup));
+        AddVolumeRow(_optionsGroup, "Música", 0.34f, AudioManager.MusicVolume, AudioManager.SetMusicVolume);
+        AddVolumeRow(_optionsGroup, "Efectos", 0.25f, AudioManager.SfxVolume, AudioManager.SetSfxVolume);
+        AddOption(_optionsGroup, "Controles", 0.15f, () => SwitchTo(_controlsGroup));
+        AddOption(_optionsGroup, "Volver", 0.075f, () => SwitchTo(_mainGroup));
+
+        // Controles: tabla Acción — Tecla (clic en una fila → "Presione una tecla para asignar")
+        _controlsGroup = NewScreen(root, "CONTROLES");
+        var controls = ControlsTable.Create(_controlsGroup, new Vector2(0.5f, 0.18f), new Vector2(0.5f, 0.48f), 860f, _font, _outline, 36f);
+        AddOption(_controlsGroup, "Restablecer", 0.135f, () => controls.ResetDefaults(), 460f);
+        AddOption(_controlsGroup, "Volver", 0.065f, () => SwitchTo(_optionsGroup));
 
         // Fundido desde negro + entrada del logo y las opciones
         var fadeRt = NewRect("Fade", root, typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
@@ -196,7 +228,7 @@ public class MainMenuUI : MonoBehaviour
         _fade = fadeRt.GetComponent<CanvasGroup>();
         _fade.alpha = 1f;
         _fade.blocksRaycasts = false;
-        _fade.DOFade(0f, 0.8f).SetUpdate(true);
+        _fade.DOFade(0f, 0.8f).SetId(IntroId).SetUpdate(true);
 
         // Si hay intro de la calavera, el logo y las opciones esperan a que se abra
         float d = 0f;
@@ -205,32 +237,34 @@ public class MainMenuUI : MonoBehaviour
             d = OpenSkullIntro(leftHalf, rightHalf, bgImg);
             d = Mathf.Max(d, _introSoundsEnd); // el título sale cuando terminó el golpe de las cadenas (ballandchain)
             _fade.blocksRaycasts = true; // nada clickeable hasta que termine
-            DOVirtual.DelayedCall(d + 0.6f, () => { if (!_leaving) _fade.blocksRaycasts = false; }).SetUpdate(true);
+            DOVirtual.DelayedCall(d + 0.6f, () => { if (!_leaving) _fade.blocksRaycasts = false; _introRunning = false; }).SetId(IntroId).SetUpdate(true);
+            _introRunning = true; // tecla o clic: se salta (ver SkipIntro)
+            _introStartedAt = Time.unscaledTime;
         }
 
         var logoImgFade = logo.GetComponent<Image>();
         logoImgFade.color = new Color(1f, 1f, 1f, 0f);
-        logoImgFade.DOFade(1f, 0.45f).SetDelay(d + 0.15f).SetUpdate(true);
-        DOVirtual.DelayedCall(d + 0.15f, () => AudioManager.PlayMusic(AudioManager.MenuTrack, 1.5f)).SetUpdate(true); // la música empieza con el título
+        logoImgFade.DOFade(1f, 0.45f).SetDelay(d + 0.15f).SetId(IntroId).SetUpdate(true);
+        DOVirtual.DelayedCall(d + 0.15f, () => AudioManager.PlayMusic(AudioManager.MenuTrack, 1.5f)).SetId(IntroId).SetUpdate(true); // la música empieza con el título
         logo.localScale = Vector3.one * 0.85f;
-        logo.DOScale(1f, 0.9f).SetEase(Ease.OutBack).SetDelay(d + 0.2f).SetUpdate(true);
+        logo.DOScale(1f, 0.9f).SetEase(Ease.OutBack).SetDelay(d + 0.2f).SetId(IntroId).SetUpdate(true);
         logo.DOAnchorPosY(10f, 2.4f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetDelay(d + 1.1f).SetUpdate(true); // flota suave
 
         var mainCg = _mainGroup.gameObject.AddComponent<CanvasGroup>();
         mainCg.alpha = 0f;
-        mainCg.DOFade(1f, 0.6f).SetDelay(d + 0.6f).SetUpdate(true);
+        mainCg.DOFade(1f, 0.6f).SetDelay(d + 0.6f).SetId(IntroId).SetUpdate(true);
 
         // los dibujos aparecen cuando la calavera ya se abrió
         if (_doodles != null)
         {
             _doodles.color = new Color(1f, 1f, 1f, 0f);
-            _doodles.DOFade(1f, 1.2f).SetDelay(d).SetUpdate(true);
+            _doodles.DOFade(1f, 1.2f).SetDelay(d).SetId(IntroId).SetUpdate(true);
         }
 
         if (OpenJoinOnStart)
         {
             OpenJoinOnStart = false;
-            DOVirtual.DelayedCall(d + 0.3f, () => SwitchTo(_joinGroup)).SetUpdate(true);
+            DOVirtual.DelayedCall(d + 0.3f, () => SwitchTo(_joinGroup)).SetId(IntroId).SetUpdate(true);
         }
 
         // Versión en la esquina inferior derecha
@@ -241,7 +275,7 @@ public class MainMenuUI : MonoBehaviour
         ver.rectTransform.sizeDelta = new Vector2(300f, 50f);
         ver.rectTransform.anchoredPosition = new Vector2(-28f, 22f);
         ver.color = new Color(1f, 1f, 1f, 0f);
-        ver.DOFade(0.75f, 0.6f).SetDelay(d + 0.6f).SetUpdate(true);
+        ver.DOFade(0.75f, 0.6f).SetDelay(d + 0.6f).SetId(IntroId).SetUpdate(true);
 
         // Aviso pendiente (p. ej. no se pudo abrir la sala): abajo, unos segundos
         if (!string.IsNullOrEmpty(Notice))
@@ -338,12 +372,12 @@ public class MainMenuUI : MonoBehaviour
         // flota suave (sube, baja y vuelve exacto a su lugar) con una leve respiración de tamaño
         foreach (var h in both)
         {
-            h.DOAnchorPosY(14f, 0.5f).SetEase(Ease.InOutSine).SetLoops(4, LoopType.Yoyo).SetDelay(hold - 2f).SetUpdate(true)
+            h.DOAnchorPosY(14f, 0.5f).SetEase(Ease.InOutSine).SetLoops(4, LoopType.Yoyo).SetDelay(hold - 2f).SetId(IntroId).SetUpdate(true)
                 .OnComplete(() => { if (h != null) h.anchoredPosition = Vector2.zero; });
-            h.DOScale(1.025f, 1f).SetEase(Ease.InOutSine).SetLoops(2, LoopType.Yoyo).SetDelay(hold - 2f).SetUpdate(true)
+            h.DOScale(1.025f, 1f).SetEase(Ease.InOutSine).SetLoops(2, LoopType.Yoyo).SetDelay(hold - 2f).SetId(IntroId).SetUpdate(true)
                 .OnComplete(() => { if (h != null) h.localScale = Vector3.one; });
             // vibración que crece mientras se tensa
-            h.DOShakeAnchorPos(tension, new Vector2(4f, 2f), 40, 90f, false, false).SetDelay(hold).SetUpdate(true)
+            h.DOShakeAnchorPos(tension, new Vector2(4f, 2f), 40, 90f, false, false).SetDelay(hold).SetId(IntroId).SetUpdate(true)
                 .OnComplete(() => { if (h != null) h.anchoredPosition = Vector2.zero; });
         }
 
@@ -357,31 +391,30 @@ public class MainMenuUI : MonoBehaviour
             right.anchorMin = rMin + new Vector2(rx, 0f); right.anchorMax = rMax + new Vector2(rx, 0f);
         };
         // Sonidos: cadenas que traquetean mientras tiembla (se corta al soltarse), se rompen al abrirse y golpean al llegar a su sitio
-        AudioSource rattle = null;
-        DOVirtual.DelayedCall(hold, () => rattle = AudioManager.PlayHandle("chains_rattle")).SetUpdate(true);
-        DOVirtual.DelayedCall(openAt, () => { AudioManager.StopHandle(rattle, 0.1f); AudioManager.Play("chains_break", 1f, 0f, 0f); }).SetUpdate(true);
-        DOVirtual.DelayedCall(settledAt, () => AudioManager.Play("ballandchainhit3", 1f, 0f, 0f)).SetUpdate(true);
+        DOVirtual.DelayedCall(hold, () => _introRattle = AudioManager.PlayHandle("chains_rattle")).SetId(IntroSfxId).SetUpdate(true);
+        DOVirtual.DelayedCall(openAt, () => { AudioManager.StopHandle(_introRattle, 0.1f); _introRattle = null; AudioManager.Play("chains_break", 1f, 0f, 0f); }).SetId(IntroSfxId).SetUpdate(true);
+        DOVirtual.DelayedCall(settledAt, () => AudioManager.Play("ballandchainhit3", 1f, 0f, 0f)).SetId(IntroSfxId).SetUpdate(true);
         _introSoundsEnd = settledAt + AudioManager.ClipLength("ballandchainhit3") - 0.1f;
 
-        var openSeq = DOTween.Sequence().SetUpdate(true).SetDelay(hold);
+        var openSeq = DOTween.Sequence().SetId(IntroId).SetUpdate(true).SetDelay(hold);
         openSeq.Append(DOVirtual.Float(0f, -0.025f, tension, v => apply(v)).SetEase(Ease.InQuad));         // se tensa
         openSeq.Append(DOVirtual.Float(-0.025f, 1f, snap, v => apply(v)).SetEase(Ease.OutBack, 1.9f));    // se suelta de golpe
         openSeq.OnComplete(() => apply(1f));
 
         // impacto: temblor fuerte que se apaga (el fondo también tiembla y arrastra a las mitades, que son sus hijas)
         foreach (var h in both)
-            h.DOShakeAnchorPos(impact, new Vector2(16f, 10f), 30, 90f, false, true).SetDelay(settledAt).SetUpdate(true)
+            h.DOShakeAnchorPos(impact, new Vector2(16f, 10f), 30, 90f, false, true).SetDelay(settledAt).SetId(IntroId).SetUpdate(true)
                 .OnComplete(() => { if (h != null) h.anchoredPosition = Vector2.zero; });
         var bgRt = openBg.rectTransform;
-        bgRt.DOShakeAnchorPos(impact, new Vector2(10f, 7f), 30, 90f, false, true).SetDelay(settledAt).SetUpdate(true)
+        bgRt.DOShakeAnchorPos(impact, new Vector2(10f, 7f), 30, 90f, false, true).SetDelay(settledAt).SetId(IntroId).SetUpdate(true)
             .OnComplete(() => { if (bgRt != null) bgRt.anchoredPosition = Vector2.zero; });
 
         // el fondo abierto aparece cuando terminó el temblor y las mitades se desvanecen encima
-        openBg.DOFade(1f, 0.3f).SetDelay(endAt).SetUpdate(true);
+        openBg.DOFade(1f, 0.3f).SetDelay(endAt).SetId(IntroId).SetUpdate(true);
         foreach (var h in both)
         {
             var img = h.GetComponentInChildren<Image>();
-            img.DOFade(0f, 0.3f).SetDelay(endAt).SetUpdate(true)
+            img.DOFade(0f, 0.3f).SetDelay(endAt).SetId(IntroId).SetUpdate(true)
                 .OnComplete(() => { if (h != null) Destroy(h.gameObject); });
         }
         return endAt;
@@ -576,6 +609,15 @@ public class MainMenuUI : MonoBehaviour
 
     private void Update()
     {
+        if (_introRunning && Time.unscaledTime - _introStartedAt > 0.15f && Input.anyKeyDown) SkipIntro();
+        // Pantalla completa cambiada con su tecla (F11): el texto de Opciones se mantiene al día
+        if (_fsLabel != null && _current == _optionsGroup && Time.unscaledTime > _fsLabelHoldUntil)
+        {
+            var fs = FullscreenText();
+            if (_fsLabel.text != fs) { _fsLabel.text = fs; if (_resCombo != null) _resCombo.Refresh(); }
+        }
+        // ESC en Controles vuelve a Opciones (si no se está asignando una tecla)
+        if (_current == _controlsGroup && !_leaving && Input.GetKeyDown(KeyCode.Escape) && !KeyBindings.Capturing && !ControlsTable.EscConsumedThisFrame) SwitchTo(_optionsGroup);
         if (_current != _joinGroup || _leaving) return;
         _roomsRefresh -= Time.unscaledDeltaTime;
         if (_roomsRefresh > 0f) return;
@@ -752,7 +794,7 @@ public class MainMenuUI : MonoBehaviour
     }
 
     /// <summary>Nombre legible del personaje: "TheForgotten" → "The Forgotten".</summary>
-    private static string CharName(int ch) => (CharacterType)ch == CharacterType.BumBo ? "Bum-Bo" : (CharacterType)ch == CharacterType.WhoreOfBabylon ? "Whore of Babylon"
+    private static string CharName(int ch) => (CharacterType)ch == CharacterType.BumBo ? "Bum-Bo" : (CharacterType)ch == CharacterType.JacobAndEsau ? "Jacob & Esau" : (CharacterType)ch == CharacterType.WhoreOfBabylon ? "Whore of Babylon"
         : System.Text.RegularExpressions.Regex.Replace(((CharacterType)ch).ToString(), "(?<=[a-z])(?=[A-Z])", " ");
 
     private static string SaveTitle(SaveInfo s) => s.writeTime.ToString("dd-MM-yyyy HH:mm");

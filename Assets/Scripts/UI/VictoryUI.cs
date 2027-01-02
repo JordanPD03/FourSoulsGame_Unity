@@ -79,6 +79,13 @@ public class VictoryUI : MonoBehaviour
         if (_shown || winner == null) return;
         _shown = true;
         GameManager.Instance?.SetGameOver();
+        // Lo que quedó pendiente al ganar (Brimstone al matar a Mom's Heart, "¿Pasar de habitación?") ya no importa: se cierra
+        if (RoomChangePromptUI.Instance != null) RoomChangePromptUI.Instance.Hide();
+        if (CardDecisionPromptUI.Instance != null) CardDecisionPromptUI.Instance.Hide();
+        PlayerBoardPicker.CancelIfActive();
+        MonsterBoardPicker.CancelIfActive();
+        ItemBoardPicker.CancelIfActive();
+        ShopMultiPicker.CancelIfActive();
         if (CardPreviewUI.Instance != null && CardPreviewUI.Instance.IsPreviewShowing) CardPreviewUI.Instance.HidePreview();
         if (RoomUI.Instance != null && RoomUI.Instance.IsPreviewOpen) RoomUI.Instance.HidePreview();
         Build(winner);

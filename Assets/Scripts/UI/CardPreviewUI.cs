@@ -191,7 +191,8 @@ public partial class CardPreviewUI : MonoBehaviour
     {
         if (previewImage == null) return;
         var d = LastShownData;
-        bool show = isShowing && d != null && d.IsClayCopy && previewImage.sprite != null && previewImage.sprite == d.frontSprite;
+        bool glitch = d != null && d.IsGlitchCopy; // Glitch: mismo icono de origen, con el de Glitch
+        bool show = isShowing && d != null && (d.IsClayCopy || glitch) && previewImage.sprite != null && previewImage.sprite == d.frontSprite;
         if (!show) { if (_clayIcon != null && _clayIcon.gameObject.activeSelf) _clayIcon.gameObject.SetActive(false); return; }
         if (_clayIcon == null)
         {
@@ -208,6 +209,9 @@ public partial class CardPreviewUI : MonoBehaviour
             img.preserveAspect = true;
             img.raycastTarget = false;
         }
+        var want = glitch ? GameManager.GlitchIconSprite() : GameManager.ClayIconSprite();
+        var iconImg = _clayIcon.GetComponent<Image>();
+        if (want != null && iconImg.sprite != want) iconImg.sprite = want;
         float w = previewImage.rectTransform.rect.width;
         float side = Mathf.Max(20f, w * 0.17f);
         _clayIcon.sizeDelta = new Vector2(side, side);
@@ -498,6 +502,7 @@ public partial class CardPreviewUI : MonoBehaviour
     {
         if (_copyPick != null) return; // eligiendo la habilidad copiada (Placebo / ? Card): la preview se queda abierta
         _attackTargetPlayer = null;
+        _customUse = null;
         // Aviso de una habitación (Dice Room: "entra en juego"): su vista grande es de RoomUI y antes nunca se cerraba
         if (_roomPreviewRedirected) { _roomPreviewRedirected = false; if (RoomUI.Instance != null) RoomUI.Instance.HidePreview(); }
         if (!isShowing)
@@ -571,8 +576,18 @@ public partial class CardPreviewUI : MonoBehaviour
         if (_copyPick != null) return; // eligiendo la habilidad copiada: no se cambia la preview
         MarkPreviewRequest();
         _attackTargetPlayer = null;
+        _customUse = null;
         // Las habitaciones son horizontales: usan su propia vista previa (con su proporción real)
-        if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null) { RoomUI.Instance.ShowPreview(data, LocalPanelOpen ? 0f : 4f); _roomPreviewRedirected = true; return; } // desde un panel (almas de un jugador: Gus): sin autocierre, que el panel abierto la cerraba al instante
+        if (data != null && data.cardType == CardType.Room && RoomUI.Instance != null)
+        {
+            // Había otra carta abierta (un monstruo): se cierra ella sola ANTES de mostrar la habitación. Antes quedaba abierta y su
+            // "clic afuera" (el mismo clic que abrió la habitación) la cerraba llevándose también la habitación
+            if (isShowing) { _roomPreviewRedirected = false; HidePreview(); }
+            // Abierta por un clic del jugador (en la habitación, en un panel...): se queda hasta hacer clic afuera. Solo el aviso automático
+            // de una habitación que entra en juego (no viene de un clic) se cierra solo a los 4 s
+            bool byClick = Input.GetMouseButton(0) || Input.GetMouseButtonUp(0) || Input.GetMouseButton(1) || Input.GetMouseButtonUp(1);
+            RoomUI.Instance.ShowPreview(data, LocalPanelOpen || byClick ? 0f : 4f); _roomPreviewRedirected = true; return;
+        } // desde un panel (almas de un jugador: Gus): sin autocierre, que el panel abierto la cerraba al instante
         if (data == null || previewImage == null) return;
         LastShownData = data;
 
@@ -731,6 +746,7 @@ public partial class CardPreviewUI : MonoBehaviour
         if (_copyPick != null) return;
         MarkPreviewRequest();
         _attackTargetPlayer = null;
+        _customUse = null;
         ResetPreviewSize();
         if (monsterSlot == null || monsterSlot.CurrentMonster == null || previewImage == null) return;
 
@@ -950,6 +966,7 @@ public partial class CardPreviewUI
 
     private void OnUseClicked()
     {
+        if (_customUse != null) { var cu = _customUse; _customUse = null; HidePreview(); cu(); return; } // The Capricious
         if (_copyPick != null) { HandleAbilityButtonClicked(_copyPickItem, null, 0); return; } // Placebo / ? Card: objeto de un solo efecto
         // Objeto de UNA sola habilidad (D6): el botón "Usar" activa esa habilidad
         if (_singleAbilityActive && _pendingAbilityItem != null)
@@ -1152,9 +1169,23 @@ public partial class CardPreviewUI
     /// Battle Royale: tras abrir la preview de la carta de personaje de 'target', muestra el botón "Atacar"
     /// (activo si es mi turno y puedo atacarlo, o pedir la siguiente tirada si ya lo estoy atacando).
     /// </summary>
+    private System.Action _customUse; // The Capricious: el botón "Usar" de la carta de personaje
+
     public void ShowPlayerAttackOption(PlayerData target)
     {
         var gm = GameManager.Instance;
+        // The Capricious: su habilidad también puede poner un objeto de la tienda en el descarte (botón en su carta de personaje)
+        if (gm != null && target != null && target.character == CharacterType.TheCapricious && useButton != null
+            && (!NetworkPrototypeHelper.IsNetworked || (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.LocalPlayerIndex == target.playerId)))
+        {
+            var owner = target;
+            _customUse = () => gm.RequestCapriciousDiscard(owner);
+            useButton.gameObject.SetActive(true);
+            useButton.interactable = gm.CanUseCapriciousDiscard(owner);
+            if (useButtonLabel != null) useButtonLabel.text = "Descartar de la tienda";
+            if (attackButton != null) attackButton.gameObject.SetActive(false);
+            return;
+        }
         if (attackButton == null || gm == null || target == null || !gm.IsBattleRoyaleActive) return;
         var me = gm.GetCurrentPlayer();
         if (me == null || me == target || target.health <= 0) return;

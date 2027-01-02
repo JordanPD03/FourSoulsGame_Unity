@@ -57,6 +57,7 @@ public class PlayerData
     public int attackedMonsterDiceMod = 0; // Pills!: los monstruos que ataque tienen +N/-N al dado hasta el final del turno
     /// <summary>"+N♥ hasta el final del turno" (The Lovers, The Chariot): se suma a la vida máxima y se quita al terminar el turno.</summary>
     public int tempHealthBonus = 0;
+    public bool lemegetonDestroyPending = false; // Lemegeton: al final de su turno destruye UN objeto no eterno propio (solo servidor)
     // Box!: cualquier cantidad de cartas de Loot hasta el final del turno. Blank Card: copia la próxima carta de Loot jugada este turno
     public bool unlimitedLootPlays = false;
     public bool blankCardPending = false;
@@ -74,6 +75,8 @@ public class PlayerData
     public int crystalBallNumber = 0;
     public int telepathyNumber = 0;   // Telepathy for Dummies: resultado de su tirada de inicio de turno (bufo para su próxima tirada)
     public int redCandleNumber = 0;   // Red Candle: número elegido (hasta el final del turno)
+    public bool siblingMarked = false;
+    public bool siblingAttacking = false; // Sibling Rivalry: está tirando junto al ataque en curso (debufo hasta que termine o se cancele)  // Sibling Rivalry: se une al próximo ataque del jugador activo este turno (debufo)
     public int mutantSpiderPending = 0; // Mutant Spider activado: la próxima tirada (de cualquiera) se hace con 4 dados
     /// <summary>Two of Clubs: copias activas este turno (cada una duplica lo que lootea). Se replica.</summary>
     public int doubleLootStacks = 0;
@@ -179,5 +182,26 @@ public enum CharacterType
     WhoreOfBabylon,
     Guppy,
     DarkJudas,
-    BumBo
+    BumBo,
+    Bethany,
+    TheBaleful,
+    JacobAndEsau,
+    FlashIsaac,
+    TheBenighted,
+    TheDeceiver,
+    TheDauntless,
+    TheCurdled,
+    TheCapricious,
+    TheBroken,
+    TheDeserter,
+    TheHarlot,
+    TheFettered,
+    TheEnigma,
+    TheEmpty,
+    TheEnigmaFlipped,  // otro lado de The Enigma (Flip): no se puede elegir
+    TheHoarder,        // Bag of Crafting
+    TheZealot,         // Lemegeton
+    TheSoiled,         // IBS
+    TheSavage,         // Berserk
+    TheMiser           // Keeper's Bargain
 }

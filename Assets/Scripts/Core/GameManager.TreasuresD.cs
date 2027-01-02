@@ -148,6 +148,7 @@ public partial class GameManager
         if (owner == null) return;
         CardData item = owner.passiveItems.Find(c => c != null && c.cardId == itemCardId) ?? owner.activeItems.Find(c => c != null && c.cardId == itemCardId);
         if (item == null) return;
+        if (copyMode == 3 || (src == null && item.IsGlitchCopy)) { Network_MirrorGlitchCopy(owner, item, src); return; } // Glitch
         if (src != null && copyMode == 1) { ApplyClayCopy(owner, item, src); return; } // Modeling Clay
         if (src != null)
         {

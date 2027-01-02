@@ -37,7 +37,7 @@ public partial class GameManager
     /// <summary>De esos, los que al terminar vuelven a la cima del mazo (Rag Man con 1 o 6).</summary>
     private readonly HashSet<CardData> _dyingReturnTop = new HashSet<CardData>();
 
-    internal bool IsMonsterDying(CardData m) => m != null && (_dyingMonsters.Contains(m) || IsRoomMonsterDying(m)); // Gus muerto: espera a que se revele otra habitación
+    internal bool IsMonsterDying(CardData m) => m != null && (_dyingMonsters.Contains(m) || IsRoomMonsterDying(m) || IsItemMonsterDying(m)); // Gus muerto: espera a que se revele otra habitación
 
     /// <summary>¿Se queda en su espacio hasta resolver su efecto al morir? (no si su alma se entrega ya: la carta vuela a las almas)</summary>
     internal bool ShouldHoldDyingMonster(CardData m, bool soulsGivenNow) =>
@@ -337,7 +337,7 @@ public partial class GameManager
         if (mgr0 != null)
             foreach (var s in mgr0.GetAllSlots())
             {
-                if (s == null || s.IsRoomSlot || !s.HasMonster() || s.HasOverlay() || !IsMonsterDying(s.CurrentMonster)) continue;
+                if (s == null || s.IsSpecialSlot || !s.HasMonster() || s.HasOverlay() || !IsMonsterDying(s.CurrentMonster)) continue;
                 StartCoroutine(PlaceSearchedWhenFreed(name, s, s.CurrentMonster));
                 return;
             }

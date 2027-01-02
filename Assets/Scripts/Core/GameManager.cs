@@ -405,6 +405,7 @@ public partial class GameManager : MonoBehaviour
         ReconcilePassiveMaxHealth();
         ReconcilePassiveAttack();
         ReconcileRoomMonsterHealth(); // Red Champions
+        TickRequiem(); // lote T: espacios de The Revenant, silencios de Dead Weight
         // Watchdog: si una pila de descarte lleva suprimida (esperando que un vuelo la
         // desbloquee al terminar) más de lo que cualquier animación real debería tardar, algo
         // se perdió en el camino (p.ej. un descarte en red que no tiene ningún vuelo asociado
@@ -791,6 +792,7 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     private void GrantCharacterEternals()
     {
+        StripForeignEternals(); // los asientos pudieron reordenarse después de un reparto anterior
         foreach (var p in players)
         {
             if (p == null) continue;
@@ -918,6 +920,7 @@ public partial class GameManager : MonoBehaviour
         RegisterPurchase();
         OnCardPlayed?.Invoke(player, card);
         OnTreasurePurchased?.Invoke(player, card, slotIndex);
+        AddBonusSoulCounter(BonusSoulCondition.TreasureCounters); // Soul of Pride
 
         // Reemplazar el slot con la cima del mazo
         var replacement = DrawTopTreasure();
@@ -949,6 +952,7 @@ public partial class GameManager : MonoBehaviour
         RegisterPurchase();
         OnCardPlayed?.Invoke(player, card);
         OnTreasurePurchased?.Invoke(player, card, -1);
+        AddBonusSoulCounter(BonusSoulCondition.TreasureCounters); // Soul of Pride
         AnimateTreasurePurchaseObserved(card, player, -1); // revelado grande en el centro (los clientes lo reproducen al recibir la compra)
         bought = card;
         // Debug.Log($"[GameManager] {player.playerName} compró del mazo '{card.cardName}'");
@@ -972,6 +976,7 @@ public partial class GameManager : MonoBehaviour
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
         OnCardPlayed?.Invoke(player, card);
         OnTreasurePurchased?.Invoke(player, card, -1);
+        AddBonusSoulCounter(BonusSoulCondition.TreasureCounters); // Soul of Pride
         AnimateTreasurePurchaseObserved(card, player, -1);
         // Dentro de la cadena: el siguiente eslabón espera a que termine la animación de la carta que llega
         if (Chain.IsResolving) Chain.AddResolutionDelay(3.5f);
@@ -1282,6 +1287,7 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public void TryDrawCardWithAnimation()
     {
+        if (NetworkPrototypeHelper.IsRemoteClient) return; // el robo lo hace el servidor (la carta llega por CardDrawnFullClientRpc)
         if (isDrawing)
         {
             // Debug.Log("[GameManager] Ya se está robando una carta, espera...");
@@ -2553,6 +2559,7 @@ public partial class GameManager : MonoBehaviour
         ResetPurchases(); ClearDoubleLoot(); ClearMandatoryAttacks(); // compras del turno; Two of Clubs y los ataques obligatorios duran el turno
         _activeDiedThisTurn = false;
         ClearForcedAttack(); // Monster Manual: solo dura el turno en que se usó
+        ClearSiblingMarks(); // Sibling Rivalry: "la próxima vez ... en este turno"
         ClearTurnRollBuffs(); // Telepathy for Dummies / Red Candle: duran hasta el final del turno
         ResendPlayerAttacks(); // el cliente pudo recalcular su ataque sin la habitación (Might for the Meek...) al armar el tablero
         _turnSerial++;
@@ -2641,6 +2648,7 @@ public partial class GameManager : MonoBehaviour
         ResetRoomAttackStateForTurn(currentPlayerIndex >= 0 && currentPlayerIndex < players.Count ? players[currentPlayerIndex] : null); // Blood Lust / Blind Rage: la vena
 
         // Sanear estado de combate por si quedó residual
+        if (!NetworkPrototypeHelper.IsRemoteClient) ClearGusCombatState(); // unidos de Gus / Sibling Rivalry de un ataque que no terminó
         isInCombat = false;
         combatPlayer = null;
         combatSlot = null;
@@ -2671,7 +2679,9 @@ public partial class GameManager : MonoBehaviour
 
         // Fase de robo: se roba 1 carta de loot DIRECTO apenas termina la animación de "Es el turno de X"
         // (sin ventana de 5 s: las respuestas ahora van por la cadena de efectos).
-        if (newPhase == GamePhase.Draw)
+        // Solo el servidor roba: el cliente también corre StartPlayerTurn(0) al terminar su setup, y robaba por su cuenta la cima
+        // de su copia del mazo; luego le llegaba la misma carta del servidor → carta duplicada en la mano al empezar la partida
+        if (newPhase == GamePhase.Draw && !NetworkPrototypeHelper.IsRemoteClient)
         {
             TryDrawCardWithAnimation();
         }
@@ -2688,6 +2698,21 @@ public partial class GameManager : MonoBehaviour
 
     /// <summary>¿Hay cadena, decisión de carta o animación de loot en curso? El jugador no puede pasar de turno hasta que acabe.</summary>
     private bool _endTurnAfterRefill;
+    private bool _endTurnAfterDeaths; // otro jugador murió (Soulbond...) y aún paga sus penalizaciones: el turno termina después
+
+    private System.Collections.IEnumerator EndTurnAfterDeathsRoutine(PlayerData ending)
+    {
+        float idle = 0f;
+        while ((_deathPenaltyInProgress || _deathOrderQueue.Exists(q => q != null)) && idle < 4f)
+        {
+            if (!_deathPenaltyInProgress && !Chain.IsRunning && !IsCardDecisionOpen) idle += GameClock.DeltaTime; // red de seguridad: alguien en la cola que nunca paga
+            else idle = 0f;
+            yield return null;
+        }
+        yield return new WaitForSeconds(0.2f);
+        _endTurnAfterDeaths = false;
+        if (GetCurrentPlayer() == ending) EndCurrentTurn();
+    }
     private System.Collections.IEnumerator EndTurnAfterRefillRoutine(PlayerData ending)
     {
         while (MonsterRefillPending) yield return null;
@@ -2747,6 +2772,12 @@ public partial class GameManager : MonoBehaviour
         if (awaitingLootDiscardSelection || awaitingItemDiscardSelection)
         {
             Debug.LogWarning($"[GameManager][DIAG] EndCurrentTurn bloqueado: hay una penalización de muerte pendiente de elegir (awaitingLootDiscardSelection={awaitingLootDiscardSelection}, awaitingItemDiscardSelection={awaitingItemDiscardSelection}).");
+            return;
+        }
+        // Otro jugador murió en este turno y todavía paga sus penalizaciones: el turno pasa cuando termine (no en el turno siguiente)
+        if (_deathPenaltyInProgress || _deathOrderQueue.Exists(q => q != null))
+        {
+            if (!_endTurnAfterDeaths) { _endTurnAfterDeaths = true; StartCoroutine(EndTurnAfterDeathsRoutine(GetCurrentPlayer())); }
             return;
         }
         // Sleight of Hand en curso (el dueño está eligiendo/ordenando): no terminar el turno todavía
@@ -2936,10 +2967,12 @@ public partial class GameManager : MonoBehaviour
         _chain.GetResponders = GetChainResponders;
         _chain.GetPassers = GetChainPassers;
         _chain.ResolutionHold = () => _deckRearrange != null || _cardDecision != null || _resolvePickPending > 0 || _rollsInFlight > 0 || _charEffectBusy > 0 || awaitingLootDiscardSelection || _abaddonPending > 0;
-        _chain.VisualHold = () => TreasureRevealActive;
+        _chain.VisualHold = () => TreasureRevealActive || ChainUI.RollBuffAnimating; // también la flecha de un bufo sobre una tirada
+        _chain.StartHold = () => TreasureRevealActive;
         _chain.SuppressWindows = () => _endOfTurnResolving && _specialsInProgress == 0; // un evento revelado (Devil Deal...) siempre deja responder // efectos de fin de turno: se resuelven sin ventana de respuesta // Wheel of Fortune da un tesoro: la ventana (Cheese Grater...) espera su animación
         _chain.IsSomeoneBusy = () => (TargetingManager.Instance != null && TargetingManager.Instance.IsTargeting)
-            || (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.HasPendingSelection);
+            || (NetworkGameBridge.Instance != null && NetworkGameBridge.Instance.HasPendingSelection)
+            || _abilityCostPending > 0; // eligiendo qué Loot descartar para pagar una habilidad (IBS...): lo que quiere cancelar no debe resolverse antes
         _chain.OnLinkAdded += (l, i) => OnChainLinkAdded?.Invoke(l, i);
         _chain.OnWindowOpened += s =>
         {
@@ -2962,6 +2995,7 @@ public partial class GameManager : MonoBehaviour
     public ChainLink PushChainLink(ChainLink link)
     {
         var l = Chain.Add(link);
+        CancelIfSilencedSource(l); // Dead Weight: un monstruo silenciado no tiene habilidades (sus efectos se cancelan)
         if (_chainBatchDepth == 0 && !Chain.IsRunning) StartCoroutine(Chain.Run());
         return l;
     }
@@ -3010,13 +3044,16 @@ public partial class GameManager : MonoBehaviour
         return false;
     }
 
+    /// <summary>¿Esta carta de Loot cuenta como respuesta? Las marcadas "en respuesta" siempre; el jugador activo, en su turno, puede responder con cualquiera (monedas incluidas).</summary>
+    public bool LootUsableInResponse(PlayerData p, CardData c) => c != null && (c.usableInResponse || (p != null && p == GetCurrentPlayer()));
+
     private bool HasResponseLoot(PlayerData p)
     {
         if (!CanPlayLoot(p)) return false;
         foreach (var c in p.hand)
         {
             // Loot de respuesta jugable AHORA (p.ej. Butter Bean solo si hay algo que cancelar)
-            if (c != null && c.cardType == CardType.Loot && c.usableInResponse && CanPlayLootCard(p, c)) return true;
+            if (c != null && c.cardType == CardType.Loot && LootUsableInResponse(p, c) && CanPlayLootCard(p, c)) return true;
         }
         return false;
     }
@@ -3189,6 +3226,8 @@ public partial class GameManager : MonoBehaviour
         p.extraTurns = extraTurns & 0xFFFFF; // empaquetado: bit 20 = Get Out of Jail Card
         p.telepathyNumber = (extraTurns >> 21) & 7; // Telepathy for Dummies
         p.redCandleNumber = (extraTurns >> 24) & 7; // Red Candle
+        p.siblingMarked = (extraTurns & (1 << 27)) != 0; // Sibling Rivalry
+        p.siblingAttacking = (extraTurns & (1 << 28)) != 0;
         p.jailShield = (extraTurns & (1 << 20)) != 0;
         p.damagePrevention = damagePrevent;
         p.damageInstanceCap = instanceCap;
@@ -3745,7 +3784,7 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     public void ConfirmDeckOverlayPlacement(MonsterSlot slot)
     {
-        if (!IsAwaitingDeckOverlayPlacement() || slot == null || slot.IsRoomSlot) return; // Gus: hay que elegir un espacio de monstruo
+        if (!IsAwaitingDeckOverlayPlacement() || slot == null || slot.IsSpecialSlot) return; // Gus: hay que elegir un espacio de monstruo
 
         // Colocar overlay visual y lógico. MonsterSlotManager.PlaceOverlayMonster ya notifica
         // OnMonsterSlotContentChanged por su cuenta (igual que DefeatMonster), así que no hace
@@ -4209,7 +4248,7 @@ public partial class GameManager : MonoBehaviour
                 // (ver ProcessEndTurnEffects). Recargarlos también acá los dejaría listos
                 // demasiado pronto (antes de tiempo, en el inicio del turno SIGUIENTE en vez
                 // del final del turno propio).
-                if (item.cardType == CardType.Treasure && !item.isPassive && !item.rechargeAtEndOfOwnerTurn && !item.isReady)
+                if (item.cardType == CardType.Treasure && !item.isPassive && !item.rechargeAtEndOfOwnerTurn && !item.isReady && !item.rechargeOnlyBySelf) // Spindown Dice: no se recarga al inicio del turno
                 {
                     if (heavyHeld != null) { heavyHeld.Add(item); continue; }
                     item.isReady = true;
@@ -4253,6 +4292,7 @@ public partial class GameManager : MonoBehaviour
 
     private void ProcessEndTurnEffects()
     {
+        EndSilencesAtEndOfTurn(); // Dead Weight: el silencio dura hasta el final del turno
         ProcessRoomEndOfTurn(); // habitación activa: Dice Room se descarta al final del turno
         PlayerData player = GetCurrentPlayer();
         // ¿Murió en este turno? (se mide ANTES de curar a todos al final del turno)
@@ -4601,6 +4641,7 @@ public partial class GameManager : MonoBehaviour
             foreach (var eso in ch.eternalItems)
             {
                 if (eso != null && !registry.ContainsKey(eso.cardId)) registry[eso.cardId] = eso;
+                if (eso != null && eso.flipSideMonster != null && !registry.ContainsKey(eso.flipSideMonster.cardId)) registry[eso.flipSideMonster.cardId] = eso.flipSideMonster; // The Revenant
             }
         }
         return registry;
@@ -4702,6 +4743,39 @@ public partial class GameManager : MonoBehaviour
                 if (!NetworkPrototypeHelper.IsRemoteClient) players[i].attackBonusApplied = itemBonus;
             }
         }
+        // Orden de turno: los asientos se reordenan DESPUÉS de elegir personaje. Si los eternos ya se habían repartido con
+        // la numeración vieja, cada jugador se quedaba con el eterno del otro además del suyo (Ceremonial Blade en The Capricious).
+        bool granted = false;
+        foreach (var p in players) if (p != null && (p.activeItems.Exists(c => c != null && c.isEternal) || p.passiveItems.Exists(c => c != null && c.isEternal))) { granted = true; break; }
+        if (granted) GrantCharacterEternals();
+    }
+
+    /// <summary>Quita a cada jugador los eternos de personaje que no son de su personaje actual (y el objeto de Eden si ya no es Eden).</summary>
+    private void StripForeignEternals()
+    {
+        if (players == null) return;
+        var characterEternalIds = new HashSet<int>();
+        foreach (CharacterType t in Enum.GetValues(typeof(CharacterType)))
+        {
+            var cso = FindCharacterSO(t);
+            if (cso != null && cso.eternalItems != null) foreach (var e in cso.eternalItems) if (e != null) characterEternalIds.Add(e.cardId);
+        }
+        foreach (var p in players)
+        {
+            if (p == null) continue;
+            var own = new HashSet<int>();
+            var so = FindCharacterSO(p.character);
+            if (so != null && so.eternalItems != null) foreach (var e in so.eternalItems) if (e != null) own.Add(e.cardId);
+            System.Predicate<CardData> foreign = c => c != null && c.isEternal
+                && ((characterEternalIds.Contains(c.cardId) && !own.Contains(c.cardId)) || (c == _edenItem && p.character != CharacterType.Eden));
+            int removed = p.activeItems.RemoveAll(foreign) + p.passiveItems.RemoveAll(foreign);
+            if (removed > 0)
+            {
+                Debug.LogWarning($"[GameManager][DIAG] StripForeignEternals: {p.playerName} tenía {removed} eterno(s) de otro personaje; se quitan.");
+                RefreshBoardItems(p);
+                OnItemsChanged?.Invoke(p);
+            }
+        }
     }
 
     // --- Reenvío de eventos para el cliente (mirror puro, sin re-simular) ---
@@ -4712,7 +4786,16 @@ public partial class GameManager : MonoBehaviour
     // el resultado que el servidor ya calculó.
     internal void Network_MirrorPhase(GamePhase phase) { currentPhase = phase; OnPhaseChanged?.Invoke(phase); }
     internal void Network_MirrorTurn(int playerIndex) { currentPlayerIndex = playerIndex; _turnSerial++; /* Shadow of Famine: los contadores del turno se reinician */ _purchasesThisTurn = 0; _pityUsed = false; OnPlayerTurnChanged?.Invoke(playerIndex); }
-    internal void Network_MirrorCardDrawn(PlayerData p, CardData c) { if (p != null && c != null) p.hand.Add(c); OnCardDrawn?.Invoke(p, c); }
+    internal void Network_MirrorCardDrawn(PlayerData p, CardData c)
+    {
+        if (p != null && c != null)
+        {
+            // La copia local del mazo de Loot sigue al servidor: si la carta robada está en la cima, sale de ahí
+            if (lootDeck.Count > 0 && lootDeck[0] != null && lootDeck[0].cardId == c.cardId) lootDeck.RemoveAt(0);
+            p.hand.Add(c);
+        }
+        OnCardDrawn?.Invoke(p, c);
+    }
     internal void Network_MirrorHandCountChanged(int playerIndex, int newCount)
     {
         // Usado cuando NO se nos permite ver el contenido (mano de otro jugador):
@@ -5034,6 +5117,7 @@ public partial class GameManager : MonoBehaviour
     public bool CanActivateItem(PlayerData owner, CardData item)
     {
         if (owner == null || item == null) return false;
+        if (item.silenced || item.flipped) return false; // Dead Weight (silenciado) / Anima Sola dada vuelta
         if (TrinityShieldBlocks(owner)) return false; // Trinity Shield
         if (FamineBlocksAbility(owner)) return false; // Shadow of Famine
         if (ChainBlocksPlays) return false;
@@ -5284,6 +5368,7 @@ public partial class GameManager : MonoBehaviour
     public bool CanActivateAbility(PlayerData owner, CardData item, int abilityIndex)
     {
         if (owner == null || item == null || item.abilities == null) return false;
+        if (item.silenced || item.flipped) return false; // Dead Weight (silenciado) / Anima Sola dada vuelta
         if (TrinityShieldBlocks(owner)) return false; // Trinity Shield: ni objetos ni la carta de personaje (su efecto también juega Loot)
         if (ChainBlocksPlays) return false; // solo se puede activar dentro de una ventana de respuesta
         if (FamineBlocksAbility(owner)) return false; // Shadow of Famine
@@ -5421,8 +5506,10 @@ public partial class GameManager : MonoBehaviour
             });
             return;
         }
-        // Descartar Loot como costo (Smelter): si tiene más cartas de las que hay que pagar, elige cuáles en el abanico
-        if (ability.costType == ItemActivationCostType.DiscardLoot && LootInHand(owner).Count > ability.costAmount)
+        // Descartar Loot como costo (Smelter, Bag of Crafting, IBS): siempre por la rutina, que elige en el abanico si sobran cartas
+        // y hace volar al descarte las que se pagan. Antes, con justo las cartas del costo (p.ej. una sola en la mano), se descartaban
+        // sin avisar al cliente y la carta seguía dibujada en su mano
+        if (ability.costType == ItemActivationCostType.DiscardLoot && LootInHand(owner).Count > 0)
         {
             StartCoroutine(Busy(DiscardLootCostRoutine(owner, item, abilityIndex, ability, selection)));
             return;
@@ -5431,14 +5518,19 @@ public partial class GameManager : MonoBehaviour
         PushAbilityLink(owner, item, abilityIndex, ability, selection);
     }
 
+    private int _abilityCostPending; // pagando un costo de "descarta Loot": la ventana de la cadena no se cierra mientras tanto
+
     private System.Collections.IEnumerator DiscardLootCostRoutine(PlayerData owner, CardData item, int abilityIndex, ItemAbility ability, TargetSelection selection)
     {
+        _abilityCostPending++;
+        try
+        {
         for (int n = 0; n < ability.costAmount; n++)
         {
             var loot = LootInHand(owner);
             if (loot.Count == 0) break;
             CardData pick = null;
-            if (loot.Count == 1) pick = loot[0];
+            if (loot.Count <= ability.costAmount - n) pick = loot[loot.Count - 1]; // no sobra ninguna: no hay nada que elegir
             else yield return StartCoroutine(PickHandCardRoutine(owner, 2, c => pick = c));
             if (pick == null || !owner.hand.Contains(pick)) pick = loot[loot.Count - 1]; // sin respuesta: la última
             // Igual que Mom's Box: el evento de la pena de muerte saca la carta de la mano del cliente y la hace volar al descarte
@@ -5455,6 +5547,8 @@ public partial class GameManager : MonoBehaviour
         }
         if (!owner.activeItems.Contains(item) && !owner.passiveItems.Contains(item)) yield break;
         PushAbilityLink(owner, item, abilityIndex, ability, selection);
+        }
+        finally { _abilityCostPending = Mathf.Max(0, _abilityCostPending - 1); }
     }
 
     private void PushAbilityLink(PlayerData owner, CardData item, int abilityIndex, ItemAbility ability, TargetSelection selection)
@@ -5928,8 +6022,10 @@ public partial class GameManager : MonoBehaviour
         {
             if (player == GetCurrentPlayer()) _activeDiedThisTurn = true;
             OnGusHelperDied(player); // Gus: un unido muerto ya no ataca
+            RevertGlitchOnDeath(player); // Glitch: vuelve a ser él mismo
             if (!_deathOrderQueue.Contains(player)) _deathOrderQueue.Add(player); // orden de penalizaciones: activo primero, luego en orden de turno
             OnPlayerDied?.Invoke(player);
+            AddBonusSoulCounter(BonusSoulCondition.DeathCounters); // Soul of Wrath
             FireOtherPlayerDeathTriggers(player); // The Left Hand...
             FireTrigger(TriggerEvent.OnOwnerDeath, player); // Baby Haunt: se da a otro jugador antes de las penalizaciones
             FireAnyPlayerDeathTriggers();         // Bloody Penny...
@@ -6055,9 +6151,11 @@ public partial class GameManager : MonoBehaviour
     /// </summary>
     private System.Collections.IEnumerator DeathOutsideCombatRoutine(PlayerData player)
     {
+        bool wasActive = GetCurrentPlayer() == player; // solo termina el turno si murió en SU turno (no si paga tarde y ya empezó su turno siguiente)
+        int serial = _turnSerial;
         yield return StartCoroutine(ApplyDeathPenaltiesRoutine(player));
 
-        if (GetCurrentPlayer() == player && !isInCombat)
+        if (wasActive && serial == _turnSerial && GetCurrentPlayer() == player && !isInCombat)
         {
             // Esperar a que se libere cualquier bloqueo transitorio (targeting, pagos pendientes)
             float waited = 0f;
@@ -6498,6 +6596,7 @@ public partial class GameManager : MonoBehaviour
         var declaredOn = slot.GetMonsterData();
         if (declaredOn != null) FireMonsterGlobalTriggers(TriggerEvent.OnDeclareAttack, player, null, new List<CardData> { declaredOn });
         OnAttackDeclaredOnRoomMonster(player, slot); // Gus: cada no activo tira; con 4-6 se une al ataque
+        ApplySiblingRivalryOnDeclare(player, slot); // Sibling Rivalry: los marcados se unen a este ataque
 
         // Resaltar visualmente el monstruo en combate
         if (combatSlot != null)
@@ -6908,7 +7007,9 @@ public partial class GameManager : MonoBehaviour
         // 1) Descartar 1 carta de Loot de la mano (selección del jugador si es posible)
         CardData lootToDiscard = null;
         var lootOptions = new System.Collections.Generic.List<CardData>();
-        for (int i = 0; i < player.hand.Count; i++)
+        bool soulbondSpared = SoulbondSpares(player); // Soulbond: no descarta Loot ni pierde ¢
+        if (soulbondSpared) LogGame($"{LogName(player)} no descarta Loot ni pierde ¢ por su muerte ({LogCardName("Soulbond")})");
+        for (int i = 0; i < player.hand.Count && !soulbondSpared; i++)
         {
             var c = player.hand[i];
             if (c != null && c.cardType == CardType.Loot)
@@ -7182,7 +7283,8 @@ public partial class GameManager : MonoBehaviour
 
         // 3) Perder 1 moneda si tiene: al final, con la animación de la moneda yendo del jugador al
         // mazo de Loot (pequeña espera para que no se pise con el vuelo de la carta/objeto anterior).
-        if (player.coins > 0 && shadow != null)
+        if (soulbondSpared) { }
+        else if (player.coins > 0 && shadow != null)
         {
             yield return new WaitForSeconds(0.6f);
             TransferCoins(player, shadow, 1); // Shadow: la moneda que pierde va a su dueño
@@ -7199,6 +7301,9 @@ public partial class GameManager : MonoBehaviour
 
         // Maldiciones: tras pagar las penalizaciones se destruyen
         DestroyAllCursesOf(player);
+
+        // Flip (The Enigma): después de pagar las penalizaciones, voltea el personaje, lo recarga, descarta la mano y lootea 3
+        yield return StartCoroutine(FlipAfterDeathRoutine(player));
 
         // NO curar acá: la regla oficial es que un jugador se queda a 0 de vida (muerto/
         // incapacitado) hasta que se cure junto con todos al FINAL de un turno cualquiera

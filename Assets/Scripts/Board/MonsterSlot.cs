@@ -29,6 +29,12 @@ public class MonsterSlot : MonoBehaviour
     /// </summary>
     /// <summary>Espacio de una habitación que puede ser atacada (Gus): no se le meten ni se le sacan monstruos, salvo al morir.</summary>
     public bool IsRoomSlot { get; set; }
+    /// <summary>Anima Sola: espacio de un monstruo que es la otra cara de un objeto (The Revenant). Se ataca como Gus.</summary>
+    public bool IsItemSlot { get; set; }
+    public PlayerData ItemOwner { get; set; }
+    public CardData ItemCard { get; set; }
+    /// <summary>Espacio especial (habitación atacable o lado monstruo de un objeto): no es un espacio normal de monstruos.</summary>
+    public bool IsSpecialSlot => IsRoomSlot || IsItemSlot;
 
     public CardData CurrentMonster
     {
@@ -1064,6 +1070,7 @@ public class MonsterSlot : MonoBehaviour
         if (sr == null) sr = cardObj.GetComponentInChildren<SpriteRenderer>();
         var obj = cardObj;
         var dealt = CurrentMonster; // la carta que sale ahora del mazo
+        if (IsItemSlot) { RecalcCollider(obj); afterDeal?.Invoke(); return; } // The Revenant: no sale del mazo, se voltea sobre la carta del objeto
         bool mute = Time.unscaledTime < MuteRevealUntil; // armando el tablero de un guardado: sin rugidos
         CardDealFx.Deal(cardObj.transform, sr, IsRoomSlot ? DeckType.Room : DeckType.Monster, () =>
         {

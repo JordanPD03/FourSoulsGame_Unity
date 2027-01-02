@@ -14,8 +14,8 @@ public partial class GameManager
     private static CardData ItemNamedOf(PlayerData p, string name)
     {
         if (p == null) return null;
-        foreach (var c in p.passiveItems) if (c != null && c.cardName == name) return c;
-        foreach (var c in p.activeItems) if (c != null && c.cardName == name) return c;
+        foreach (var c in p.passiveItems) if (c != null && !c.silenced && c.cardName == name) return c;
+        foreach (var c in p.activeItems) if (c != null && !c.silenced && c.cardName == name) return c;
         return null;
     }
 
@@ -170,7 +170,7 @@ public partial class GameManager
             for (int i = 0; i < all.Count && i < 16; i++)
             {
                 var s = all[i];
-                if (s == null || s.IsRoomSlot || !s.HasMonster() || IsMonsterDying(s.GetMonsterData()) || SlotCannotBeAttacked(s, false)) continue;
+                if (s == null || s.IsSpecialSlot || !s.HasMonster() || IsMonsterDying(s.GetMonsterData()) || SlotCannotBeAttacked(s, false)) continue;
                 mask |= 1 << i;
             }
         if (includeDeck && GetDeck(DeckType.Monster).Count > 0) mask |= 1 << EyeShadowDeckOption;
@@ -191,13 +191,13 @@ public partial class GameManager
             {
                 // El mazo: el dueño elige en qué espacio va la cima y el ataque pasa a esa carta
                 int smask = 0;
-                for (int i = 0; i < all.Count && i < 16; i++) if (all[i] != null && !all[i].IsRoomSlot) smask |= 1 << i;
+                for (int i = 0; i < all.Count && i < 16; i++) if (all[i] != null && !all[i].IsSpecialSlot) smask |= 1 << i;
                 if (smask == 0 || GetDeck(DeckType.Monster).Count == 0) return;
                 BeginChoice(owner, ChoiceSetD10, smask, si =>
                 {
                     if (!isInCombat || combatPlayer != attacker) return;
                     if (si < 0) si = all.IndexOf(combatSlot); // sin elegir: encima del monstruo atacado
-                    if (si < 0 || si >= all.Count || all[si] == null || all[si].IsRoomSlot) return;
+                    if (si < 0 || si >= all.Count || all[si] == null || all[si].IsSpecialSlot) return;
                     var slot = all[si];
                     var card = DrawRawMonster();
                     if (card == null) return;

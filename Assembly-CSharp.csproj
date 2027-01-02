@@ -50,6 +50,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Assets\Scripts\CardEffects\RollGainCoinsEffect.cs" />
+    <Compile Include="Assets\Scripts\UI\Menu\ResolutionCombo.cs" />
     <Compile Include="Assets\Scripts\Audio\GameAudioHooks.cs" />
     <Compile Include="Assets\Scripts\Data\CharacterDataSO.cs" />
     <Compile Include="Assets\Scripts\UI\TurnOrderIntroUI.cs" />
@@ -63,6 +64,7 @@
     <Compile Include="Assets\Scripts\CardEffects\AddCounterEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresF.cs" />
     <Compile Include="Assets\Scripts\UI\Board\GuppysEyeIcon.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\TreasureTEffect.cs" />
     <Compile Include="Assets\Scripts\Board\BoardRowLayout.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\EnvMapAnimator.cs" />
     <Compile Include="Assets\Scripts\CardEffects\CancelLinkPromptEffect.cs" />
@@ -77,11 +79,13 @@
     <Compile Include="Assets\Scripts\UI\Board\PlayerBoardDisplay.cs" />
     <Compile Include="Assets\Scripts\CardEffects\CrookedPennyEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\PreventNextDamageEffect.cs" />
+    <Compile Include="Assets\Scripts\UI\Board\SilencedIcons.cs" />
     <Compile Include="Assets\Scripts\Targeting\MonsterOrPlayerBoardPicker.cs" />
     <Compile Include="Assets\Scripts\CardEffects\HolyCardEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\PokerChipEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.Save.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresO.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.CharactersD.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RoomDrawLootEffect.cs" />
     <Compile Include="Assets\Scripts\UI\HudMenuUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\TreasureIEffect.cs" />
@@ -160,6 +164,7 @@
     <Compile Include="Assets\Scripts\Core\GameManager.MonstersB.cs" />
     <Compile Include="Assets\Scripts\Data\DeckConfiguration.cs" />
     <Compile Include="Assets\Scripts\CardEffects\LoseCoinsEffect.cs" />
+    <Compile Include="Assets\Scripts\UI\Menu\ControlsTable.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_UiFrameRateCounter.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresJ.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\VertexZoom.cs" />
@@ -188,11 +193,13 @@
     <Compile Include="Assets\Scripts\UI\Board\CardPreviewTarget.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RechargeCharacterEffect.cs" />
     <Compile Include="Assets\Scripts\UI\RoomChangePromptUI.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\TreasureREffect.cs" />
     <Compile Include="Assets\Scripts\UI\HolyMotesFx.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresL.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.CharactersC.cs" />
     <Compile Include="Assets\Scripts\Core\DeckType.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DiscardCurrentRoomEffect.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.Requiem.cs" />
     <Compile Include="Assets\Scripts\CardEffects\BrokenAnkhEffect.cs" />
     <Compile Include="Assets\Scripts\Board\SafeFx.cs" />
     <Compile Include="Assets\Scripts\CardEffects\LootPerHandCardEffect.cs" />
@@ -201,10 +208,12 @@
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\TMP_TextInfoDebugTool.cs" />
     <Compile Include="Assets\Scripts\UI\ShopPriceBinder.cs" />
     <Compile Include="Assets\Scripts\CardEffects\TreasureQEffect.cs" />
+    <Compile Include="Assets\Scripts\UI\Board\CardBurnFx.cs" />
     <Compile Include="Assets\Scripts\CardEffects\LibraryCardEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DonateItemForCoinsEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\CharacterCEffect.cs" />
     <Compile Include="Assets\Scripts\UI\DrawCardController.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.EternalsR.cs" />
     <Compile Include="Assets\Scripts\Items\PassiveModifier.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GiveChosenLootEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\HealEffect.cs" />
@@ -266,14 +275,20 @@
     <Compile Include="Assets\Scripts\UI\TurnTimerUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\ReplaceMonsterEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\MonsterQEffect.cs" />
+    <Compile Include="Assets\Scripts\UI\UiShapes.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\ClassicRollerEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamageMonsterChoiceEffect.cs" />
     <Compile Include="Assets\Scripts\UI\BonusSoulsUI.cs" />
+    <Compile Include="Assets\Scripts\Targeting\MultiMonsterOrPlayerPicker.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GlassCannonEffect.cs" />
     <Compile Include="Assets\Scripts\UI\Board\PlayerBoardPicker.cs" />
     <Compile Include="Assets\Scripts\UI\BoardCover.cs" />
+    <Compile Include="Assets\Scripts\Networking\NetworkGameBridge.Requiem.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DadsLostCoinEffect.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.LootH.cs" />
     <Compile Include="Assets\Scripts\UI\CardDecisionPromptUI.cs" />
+    <Compile Include="Assets\Scripts\Core\GameManager.CharactersE.cs" />
+    <Compile Include="Assets\Scripts\Core\KeyBindings.cs" />
     <Compile Include="Assets\TextMesh Pro\Examples &amp; Extras\Scripts\CameraController.cs" />
     <Compile Include="Assets\Scripts\CardEffects\FingerEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RerollOwnItemEffect.cs" />
@@ -292,6 +307,7 @@
     <Compile Include="Assets\Scripts\CardEffects\TreasureLEffect.cs" />
     <Compile Include="Assets\Scripts\UI\CardPreviewUI.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DiscardTopToDeckEffect.cs" />
+    <Compile Include="Assets\Scripts\UI\Board\GlitchFx.cs" />
     <Compile Include="Assets\Scripts\CardEffects\DamagePreventRollEffect.cs" />
     <Compile Include="Assets\Scripts\Networking\NetworkGameBridge.Seats.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.RoomsG.cs" />
@@ -347,6 +363,7 @@
     <Compile Include="Assets\Scripts\Networking\NetworkGameBridge.Save.cs" />
     <Compile Include="Assets\Scripts\Core\GameManager.TreasuresD.cs" />
     <Compile Include="Assets\Scripts\CardEffects\GainCoinsEffect.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\TreasureSEffect.cs" />
     <Compile Include="Assets\Scripts\Core\EffectStackManager.cs" />
     <Compile Include="Assets\Scripts\CardEffects\EndTurnCancelEffect.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RoomGainCoinsEffect.cs" />
@@ -361,6 +378,7 @@
     <Compile Include="Assets\Scripts\Board\TreasureShopManager.cs" />
     <Compile Include="Assets\Scripts\CardEffects\RollDiceEffect.cs" />
     <Compile Include="Assets\Scripts\UI\PanelMinimizeUtil.cs" />
+    <Compile Include="Assets\Scripts\CardEffects\EternalREffect.cs" />
     <Compile Include="Assets\Scripts\Targeting\WorldTargetable.cs" />
     <Compile Include="Assets\Scripts\UI\TreasureDeckUI.cs" />
     <Compile Include="Assets\Scripts\UI\PauseMenuUI.cs" />
@@ -374,8 +392,11 @@
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF-Mobile Overlay.shader" />
     <None Include="Assets\TextMesh Pro\Examples &amp; Extras\Fonts\Roboto-Bold - License.txt" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF-Mobile-2-Pass.shader" />
+    <None Include="Assets\Vefects\Stylized Fire VFX\_ Extra\Shaders\SH_Vefects_Extra_Billboard_01_Unlit_BIRP.shader" />
+    <None Include="Assets\Vefects\Stylized Fire VFX\VFX\Shared\Shaders\SH_Vefects_VFX_Stylized_Fire_Radial_01_BIRP.shader" />
     <None Include="Assets\TextMesh Pro\Examples &amp; Extras\Fonts\Unity - OFL.txt" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_Bitmap.shader" />
+    <None Include="Assets\Vefects\Stylized Fire VFX\Demo\Scene\Shaders\SH_Vefects_Grid_01_BIRP.shader" />
     <None Include="Assets\TextMesh Pro\Examples &amp; Extras\Fonts\Oswald-Bold - OFL.txt" />
     <None Include="Assets\TextMesh Pro\Examples &amp; Extras\Fonts\Roboto-Bold - AFL.txt" />
     <None Include="Assets\TextMesh Pro\Examples &amp; Extras\Fonts\Anton OFL.txt" />
@@ -388,14 +409,18 @@
     <None Include="Assets\TextMesh Pro\Sprites\EmojiOne Attribution.txt" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_Bitmap-Custom-Atlas.shader" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF.shader" />
+    <None Include="Assets\Vefects\Stylized Fire VFX\Demo\Resources\Shaders\SH_Vefects_URP_VFX_Opaque_Fr_01_BIRP.shader" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF-Mobile SSD.shader" />
     <None Include="Assets\TextMesh Pro\Resources\LineBreaking Leading Characters.txt" />
     <None Include="Assets\TextMesh Pro\Shaders\TMPro_Properties.cginc" />
     <None Include="Assets\TextMesh Pro\Shaders\TMPro_Surface.cginc" />
     <None Include="Assets\Shaders\UIGrayscale.shader" />
+    <None Include="Assets\Resources\Fx\StylizedFlame.shader" />
     <None Include="Assets\TextMesh Pro\Resources\LineBreaking Following Characters.txt" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF-Mobile Masking.shader" />
+    <None Include="Assets\Vefects\Stylized Fire VFX\_ Extra\Shaders\SH_Vefects_Extra_Grid_01.shader" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF Overlay.shader" />
+    <None Include="Assets\Vefects\Stylized Fire VFX\VFX\Shared\Shaders\SH_Vefects_VFX_Stylized_Fire_01_BIRP.shader" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_Bitmap-Mobile.shader" />
     <None Include="Assets\TextMesh Pro\Fonts\LiberationSans - OFL.txt" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF-Mobile.shader" />

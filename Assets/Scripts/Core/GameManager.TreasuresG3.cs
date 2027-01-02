@@ -60,6 +60,7 @@ public partial class GameManager
     {
         string by = attackRoll == 1 && CountItemsNamed(p, "Infamy") > 0 ? "Infamy"
                   : attackRoll == 4 && CountItemsNamed(p, "Placenta") > 0 ? "Placenta" : null; // Placenta: con un 4
+        if (by == null && NoCombatDamageItemFor(p, attackRoll) is CardData dw) by = dw.cardName; // Dead Weight: con un 1
         if (by == null) return false;
         LogPrevention($"{LogName(p)} no recibe daño de combate con la tirada de {attackRoll} ({LogCardName(by)})");
         return true;

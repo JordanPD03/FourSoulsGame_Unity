@@ -65,6 +65,107 @@ public class ChainUI : MonoBehaviour
         public int pendingRoll;          // valor nuevo de un reroll, que se muestra al terminar la animación del dado
         public float pendingRollAt = -1f;
         public CardView view;
+        // Bufos a la tirada: cada valor nuevo se muestra tras la animación (salto + flecha verde/roja); se aplican en orden
+        public readonly List<int> buffTargets = new List<int>();
+        public bool buffAnimating;
+        public float buffQueuedAt;
+    }
+
+    // ---- Animación de bufo/debufo sobre una tirada ----
+    private const float RollBuffAnimSeconds = 0.75f;
+    private static float s_rollBuffHoldUntil;
+    /// <summary>Mientras se ve la animación de un bufo sobre una tirada, la cadena espera antes de seguir (VisualHold).</summary>
+    public static bool RollBuffAnimating => Time.unscaledTime < s_rollBuffHoldUntil;
+
+    private static readonly System.Text.RegularExpressions.Regex s_preBuffRx =
+        new System.Text.RegularExpressions.Regex(@"\((\d+)([+-]\d+) de bufos\)");
+
+    private void QueueRollBuff(Entry e, int target)
+    {
+        int last = e.buffTargets.Count > 0 ? e.buffTargets[e.buffTargets.Count - 1] : e.rollValue;
+        if (target == last) return;
+        if (e.buffTargets.Count == 0 && !e.buffAnimating) e.buffQueuedAt = Time.unscaledTime;
+        e.buffTargets.Add(target);
+        s_rollBuffHoldUntil = Mathf.Max(s_rollBuffHoldUntil, Time.unscaledTime + 1.5f); // tope de seguridad: nunca retiene la cadena más de eso
+    }
+
+    /// <summary>Procesa los bufos pendientes: con la cadena a la vista se animan de a uno; oculta por el jugador (minimizada) se aplican al instante.</summary>
+    private void TickRollBuffs(bool otherHidden)
+    {
+        bool any = false;
+        foreach (var e in _entries)
+        {
+            if (e == null || (e.buffTargets.Count == 0 && !e.buffAnimating)) continue;
+            any = true;
+            if (e.buffAnimating) continue;
+            bool canShow = e.view != null && !e.view.busy && !_minimized && _rootGroup.alpha > 0.95f;
+            bool expired = Time.unscaledTime - e.buffQueuedAt > 4.5f;
+            if (!canShow && (_minimized || e.view == null || expired))
+            {
+                ApplyRollValue(e, e.buffTargets[e.buffTargets.Count - 1]);
+                e.buffTargets.Clear();
+                continue;
+            }
+            if (!canShow || otherHidden) continue;
+            int target = e.buffTargets[0];
+            e.buffTargets.RemoveAt(0);
+            PlayRollBuffAnim(e, target);
+        }
+        if (!any) s_rollBuffHoldUntil = 0f;
+    }
+
+    private void PlayRollBuffAnim(Entry e, int target)
+    {
+        int delta = target - e.rollValue;
+        bool up = delta >= 0;
+        e.buffAnimating = true;
+        e.buffQueuedAt = Time.unscaledTime;
+        s_rollBuffHoldUntil = Mathf.Max(s_rollBuffHoldUntil, Time.unscaledTime + RollBuffAnimSeconds + 0.2f);
+        var cv = e.view;
+        AudioManager.Play(up ? "thumbs up" : "thumbs down", 1f, 0.02f, 0.1f); // mismo sonido que los bufos / debufos
+        var link = cv.container.gameObject;
+
+        // la carta del dado da un saltito
+        cv.body.DOKill(true);
+        cv.body.DOPunchAnchorPos(new Vector2(0f, 22f), 0.35f, 4, 0.4f).SetUpdate(true).SetLink(link);
+
+        // flecha verde hacia arriba (roja hacia abajo si resta) que se desplaza y desaparece
+        var arrowRt = NewRect("RollBuffArrow", cv.body, typeof(CanvasRenderer), typeof(Image));
+        arrowRt.anchorMin = arrowRt.anchorMax = new Vector2(0.78f, 0.55f);
+        arrowRt.sizeDelta = new Vector2(38f, 48f);
+        arrowRt.localRotation = up ? Quaternion.identity : Quaternion.Euler(0f, 0f, 180f);
+        var img = arrowRt.GetComponent<Image>();
+        img.sprite = UiShapes.ArrowUp();
+        img.raycastTarget = false;
+        var col = up ? new Color(0.35f, 1f, 0.4f) : new Color(1f, 0.35f, 0.35f);
+        img.color = new Color(col.r, col.g, col.b, 0f);
+        var outline = arrowRt.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color(0f, 0f, 0f, 0.8f);
+        outline.effectDistance = new Vector2(2f, -2f);
+        float dir = up ? 1f : -1f;
+        arrowRt.anchoredPosition = new Vector2(0f, -20f * dir);
+        var seq = DOTween.Sequence().SetUpdate(true).SetLink(arrowRt.gameObject);
+        seq.Append(img.DOFade(1f, 0.12f));
+        seq.Join(arrowRt.DOAnchorPosY(70f * dir, RollBuffAnimSeconds).SetEase(Ease.OutCubic));
+        seq.Insert(RollBuffAnimSeconds * 0.55f, img.DOFade(0f, RollBuffAnimSeconds * 0.45f));
+        seq.OnComplete(() => { if (arrowRt != null) Destroy(arrowRt.gameObject); });
+
+        // el número cambia justo en el salto (punto más alto del saltito)
+        bool applied = false;
+        DOVirtual.DelayedCall(0.08f, () =>
+        {
+            applied = true;
+            e.rollValue = target; // sin ApplyRollValue: su DOKill cortaría el salto a mitad de camino
+            RefreshRollText(e);
+            if (_title != null) { _title.transform.DOKill(true); _title.transform.DOPunchScale(Vector3.one * 0.12f, 0.3f, 8, 0.8f).SetUpdate(true); }
+        })
+            .SetUpdate(true).SetLink(link).OnKill(() => { if (!applied) { applied = true; e.rollValue = target; RefreshRollText(e); } });
+        // terminada la animación (la flecha), puede venir el siguiente bufo
+        DOVirtual.DelayedCall(RollBuffAnimSeconds, () =>
+        {
+            e.buffAnimating = false;
+            e.buffQueuedAt = Time.unscaledTime;
+        }).SetUpdate(true).SetLink(link).OnKill(() => { e.buffAnimating = false; });
     }
 
     private struct Option
@@ -155,6 +256,16 @@ public class ChainUI : MonoBehaviour
             id = l.id, kind = l.kind, state = ChainLinkState.Pending, card = l.card, sourceCard = l.sourceCard,
             ownerName = l.owner != null ? l.owner.playerName : "", sides = l.sides, rollValue = l.rollValue, rollCategory = l.rollCategory,
         };
+        // Tirada con bufos que ya se tenían al tirar ("Tirada: 5 (4+1 de bufos)"): se muestra el dado sin bufos y el bufo se suma con su animación
+        if (l.kind == ChainLinkKind.Roll && !string.IsNullOrEmpty(l.label))
+        {
+            var m = s_preBuffRx.Match(l.label);
+            if (m.Success && int.TryParse(m.Groups[1].Value, out int raw) && raw != l.rollValue)
+            {
+                e.rollValue = raw;
+                QueueRollBuff(e, l.rollValue);
+            }
+        }
         // Siempre a la derecha: la cadena resuelve de derecha a izquierda y solo se apila encima. La posición del servidor
         // no sirve aquí: la tira aún muestra eslabones ya resueltos (desvaneciéndose) y quedaba insertado a su izquierda.
         int idx = _entries.Count;
@@ -312,7 +423,10 @@ public class ChainUI : MonoBehaviour
         }
         if (e != null)
         {
-            if (wait > 0f)
+            if (wasReroll) { e.buffTargets.Clear(); } // tirada nueva: los bufos pendientes ya vienen incluidos
+            if (!wasReroll && e.pendingRollAt > 0f) { e.pendingRoll = newValue; } // todavía se ve el dado del reroll: se muestra junto con él
+            else if (!wasReroll && e.kind == ChainLinkKind.Roll && newValue > 0) { QueueRollBuff(e, newValue); } // +N / -N durante la cadena: con animación
+            else if (wait > 0f)
             {
                 // Reroll: el nuevo resultado se muestra recién cuando termina la animación del dado (y la cadena
                 // se oculta mientras tanto para no tapar el dado)
@@ -533,6 +647,7 @@ public class ChainUI : MonoBehaviour
         if (otherHidden) _otherHiddenUntil = Time.unscaledTime + 0.25f;
         else if (Time.unscaledTime < _otherHiddenUntil && !_selecting) otherHidden = true;
         bool hidden = otherHidden || _minimized;
+        TickRollBuffs(otherHidden);
         _rootGroup.alpha = Mathf.MoveTowards(_rootGroup.alpha, hidden ? 0f : 1f, Time.unscaledDeltaTime / 0.2f);
         _rootGroup.blocksRaycasts = !hidden && _rootGroup.alpha > 0.5f;
         KeepPreviewOnTop();
@@ -652,7 +767,7 @@ public class ChainUI : MonoBehaviour
             {
                 foreach (var c in p.hand)
                 {
-                    if (c == null || c.cardType != CardType.Loot || !c.usableInResponse) continue;
+                    if (c == null || c.cardType != CardType.Loot || !_gm.LootUsableInResponse(p, c) || !_gm.CanPlayLootCard(p, c)) continue;
                     var card = c; var player = p;
                     list.Add(new Option { player = p, label = $"Jugar {card.cardName}", invoke = () => PlayLoot(player, card) });
                 }

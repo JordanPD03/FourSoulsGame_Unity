@@ -1,0 +1,38 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Ceremonial Blade
+  m_EditorClassIdentifier: 
+  cardId: 2103
+  cardName: "Ceremonial Blade"
+  cardType: 1
+  description: "Tap: juega una carta de Loot adicional en este turno. Al final de tu turno, lootea 1 y descarta una carta de Loot. Cada vez que mates a un monstruo, lootea 1."
+  frontSprite: {fileID: 21300000, guid: 7a5cc0de0000000000000000000000a6, type: 3}
+  backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isEternal: 1
+  autoAssignBackSprite: 1
+  itemActivationType: 1
+  lootOnKill: 1
+  passiveTriggers:
+  - trigger: 9
+    effects:
+    - {fileID: 11400000, guid: 7a5cc0de000000000000000000000006, type: 2}
+    description: "Ceremonial Blade: lootea 1 y descarta 1"
+  abilities:
+  - label: "Juega un Loot adicional este turno"
+    activationType: 1
+    cardRegionTop: 0.625
+    cardRegionBottom: 0.72
+    effects:
+    - {fileID: 11400000, guid: 7a4cc0de000000000000000000000005, type: 2}

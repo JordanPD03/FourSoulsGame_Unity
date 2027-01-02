@@ -286,8 +286,23 @@ public partial class GameManager
             if (players.Exists(p => p != null && p.souls >= soulsToWin)) yield break; // la partida terminó
             for (int i = 0; i < _bonusSouls.Count; i++)
             {
-                if (_bonusSoulWinner[i] >= 0) continue;
-                var winner = PlayersInTurnOrder().FirstOrDefault(p => p != null && MeetsBonusSoul(p, _bonusSouls[i]));
+                if (_bonusSoulWinner[i] >= 0 || !BonusSoulReady(i)) continue;
+                var soul = _bonusSouls[i];
+                if (IsCounterBonusSoul(soul))
+                {
+                    // 6º contador: la gana el jugador activo
+                    var active = GetCurrentPlayer();
+                    if (active == null) continue;
+                    StartCoroutine(AwardBonusSoulRoutine(i, active));
+                    break;
+                }
+                if (IsPickBonusSoul(soul))
+                {
+                    if (IsCardDecisionOpen || Chain.IsRunning || Chain.IsResolving) continue; // elige cuando no hay otra elección en curso
+                    StartCoroutine(AwardBonusSoulByPickRoutine(i));
+                    break;
+                }
+                var winner = PlayersInTurnOrder().FirstOrDefault(p => p != null && MeetsBonusSoul(p, soul));
                 if (winner == null) continue;
                 StartCoroutine(AwardBonusSoulRoutine(i, winner));
                 break; // una a la vez
@@ -300,6 +315,8 @@ public partial class GameManager
         int n = soul.bonusSoulThreshold;
         switch (soul.bonusSoulCondition)
         {
+            case BonusSoulCondition.SoulsPickFewest: return p.souls >= n;
+            case BonusSoulCondition.ItemsPickFewest: return OwnedItems(p).Count() >= n;
             case BonusSoulCondition.Coins: return p.coins >= n;
             case BonusSoulCondition.LootInHand: return p.hand != null && p.hand.Count >= n;
             case BonusSoulCondition.GuppyItems:
@@ -309,6 +326,95 @@ public partial class GameManager
                 return g >= n;
             default: return false;
         }
+    }
+
+    internal const int KindBonusSoulPlayer = 101; // Soul of Envy / Sloth: el jugador activo elige quién gana el alma (tablero)
+    private string _bonusSoulPickName;
+    /// <summary>Nombre del alma que se está eligiendo (el cliente no recibe el nombre: usa la primera alma de elegir aún sin dueño que ya se cumple).</summary>
+    public string BonusSoulPickName
+    {
+        get
+        {
+            if (!NetworkPrototypeHelper.IsRemoteClient && !string.IsNullOrEmpty(_bonusSoulPickName)) return _bonusSoulPickName;
+            for (int i = 0; i < _bonusSouls.Count && i < _bonusSoulWinner.Count; i++)
+                if (_bonusSoulWinner[i] < 0 && IsPickBonusSoul(_bonusSouls[i]) && BonusSoulReady(i)) return _bonusSouls[i].cardName;
+            for (int i = 0; i < _bonusSouls.Count && i < _bonusSoulWinner.Count; i++)
+                if (_bonusSoulWinner[i] < 0 && IsPickBonusSoul(_bonusSouls[i])) return _bonusSouls[i].cardName;
+            return "Alma global";
+        }
+    }
+
+    private static bool IsCounterBonusSoul(CardData s) => s != null && (s.bonusSoulCondition == BonusSoulCondition.TreasureCounters
+        || s.bonusSoulCondition == BonusSoulCondition.KillCounters || s.bonusSoulCondition == BonusSoulCondition.DeathCounters);
+    private static bool IsPickBonusSoul(CardData s) => s != null && (s.bonusSoulCondition == BonusSoulCondition.SoulsPickFewest
+        || s.bonusSoulCondition == BonusSoulCondition.ItemsPickFewest);
+    /// <summary>¿El alma global lleva contadores? (el menú de almas los muestra)</summary>
+    public static bool BonusSoulUsesCounters(CardData s) => IsCounterBonusSoul(s);
+
+    /// <summary>¿El alma global 'i' (aún sin dueño) ya cumplió su condición?</summary>
+    private bool BonusSoulReady(int i)
+    {
+        if (i < 0 || i >= _bonusSouls.Count || players == null) return false;
+        var soul = _bonusSouls[i];
+        if (IsCounterBonusSoul(soul)) return soul.counters >= Mathf.Max(1, soul.bonusSoulThreshold);
+        return players.Exists(pl => pl != null && MeetsBonusSoul(pl, soul));
+    }
+
+    /// <summary>Todos los procesos: cambió la cantidad de contadores del alma global de ese índice (el menú pone su punto verde).</summary>
+    public event Action<int, int> OnBonusSoulCounterChanged;
+
+    /// <summary>Servidor/offline: pasó un suceso que suma contadores (tesoro ganado, monstruo muerto, jugador muerto).</summary>
+    internal void AddBonusSoulCounter(BonusSoulCondition condition)
+    {
+        if (NetworkPrototypeHelper.IsRemoteClient) return;
+        for (int i = 0; i < _bonusSouls.Count && i < _bonusSoulWinner.Count; i++)
+        {
+            var soul = _bonusSouls[i];
+            if (_bonusSoulWinner[i] >= 0 || soul == null || soul.bonusSoulCondition != condition) continue;
+            int cap = Mathf.Max(1, soul.bonusSoulThreshold);
+            if (soul.counters >= cap) continue;
+            soul.counters++;
+            OnBonusSoulCounterChanged?.Invoke(i, soul.counters);
+            OnBonusSoulsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Cliente: el servidor cambió los contadores de un alma global.</summary>
+    internal void Network_MirrorBonusSoulCounter(int index, int value)
+    {
+        if (index < 0 || index >= _bonusSouls.Count || _bonusSouls[index] == null) return;
+        if (_bonusSouls[index].counters == value) return;
+        _bonusSouls[index].counters = value;
+        OnBonusSoulCounterChanged?.Invoke(index, value);
+        OnBonusSoulsChanged?.Invoke();
+    }
+
+    /// <summary>Soul of Envy / Sloth: el jugador activo elige entre los que tienen menos almas / objetos (si hay uno solo, va directo).</summary>
+    private IEnumerator AwardBonusSoulByPickRoutine(int index)
+    {
+        _bonusSoulAwarding = true;
+        PlayerData winner = null;
+        try
+        {
+            var soul = _bonusSouls[index];
+            bool bySouls = soul.bonusSoulCondition == BonusSoulCondition.SoulsPickFewest;
+            var all = players.Where(pl => pl != null).ToList();
+            int Value(PlayerData pl) => bySouls ? pl.souls : OwnedItems(pl).Count();
+            int min = all.Min(Value);
+            var options = all.Where(pl => Value(pl) == min).ToList();
+            var active = GetCurrentPlayer() ?? options[0];
+            if (options.Count == 1) winner = options[0];
+            else
+            {
+                int picked = -2;
+                _bonusSoulPickName = soul.cardName;
+                BeginPlayerPick(active, options, i => picked = i, KindBonusSoulPlayer);
+                while (picked == -2) yield return null;
+                winner = picked >= 0 && picked < options.Count ? options[picked] : options[UnityEngine.Random.Range(0, options.Count)];
+            }
+        }
+        finally { _bonusSoulAwarding = false; }
+        if (winner != null) yield return AwardBonusSoulRoutine(index, winner);
     }
 
     private IEnumerator AwardBonusSoulRoutine(int index, PlayerData p)

@@ -10,16 +10,37 @@ public static class ItemBoardPicker
 {
     private static readonly List<WorldTargetable> _added = new List<WorldTargetable>();
     private static readonly List<TreasureSlot> _shopSlots = new List<TreasureSlot>();
+    // Dead Weight: cartas de monstruo elegibles junto con los objetos (su WorldTargetable pasa a tipo Item mientras dura la selección)
+    private static readonly List<KeyValuePair<WorldTargetable, TargetType>> _monsterTargets = new List<KeyValuePair<WorldTargetable, TargetType>>();
     private static Action<int> _callback;
 
     public static bool IsActive => _callback != null;
 
     /// <summary>Resalta los objetos 'options' en sus tableros. onPick recibe el índice elegido, o -1 si se cancela. Devuelve false si no se pudo abrir.</summary>
     /// <param name="shopSlots">Opcional (The Devil): slots de la tienda también elegibles; su índice de respuesta va después de 'options'.</param>
-    public static bool Begin(List<KeyValuePair<PlayerData, CardData>> options, string prompt, Action<int> onPick, List<int> shopSlots = null, bool canCancel = true)
+    /// <param name="monsterSlots">Opcional (Dead Weight): espacios de monstruo (índice de GetAllSlots) también elegibles; su índice va después de la tienda.</param>
+    public static bool Begin(List<KeyValuePair<PlayerData, CardData>> options, string prompt, Action<int> onPick, List<int> shopSlots = null, bool canCancel = true, List<int> monsterSlots = null)
     {
         CancelIfActive();
         if (options == null || TargetingManager.Instance == null || UIRegistry.Instance == null) return false;
+        int shopCount = shopSlots != null ? shopSlots.Count : 0;
+        if (monsterSlots != null && MonsterSlotManager.Instance != null)
+        {
+            var all = MonsterSlotManager.Instance.GetAllSlots();
+            for (int j = 0; j < monsterSlots.Count; j++)
+            {
+                int si = monsterSlots[j];
+                if (si < 0 || si >= all.Count || all[si] == null || !all[si].HasMonster()) continue;
+                var top = all[si].GetTopCardObject();
+                if (top == null) continue;
+                var mwt = top.GetComponentInChildren<WorldTargetable>(true);
+                if (mwt == null) continue;
+                _monsterTargets.Add(new KeyValuePair<WorldTargetable, TargetType>(mwt, mwt.targetType));
+                mwt.targetType = TargetType.Item;
+                mwt.pickIndex = options.Count + shopCount + j;
+                _added.Add(mwt);
+            }
+        }
         if (shopSlots != null && TreasureShopManager.Instance != null)
         {
             for (int j = 0; j < shopSlots.Count; j++)
@@ -107,8 +128,16 @@ public static class ItemBoardPicker
         if (TargetingManager.Instance != null) TargetingManager.Instance.allowCancel = true;
         _callback = null;
         _options = null;
-        foreach (var wt in _added) if (wt != null) { wt.Highlight(false); UnityEngine.Object.Destroy(wt); }
+        foreach (var wt in _added)
+        {
+            if (wt == null) continue;
+            wt.Highlight(false);
+            int mi = _monsterTargets.FindIndex(kv => kv.Key == wt);
+            if (mi >= 0) { wt.targetType = _monsterTargets[mi].Value; wt.pickIndex = -1; continue; } // carta de monstruo: se queda con su objetivo original
+            UnityEngine.Object.Destroy(wt);
+        }
         _added.Clear();
+        _monsterTargets.Clear();
         foreach (var s in _shopSlots) if (s != null) s.RefitVisual(); // el WorldTargetable temporal reajustó su collider
         _shopSlots.Clear();
     }

@@ -300,6 +300,15 @@ public class CardDataSOEditor : Editor
         Field("combatDamageRollSideHit", "Monstruo - Monstro II: al causar daño de combate, el activo tira (1-3 derecha, 4-6 izquierda)");
         Field("soulGainMostSoulsWins", "Monstruo - Mom's Heart!: quien gana esta alma elige al jugador con más almas; ese gana");
         Field("mustBeAttackedEachTurn", "Monstruo - Krampus: el activo debe atacarlo una vez cada turno si es capaz");
+        Field("killLootWithOther", "Objeto - Book of Virtues: al matar a un monstruo, eliges a otro jugador y los dos lootean 1");
+        Field("noDeathLootCoinPenalty", "Objeto - Soulbond: no pierdes ¢ ni descartas Loot al pagar la pena de muerte");
+        Field("maxHealthPerCounter", "Objeto - Hypercoagulation: +N♥ por cada contador sobre esto (al final de tu turno, con 3+ los remueve y lootea 3)");
+        Field("rechargeOnlyBySelf", "Objeto - Spindown Dice: solo se recarga con su propio efecto");
+        Field("lootOnKill", "Objeto - Ceremonial Blade: cada vez que matas a un monstruo, lootea N");
+        Field("glitchShopCopy", "Objeto - Glitch: al inicio y al final de tu turno gana las habilidades de un objeto de la tienda");
+        Field("flipSideMonster", "Objeto - Anima Sola: monstruo del otro lado (al activarla se da vuelta y aparece como monstruo atacable)");
+        Field("attackPerCounters", "Objeto - Abyss: +1 de ataque por cada N contadores sobre esto");
+        Field("noCombatDamageOnRoll", "Objeto - Dead Weight: no recibes daño de combate con tiradas de ataque de N");
         Field("damageHitsNonActive", "Monstruo - Tumor: al recibir daño, N de daño a cada jugador no activo");
         Field("damageActiveChoosesHit", "Monstruo - Isaac!: al recibir daño, el activo elige un jugador vivo y le causa 1 de daño");
         Field("mirrorDamageSeat", "Monstruo: su daño también lo recibe el jugador a la izquierda (-1, anterior) / derecha (+1, siguiente) del activo");

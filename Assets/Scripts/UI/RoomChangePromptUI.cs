@@ -21,6 +21,7 @@ public class RoomChangePromptUI : MonoBehaviour
 
     public void Show(string roomName)
     {
+        if (GameManager.Instance != null && GameManager.Instance.IsGameOver) return; // ya ganó alguien
         if (!EnsureUI()) return;
         _answered = false;
         _title.text = string.IsNullOrEmpty(roomName) ? "¿Pasar de habitación?" : $"¿Pasar de habitación?\n<size=60%>Actual: {roomName}</size>";
@@ -33,6 +34,7 @@ public class RoomChangePromptUI : MonoBehaviour
     /// <summary>Para los demás jugadores: aviso sin botones de que 'playerName' está decidiendo.</summary>
     public void ShowWaiting(string playerName)
     {
+        if (GameManager.Instance != null && GameManager.Instance.IsGameOver) return;
         if (!EnsureUI()) return;
         _answered = true;
         _title.text = $"{playerName} está decidiendo\n<size=70%>si cambiar de habitación...</size>";

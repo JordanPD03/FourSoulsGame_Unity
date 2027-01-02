@@ -76,7 +76,7 @@ public partial class GameManager
     {
         if (p == null || p.passiveItems == null) return null;
         foreach (var c in p.passiveItems)
-            if (c != null && c.cardName == "Abaddon") return c;
+            if (c != null && !c.silenced && c.cardName == "Abaddon") return c;
         return null;
     }
 

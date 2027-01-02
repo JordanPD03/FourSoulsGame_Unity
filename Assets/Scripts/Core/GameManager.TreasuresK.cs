@@ -106,7 +106,7 @@ public partial class GameManager
         if (all == null) return list;
         for (int i = 0; i < all.Count && i < 30; i++)
         {
-            if (all[i] == null || all[i].IsRoomSlot) continue; // Gus: no se le pone nada encima
+            if (all[i] == null || all[i].IsSpecialSlot) continue; // Gus: no se le pone nada encima
             if (isInCombat && all[i] == combatSlot) continue; // "que no esté siendo atacado"
             list.Add(i);
         }

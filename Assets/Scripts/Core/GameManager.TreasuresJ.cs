@@ -71,7 +71,7 @@ public partial class GameManager
         {
             if (p == null || p.health <= 0 || IsRoundOneDead(p)) continue;
             foreach (var item in p.activeItems)
-                if (item != null && item != except && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) return true;
+                if (item != null && item != except && !item.isPassive && !item.isReady && item.cardType != CardType.Soul && !item.rechargeOnlyBySelf) return true;
         }
         return false;
     }
@@ -119,8 +119,8 @@ public partial class GameManager
     {
         if (p == null) return 0;
         int n = 0;
-        foreach (var c in p.passiveItems) if (c != null && c.cardName == "Steamy Sale!" && c.cardType != CardType.Soul) n++;
-        foreach (var c in p.activeItems) if (c != null && c.cardName == "Steamy Sale!" && c.cardType != CardType.Soul) n++;
+        foreach (var c in p.passiveItems) if (c != null && !c.silenced && c.cardName == "Steamy Sale!" && c.cardType != CardType.Soul) n++;
+        foreach (var c in p.activeItems) if (c != null && !c.silenced && c.cardName == "Steamy Sale!" && c.cardType != CardType.Soul) n++;
         return n;
     }
 }

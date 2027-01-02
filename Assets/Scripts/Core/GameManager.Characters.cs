@@ -422,7 +422,7 @@ public partial class GameManager
         {
             if (p == null || p.health <= 0 || IsRoundOneDead(p)) continue; // los objetos de un jugador muerto no se recargan
             foreach (var item in p.activeItems)
-                if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) return true;
+                if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul && !item.rechargeOnlyBySelf) return true;
         }
         return false;
     }
@@ -431,6 +431,7 @@ public partial class GameManager
     internal void RechargeItemCard(PlayerData player, CardData item)
     {
         if (player == null || item == null || item.isReady) return;
+        if (!RechargeAllowed(item)) return; // Spindown Dice: solo su propio efecto lo recarga
         item.isReady = true;
         OnItemRecharged?.Invoke(player, item);
         OnItemStateChanged?.Invoke(player, item);

@@ -117,7 +117,10 @@ public partial class GameManager
         {
             if (overlay) slot.RemoveTopMonsterOnly(); else slot.ClearMonster();
         }
-        if (card.monsterKind == MonsterKind.Event ? !ConsumeEventBecameSoul(card) : !AnyHolds(card)) DiscardMonster(card, slot != null ? slot.transform.position : Vector3.zero);
+        // Algo ya lo puso en el descarte mientras se resolvía (Dice Room!!!!!: "pon cada monstruo en el descarte"): no se descarta
+        // otra vez (antes volaba dos veces al descarte y quedaba repetido en la pila)
+        bool alreadyDiscarded = GetDiscardPile(CardType.Monster).Contains(card);
+        if (!alreadyDiscarded && (card.monsterKind == MonsterKind.Event ? !ConsumeEventBecameSoul(card) : !AnyHolds(card))) DiscardMonster(card, slot != null ? slot.transform.position : Vector3.zero);
         if (slot != null) NotifyMonsterSlotContentChanged(slot);
         if (slot != null && !slot.HasMonster() && MonsterSlotManager.Instance != null)
         {
@@ -544,10 +547,19 @@ public partial class GameManager
         _endOfTurnResolving = true; // antes de apilar: la cadena que arranca ya no abre ventana
         _triggerCursesOnly = died;
         bool fired;
-        try { fired = FireTrigger(TriggerEvent.OnEndOfTurn, ending); }
-        finally { _triggerCursesOnly = false; }
-        if (FireRoomEndOfTurnLinks(ending)) fired = true; // Bum-Bo Is Loose! / Butter Fingers
-        if (FirePlanCEndOfTurn(ending)) fired = true; // Plan C: mueren todos los jugadores
+        // Todo en un lote: la cadena no arranca hasta tener apilados todos los efectos de fin de turno (antes el primero
+        // arrancaba la cadena solo y se resolvía antes que los apilados después, aunque quedaba a la izquierda)
+        BeginChainBatch();
+        try
+        {
+            try { fired = FireTrigger(TriggerEvent.OnEndOfTurn, ending); }
+            finally { _triggerCursesOnly = false; }
+            if (FireRoomEndOfTurnLinks(ending)) fired = true; // Bum-Bo Is Loose! / Butter Fingers
+            if (!died && FireTaintedEndOfTurn(ending)) fired = true; // Hypercoagulation / Glitch
+            if (FirePlanCEndOfTurn(ending)) fired = true; // Plan C: mueren todos los jugadores
+            if (PushLemegetonEnd(ending)) fired = true; // Lemegeton: destruye un objeto no eterno (aunque haya muerto: su turno igual termina)
+        }
+        finally { EndChainBatch(); }
         if (!fired) { _endOfTurnResolving = false; return false; }
         StartCoroutine(EndTurnWhenChainIdle());
         return true;

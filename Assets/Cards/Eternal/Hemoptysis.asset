@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Hemoptysis
+  m_EditorClassIdentifier: 
+  cardId: 2101
+  cardName: "Hemoptysis"
+  cardType: 1
+  description: "Tap: pon un contador sobre esto. $ Remueve un contador de esto: elige a un monstruo, su ataque se convierte en 1. $ Remueve 2 contadores de esto: causa 1 de daño hasta a 2 monstruos o jugadores."
+  frontSprite: {fileID: 21300000, guid: 7a5cc0de0000000000000000000000a4, type: 3}
+  backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isEternal: 1
+  autoAssignBackSprite: 1
+  isPassive: 0
+  abilities:
+  - label: "Pon un contador"
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.631
+    cardRegionBottom: 0.701
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 95763f26040642f79f92a9d0851a684d, type: 2}
+  - label: "Remueve 1 contador: el ataque de un monstruo se vuelve 1"
+    activationType: 2
+    costType: 4
+    costAmount: 1
+    cardRegionTop: 0.703
+    cardRegionBottom: 0.803
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 7a5cc0de000000000000000000000002, type: 2}
+  - label: "Remueve 2 contadores: 1 de daño hasta a 2 objetivos"
+    activationType: 2
+    costType: 4
+    costAmount: 2
+    cardRegionTop: 0.805
+    cardRegionBottom: 0.897
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 7a5cc0de000000000000000000000003, type: 2}

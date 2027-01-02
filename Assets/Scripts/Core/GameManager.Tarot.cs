@@ -373,6 +373,7 @@ public partial class GameManager
         (card.isPassive ? player.passiveItems : player.activeItems).Add(card);
         OnCardPlayed?.Invoke(player, card);
         OnTreasurePurchased?.Invoke(player, card, slotIndex);
+        AddBonusSoulCounter(BonusSoulCondition.TreasureCounters); // Soul of Pride
         shopRevealed[slotIndex] = DrawTopTreasure();
         OnShopUpdated?.Invoke(new List<CardData>(shopRevealed));
     }

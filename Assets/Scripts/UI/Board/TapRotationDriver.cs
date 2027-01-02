@@ -13,6 +13,11 @@ public class TapRotationDriver : MonoBehaviour
     private float _angle;
     private Action<float> _report;
 
+    /// <summary>Cartas que se muestran derechas aunque estén gastadas (Anima Sola mientras The Revenant se quema encima). Al quitarla, gira sola a 90°.</summary>
+    public static readonly System.Collections.Generic.HashSet<CardData> HeldUpright = new System.Collections.Generic.HashSet<CardData>();
+
+    public void ForceAngle(float a) { _angle = a; Apply(); }
+
     public void Bind(CardData item, float startAngle, Action<float> report)
     {
         _item = item;
@@ -25,7 +30,8 @@ public class TapRotationDriver : MonoBehaviour
     private void Update()
     {
         if (_item == null) return;
-        float target = _item.isReady ? 0f : 90f;
+        float target = _item.isReady || HeldUpright.Contains(_item) ? 0f : 90f;
+        if (HeldUpright.Contains(_item)) { if (!Mathf.Approximately(_angle, 0f)) ForceAngle(0f); return; }
         if (Mathf.Approximately(_angle, target)) return;
         // Suavizado (más lento cerca de los extremos) con velocidad mínima para que siempre llegue
         float remaining = Mathf.Abs(target - _angle);

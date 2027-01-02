@@ -175,6 +175,7 @@ public partial class GameManager
         foreach (var c in OwnedItems(attacker))
         {
             if (c == null) continue;
+            if (c.silenced) continue;
             if (c.cardName == "Soy Milk" || (c.cardName == "Mom's Knife" && attackRoll == 6)) { n++; if (source == null) source = c; }
         }
         return n;

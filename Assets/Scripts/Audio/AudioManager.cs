@@ -27,6 +27,13 @@ public class AudioManager : MonoBehaviour
     public static float MusicVolume { get; private set; } = 0.6f;
     public static float SfxVolume { get; private set; } = 0.8f;
 
+    // Lo que se aplica de verdad al audio: el oído percibe el volumen en escala logarítmica, así que la barra de opciones
+    // (lineal) se pasa por una curva cuadrática y un tope general más bajo (antes, con 10% ya se escuchaba fuerte).
+    private const float MaxGain = 0.7f;
+    private static float Curve(float v) => MaxGain * v * v;
+    private static float MusicGain => Curve(MusicVolume);
+    private static float SfxGain => Curve(SfxVolume);
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Bootstrap()
     {
@@ -150,7 +157,7 @@ public class AudioManager : MonoBehaviour
         if (clip == null) return null;
         var src = m.NewSource(false);
         src.clip = clip;
-        src.volume = Mathf.Clamp01(volume) * SfxVolume;
+        src.volume = Mathf.Clamp01(volume) * SfxGain;
         src.Play();
         Destroy(src, clip.length + 0.2f);
         return src;
@@ -178,8 +185,8 @@ public class AudioManager : MonoBehaviour
         }
         var on = _aActive ? _musicA : _musicB;
         var off = _aActive ? _musicB : _musicA;
-        on.volume = MusicVolume * _fadeT;
-        off.volume = MusicVolume * (1f - _fadeT);
+        on.volume = MusicGain * _fadeT;
+        off.volume = MusicGain * (1f - _fadeT);
         if (_fadeT >= 1f && off.isPlaying) off.Stop();
 
         // Lote de la partida: cuando una canción está por terminar, entra otra al azar
@@ -202,7 +209,7 @@ public class AudioManager : MonoBehaviour
         var src = m._sfx[m._nextVoice];
         m._nextVoice = (m._nextVoice + 1) % m._sfx.Count;
         src.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
-        src.PlayOneShot(clip, Mathf.Clamp01(volume) * SfxVolume);
+        src.PlayOneShot(clip, Mathf.Clamp01(volume) * SfxGain);
     }
 
     /// <summary>Uno de varios efectos, al azar.</summary>
@@ -222,7 +229,7 @@ public class AudioManager : MonoBehaviour
         var src = m._sfx[m._nextVoice];
         m._nextVoice = (m._nextVoice + 1) % m._sfx.Count;
         src.pitch = pitch;
-        src.PlayOneShot(clip, Mathf.Clamp01(volume) * SfxVolume);
+        src.PlayOneShot(clip, Mathf.Clamp01(volume) * SfxGain);
     }
 
     /// <summary>Cambia la música (fundido cruzado). Si la pista no existe, la actual sigue sonando.</summary>

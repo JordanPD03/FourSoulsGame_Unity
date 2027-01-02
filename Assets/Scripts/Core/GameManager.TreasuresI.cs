@@ -92,7 +92,7 @@ public partial class GameManager
         foreach (var p in PlayersInTurnOrder())
         {
             if (p == null || p == dying || p.health <= 0) continue;
-            if (p.passiveItems.Exists(c => c != null && c.cardName == "Shadow") || p.activeItems.Exists(c => c != null && c.cardName == "Shadow")) return p;
+            if (p.passiveItems.Exists(c => c != null && !c.silenced && c.cardName == "Shadow") || p.activeItems.Exists(c => c != null && !c.silenced && c.cardName == "Shadow")) return p;
         }
         return null;
     }
@@ -106,7 +106,7 @@ public partial class GameManager
     }
 
     private CardData ShadowCardOf(PlayerData p) =>
-        p.passiveItems.Find(c => c != null && c.cardName == "Shadow") ?? p.activeItems.Find(c => c != null && c.cardName == "Shadow");
+        p.passiveItems.Find(c => c != null && !c.silenced && c.cardName == "Shadow") ?? p.activeItems.Find(c => c != null && !c.silenced && c.cardName == "Shadow");
 
     /// <summary>Shadow: su dueño elige cuál de 'options' destruye el que muere (al azar si no responde).</summary>
     private IEnumerator ShadowPickItemRoutine(PlayerData shadow, PlayerData dying, List<CardData> options, System.Action<CardData> done)

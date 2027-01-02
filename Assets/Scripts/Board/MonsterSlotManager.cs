@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using DG.Tweening;
+using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using System.Collections.Generic;
@@ -154,6 +155,397 @@ public class MonsterSlotManager : MonoBehaviour
         if (card != null) _roomSlot.SetMonster(newRoom, card);
     }
 
+    // ---------------------------------------------------------------- Objeto que puede ser atacado (Anima Sola → The Revenant)
+
+    private readonly List<MonsterSlot> _itemSlots = new List<MonsterSlot>();
+    private readonly Dictionary<CardData, CardData> _itemMonsters = new Dictionary<CardData, CardData>();
+
+    /// <summary>Monstruo del otro lado de 'item' (se crea una vez y se reutiliza: mismo CardData mientras dure la partida).</summary>
+    public CardData ItemMonsterFor(CardData item)
+    {
+        if (item == null || item.flipSideMonster == null) return null;
+        if (!_itemMonsters.TryGetValue(item, out var m) || m == null) { m = item.flipSideMonster.ToCardData(); _itemMonsters[item] = m; }
+        return m;
+    }
+
+    /// <summary>
+    /// Corre cada frame en TODOS los procesos: cada objeto dado vuelta (flipped) con un monstruo del otro lado tiene su espacio atacable
+    /// encima de la carta en el tablero de su dueño; los que volvieron a su lado pierden el espacio. Orden estable: por asiento del dueño.
+    /// </summary>
+    public void SyncItemSlots(List<PlayerData> players)
+    {
+        if (players == null) return;
+        // Quitar los que ya no corresponden: la carta del monstruo se da vuelta y vuelve a verse el objeto
+        for (int i = _itemSlots.Count - 1; i >= 0; i--)
+        {
+            var s = _itemSlots[i];
+            bool keep = s != null && s.ItemCard != null && s.ItemCard.flipped && s.ItemOwner != null
+                && (s.ItemOwner.activeItems.Contains(s.ItemCard) || s.ItemOwner.passiveItems.Contains(s.ItemCard));
+            if (keep) continue;
+            _itemSlots.RemoveAt(i); // fuera de GetAllSlots desde ya (mismos índices en todos los procesos)
+            if (s != null) StartCoroutine(ItemFlipBackRoutine(s));
+        }
+        if (monsterSlotPrefab == null) return;
+        bool added = false;
+        foreach (var p in players)
+        {
+            if (p == null) continue;
+            foreach (var list in new[] { p.activeItems, p.passiveItems })
+                foreach (var it in list)
+                {
+                    if (it == null || !it.flipped || it.flipSideMonster == null) continue;
+                    if (_itemSlots.Exists(s => s != null && s.ItemCard == it)) continue;
+                    var slot = CreateItemSlot(p, it);
+                    if (slot == null) continue;
+                    _itemSlots.Add(slot);
+                    added = true;
+                    StartCoroutine(ItemFlipInRoutine(slot));
+                }
+        }
+        if (added) _itemSlots.Sort((a, b) => (a.ItemOwner != null ? a.ItemOwner.playerId : 99).CompareTo(b.ItemOwner != null ? b.ItemOwner.playerId : 99));
+        // El tablero se reacomoda (objetos nuevos, cambio de tamaño): el espacio sigue a la carta del objeto
+        if (_itemSlots.Count > 0 && Time.unscaledTime >= _itemSlotPlaceAt)
+        {
+            _itemSlotPlaceAt = Time.unscaledTime + 0.5f;
+            var template = monsterSlots.Count > 0 ? monsterSlots[0] : null;
+            foreach (var s in _itemSlots)
+            {
+                if (s == null) continue;
+                var top = s.GetTopCardObject();
+                if (top != null && (DG.Tweening.DOTween.IsTweening(top.transform) || DG.Tweening.DOTween.IsTweening(s.transform))) continue; // a mitad de una animación
+                PlaceItemSlotOnBoard(s, s.ItemOwner, s.ItemCard, template);
+            }
+        }
+    }
+
+    private float _itemSlotPlaceAt;
+    private readonly HashSet<MonsterSlot> _itemSlotSorted = new HashSet<MonsterSlot>();
+    private const float ItemFlipHalf = 0.18f;
+    private readonly Dictionary<MonsterSlot, Vector3> _itemCardBaseScale = new Dictionary<MonsterSlot, Vector3>();
+    /// <summary>Objetos dados vuelta: su carta en el tablero no se ve (ni se puede clicar) mientras está del lado del monstruo.</summary>
+    private readonly Dictionary<CardData, PlayerData> _hiddenItems = new Dictionary<CardData, PlayerData>();
+
+    private static SpriteRenderer FindItemRenderer(PlayerData owner, CardData item)
+    {
+        if (UIRegistry.Instance == null || owner == null || item == null) return null;
+        if (!UIRegistry.Instance.TryGetPlayerBoard(owner.playerId, out var board) || board == null) return null;
+        foreach (var pv in board.GetComponentsInChildren<PlayerItemPreview>(true))
+            if (pv != null && ReferenceEquals(pv.Card, item)) return pv.GetComponent<SpriteRenderer>();
+        return null;
+    }
+
+    // Al ocultar la carta del objeto se recuerda qué adornos estaban encendidos: al mostrarla se restauran SOLO esos
+    // (antes se encendían todos, también el velo oscuro de "no se puede usar", y Anima Sola quedaba oscurecida)
+    private static readonly Dictionary<SpriteRenderer, List<Renderer>> s_hiddenChildren = new Dictionary<SpriteRenderer, List<Renderer>>();
+
+    private static void SetItemVisible(SpriteRenderer sr, bool on)
+    {
+        if (sr == null) return;
+        var col = sr.GetComponent<Collider2D>();
+        if (col != null) col.enabled = on;
+        if (!on)
+        {
+            if (!s_hiddenChildren.TryGetValue(sr, out var list)) s_hiddenChildren[sr] = list = new List<Renderer>();
+            foreach (var child in sr.GetComponentsInChildren<Renderer>(true))
+                if (child != null && child != sr && child.enabled) { if (!list.Contains(child)) list.Add(child); child.enabled = false; } // contadores, halos
+            sr.enabled = false;
+            return;
+        }
+        sr.enabled = true;
+        if (s_hiddenChildren.TryGetValue(sr, out var was))
+        {
+            foreach (var child in was) if (child != null) child.enabled = true;
+            s_hiddenChildren.Remove(sr);
+        }
+        var stale = new List<SpriteRenderer>();
+        foreach (var k in s_hiddenChildren.Keys) if (k == null) stale.Add(k);
+        foreach (var k in stale) s_hiddenChildren.Remove(k);
+    }
+
+    /// <summary>El tablero vuelve a dibujar sus cartas a cada rato (RefreshItems / UpdateEternalItem): se mantiene oculta la del objeto dado vuelta.</summary>
+    private void LateUpdate()
+    {
+        if (_hiddenItems.Count == 0) return;
+        foreach (var kv in _hiddenItems)
+        {
+            var sr = FindItemRenderer(kv.Value, kv.Key);
+            if (sr != null && sr.enabled) SetItemVisible(sr, false);
+        }
+    }
+
+    /// <summary>Anima Sola → The Revenant: la carta del objeto gira (se angosta hasta desaparecer) y del otro lado aparece el monstruo.</summary>
+    private System.Collections.IEnumerator ItemFlipInRoutine(MonsterSlot slot)
+    {
+        var item = slot.ItemCard; var owner = slot.ItemOwner;
+        var card = slot.GetTopCardObject();
+        Vector3 cardScale = card != null ? card.transform.localScale : Vector3.one;
+        if (card != null) card.transform.localScale = new Vector3(0f, cardScale.y, cardScale.z);
+        var itemSr = FindItemRenderer(owner, item);
+        if (itemSr != null && itemSr.enabled)
+        {
+            var t = itemSr.transform;
+            Vector3 s0 = t.localScale;
+            yield return t.DOScaleX(0f, ItemFlipHalf).SetEase(Ease.InQuad).WaitForCompletion();
+            if (t != null) t.localScale = s0; // queda oculta con su tamaño normal (para cuando vuelva)
+        }
+        if (item != null) _hiddenItems[item] = owner;
+        if (itemSr != null) SetItemVisible(itemSr, false);
+        if (slot == null || card == null) yield break;
+        GameAudioHooks.PlayMonsterRevealed(slot.CurrentMonster); // The Revenant ruge al aparecer
+        yield return card.transform.DOScaleX(cardScale.x, ItemFlipHalf).SetEase(Ease.OutQuad).WaitForCompletion();
+        // El hover toma su escala base al empezar (cuando la carta estaba angosta por el giro): se le da la escala real
+        if (card != null)
+        {
+            card.transform.localScale = cardScale;
+            var wt = card.GetComponent<WorldTargetable>() ?? card.GetComponentInChildren<WorldTargetable>();
+            if (wt != null) wt.SetBaseScale(wt.transform == card.transform ? cardScale : wt.transform.localScale);
+        }
+    }
+
+    /// <summary>
+    /// The Revenant → Anima Sola: The Revenant se quema de abajo hacia arriba por una línea de fuego; debajo, mientras se quema,
+    /// ya se ve Anima Sola (derecha). Al terminar, Anima Sola gira a 90° para mostrar que está descargada.
+    /// </summary>
+    private System.Collections.IEnumerator ItemFlipBackRoutine(MonsterSlot slot)
+    {
+        var item = slot.ItemCard; var owner = slot.ItemOwner;
+        var card = slot.GetTopCardObject();
+        if (item != null) { _hiddenItems.Remove(item); TapRotationDriver.HeldUpright.Add(item); }
+        var itemSr = FindItemRenderer(owner, item);
+        if (itemSr != null)
+        {
+            var drv = itemSr.GetComponent<TapRotationDriver>();
+            if (drv != null) drv.ForceAngle(0f); // derecha desde el primer cuadro (no asoma girada por debajo)
+            SetItemVisible(itemSr, true);
+        }
+        if (slot != null && card != null)
+            foreach (var r in slot.GetComponentsInChildren<Renderer>(true)) // lo del espacio que no es la carta (corazones de vida...): fuera
+                if (r != null && !r.transform.IsChildOf(card.transform)) r.enabled = false;
+        // Apenas The Revenant terminó de quemarse, Anima Sola gira sola a 90° (queda descargada), sin esperar a que se apague el humo
+        System.Action release = () => { if (item != null) TapRotationDriver.HeldUpright.Remove(item); };
+        if (card != null) { DOTween.Kill(card.transform); yield return CardBurnFx.Burn(card, 1.3f, release); }
+        release();
+        if (slot != null) { slot.ClearMonster(); Destroy(slot.gameObject); }
+    }
+
+    private MonsterSlot CreateItemSlot(PlayerData owner, CardData item)
+    {
+        var monster = ItemMonsterFor(item);
+        if (monster == null) return null;
+        var template = monsterSlots.Count > 0 ? monsterSlots[0] : null;
+        var obj = Instantiate(monsterSlotPrefab, slotsContainer != null ? slotsContainer : transform);
+        obj.name = "ItemMonsterSlot_" + item.cardName;
+        if (template != null) { obj.transform.rotation = template.transform.rotation; obj.transform.localScale = template.transform.localScale; }
+        var slot = obj.GetComponent<MonsterSlot>();
+        if (slot == null) { Destroy(obj); return null; }
+        slot.IsItemSlot = true;
+        slot.ItemOwner = owner;
+        slot.ItemCard = item;
+        if (monster.sourceScriptableObject != null) monster.health = GameManager.MonsterMaxHealth(monster); // aparece con la vida completa
+        var card = CreateMonsterCardObject(monster);
+        if (card != null) { slot.SetMonster(monster, card); _itemCardBaseScale[slot] = card.transform.localScale; }
+        PlaceItemSlotOnBoard(slot, owner, item, template);
+        return slot;
+    }
+
+    private static Vector3 SpriteCenterWorld(SpriteRenderer sr) =>
+        sr.sprite != null ? sr.transform.TransformPoint(sr.sprite.bounds.center) : sr.transform.position;
+
+    /// <summary>The Revenant: el espacio va en el lugar de la carta del objeto en el tablero de su dueño (misma altura y giro que el tablero).</summary>
+    private void PlaceItemSlotOnBoard(MonsterSlot slot, PlayerData owner, CardData item, MonsterSlot template)
+    {
+        var itemSr = FindItemRenderer(owner, item);
+        var card = slot.GetTopCardObject();
+        var cardSr = card != null ? card.GetComponent<SpriteRenderer>() : null;
+        if (cardSr == null && card != null) cardSr = card.GetComponentInChildren<SpriteRenderer>();
+        if (itemSr == null || cardSr == null || itemSr.sprite == null || cardSr.sprite == null)
+        {
+            // Sin la carta en el tablero (todavía no se dibujó): junto al mazo de habitaciones, como Gus
+            var deck = GameObject.Find("MazoSalas");
+            if (deck != null) slot.transform.position = deck.transform.position + new Vector3(-2.2f, 0f, 0f);
+            return;
+        }
+        // El giro del tablero (no el de la carta: al activarse queda girada de costado)
+        var boardRot = itemSr.transform.parent != null ? itemSr.transform.parent.rotation : itemSr.transform.rotation;
+        slot.transform.rotation = boardRot;
+        float want = itemSr.sprite.bounds.size.y * Mathf.Abs(itemSr.transform.lossyScale.y);
+        // Tamaño de la carta SIN el agrandado del hover (antes el hover contaba como tamaño real y el espacio se achicaba)
+        var cardBase = _itemCardBaseScale.TryGetValue(slot, out var bs) ? bs : card.transform.localScale;
+        float parentY = card.transform.parent != null ? Mathf.Abs(card.transform.parent.lossyScale.y) : 1f;
+        float innerY = cardSr.transform == card.transform ? 1f : Mathf.Abs(cardSr.transform.lossyScale.y / Mathf.Max(0.0001f, card.transform.lossyScale.y));
+        float have = cardSr.sprite.bounds.size.y * parentY * Mathf.Abs(cardBase.y) * innerY;
+        if (card.transform.localScale.x > 0.001f && have > 0.0001f && Mathf.Abs(want / have - 1f) > 0.01f) slot.transform.localScale *= want / have;
+        Vector3 offset = slot.transform.position - SpriteCenterWorld(cardSr);
+        Vector3 target = SpriteCenterWorld(itemSr);
+        slot.transform.position = new Vector3(target.x + offset.x, target.y + offset.y, slot.transform.position.z);
+        PlaceItemStats(card, cardSr);
+        // Por encima de los demás objetos del tablero. Una sola vez: los órdenes se suman
+        _itemSlotSorted.RemoveWhere(s => s == null);
+        if (!_itemSlotSorted.Add(slot)) return;
+        int baseOrder = itemSr.sortingOrder + 20;
+        foreach (var r in slot.GetComponentsInChildren<Renderer>(true))
+        {
+            r.sortingLayerID = itemSr.sortingLayerID;
+            r.sortingOrder = baseOrder + r.sortingOrder;
+        }
+        // Los textos e íconos de vida/dado/ataque van en Sorting Groups ("Textos", "Iconos"): es el grupo el que decide el orden,
+        // no sus renderers. Sin subirlos también quedaban debajo de la carta (no se veían al ponerlas encima de ella)
+        foreach (var sg in slot.GetComponentsInChildren<UnityEngine.Rendering.SortingGroup>(true))
+        {
+            sg.sortingLayerID = itemSr.sortingLayerID;
+            sg.sortingOrder = baseOrder + sg.sortingOrder;
+        }
+    }
+
+    /// <summary>
+    /// The Revenant: la fila de vida/dado/ataque va justo debajo de la carta; si ahí se sale de la pantalla (tablero del borde), se sube
+    /// un poco y queda sobre la parte de abajo de la carta. Se calcula en el espacio de la carta (sirve para tableros girados).
+    /// </summary>
+    private static void PlaceItemStats(GameObject cardObj, SpriteRenderer main)
+    {
+        if (cardObj == null || main == null || main.sprite == null) return;
+        Transform stats = null;
+        foreach (var t in cardObj.GetComponentsInChildren<Transform>(true)) if (t != null && t.name == "StatsContainer") { stats = t; break; }
+        if (stats == null) return;
+        var ct = main.transform;
+        bool any = false; float minY = 0f, maxY = 0f, minX = 0f, maxX = 0f;
+        foreach (var r in stats.GetComponentsInChildren<Renderer>(true))
+        {
+            if (r == null || r == main) continue;
+            Bounds lb; 
+            if (r is SpriteRenderer sr) { if (sr.sprite == null) continue; lb = sr.sprite.bounds; }
+            else { var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue; lb = mf.sharedMesh.bounds; }
+            if (lb.size.sqrMagnitude < 1e-8f) continue;
+            for (int k = 0; k < 4; k++)
+            {
+                var corner = new Vector3(k % 2 == 0 ? lb.min.x : lb.max.x, k < 2 ? lb.min.y : lb.max.y, 0f);
+                var lp = ct.InverseTransformPoint(r.transform.TransformPoint(corner));
+                if (!any) { minY = maxY = lp.y; minX = maxX = lp.x; any = true; }
+                else { minY = Mathf.Min(minY, lp.y); maxY = Mathf.Max(maxY, lp.y); minX = Mathf.Min(minX, lp.x); maxX = Mathf.Max(maxX, lp.x); }
+            }
+        }
+        if (!any) return;
+        var cb = main.sprite.bounds;
+        float gap = cb.size.y * 0.03f;
+        float dy = (cb.min.y - gap) - maxY; // debajo de la carta
+        var cam = Camera.main;
+        // Tableros de la parte de abajo de la pantalla: debajo no se ven (los tapa la mano) → van encima de la carta
+        bool bottomHalf = cam != null && cam.WorldToViewportPoint(ct.TransformPoint(cb.center)).y < 0.5f;
+        if (bottomHalf) dy = (cb.max.y - cb.size.y * 0.03f) - maxY; // sobre la carta, en su parte de arriba: no se solapan con las del jugador
+        else if (cam != null)
+        {
+            bool fits = true;
+            foreach (var x in new[] { minX, maxX })
+            {
+                var vp = cam.WorldToViewportPoint(ct.TransformPoint(new Vector3(x, minY + dy, 0f)));
+                if (vp.x < 0.005f || vp.x > 0.995f || vp.y < 0.005f || vp.y > 0.995f) fits = false;
+            }
+            if (!fits) dy = (cb.min.y + gap) - minY; // sin lugar: un poco encima, sobre la parte de abajo de la carta
+        }
+        if (bottomHalf)
+        {
+            // Sobre la carta: se dibujan por encima de ella (antes quedaban detrás y no se veían)
+            // (por encima de TODO lo de la carta: arte, marco, texto; no solo del sprite principal)
+            var rs = stats.GetComponentsInChildren<Renderer>(true);
+            int cardTop = main.sortingOrder, minOrder = int.MaxValue;
+            foreach (var r in cardObj.GetComponentsInChildren<Renderer>(true))
+                if (r != null && !r.transform.IsChildOf(stats)) cardTop = Mathf.Max(cardTop, r.sortingOrder);
+            foreach (var r in rs) if (r != null) { minOrder = Mathf.Min(minOrder, r.sortingOrder); r.sortingLayerID = main.sortingLayerID; }
+            if (minOrder != int.MaxValue && minOrder <= cardTop)
+            {
+                int add = cardTop + 2 - minOrder;
+                foreach (var r in rs) if (r != null) r.sortingOrder += add;
+            }
+            // Lo que cuenta son sus Sorting Groups: también por encima de la carta (manteniendo el orden entre ellos)
+            var groups = stats.GetComponentsInChildren<UnityEngine.Rendering.SortingGroup>(true);
+            int gMin = int.MaxValue;
+            foreach (var sg in groups) if (sg != null) { gMin = Mathf.Min(gMin, sg.sortingOrder); sg.sortingLayerID = main.sortingLayerID; }
+            if (gMin != int.MaxValue && gMin <= cardTop)
+            {
+                int add = cardTop + 2 - gMin;
+                foreach (var sg in groups) if (sg != null) sg.sortingOrder += add;
+            }
+        }
+        EnsureStatsBackdrop(stats, main);
+        if (Mathf.Abs(dy) < 1e-4f) return;
+        stats.position += ct.TransformVector(new Vector3(0f, dy, 0f));
+    }
+
+    /// <summary>
+    /// The Revenant: barra oscura detrás de la fila de vida/dado/ataque para que se lea bien sobre cualquier fondo (también sobre la carta).
+    /// Va dentro de la fila (se mueve y se oculta con ella), justo debajo de sus íconos y textos.
+    /// </summary>
+    private static void EnsureStatsBackdrop(Transform stats, SpriteRenderer main)
+    {
+        if (stats == null || main == null) return;
+        Transform bd = stats.Find("StatsBackdrop");
+        SpriteRenderer bsr;
+        if (bd == null)
+        {
+            var ls = stats.lossyScale;
+            if (Mathf.Abs(ls.x) < 1e-4f || Mathf.Abs(ls.y) < 1e-4f) return; // carta a mitad del giro (escala 0): se arma en el siguiente acomodo
+            // Tamaño: lo que ocupan los íconos de la fila, en el espacio de la fila
+            bool any = false; Vector3 mn = Vector3.zero, mx = Vector3.zero;
+            foreach (var r in stats.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (r == null || r.sprite == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                var wb = r.bounds;
+                for (int i = 0; i < 4; i++)
+                {
+                    var w = new Vector3((i & 1) == 0 ? wb.min.x : wb.max.x, (i & 2) == 0 ? wb.min.y : wb.max.y, wb.center.z);
+                    var l = stats.InverseTransformPoint(w);
+                    if (!any) { mn = mx = l; any = true; } else { mn = Vector3.Min(mn, l); mx = Vector3.Max(mx, l); }
+                }
+            }
+            if (!any) return;
+            var go = new GameObject("StatsBackdrop");
+            bd = go.transform;
+            bd.SetParent(stats, false);
+            bsr = go.AddComponent<SpriteRenderer>();
+            bsr.sprite = RoundedBarSprite();
+            bsr.color = new Color(0f, 0f, 0f, 0.62f);
+            Vector2 size = new Vector2(mx.x - mn.x, mx.y - mn.y);
+            float pad = size.y * 0.18f;
+            size += new Vector2(pad * 2f, pad * 2f);
+            var sp = bsr.sprite.bounds.size;
+            bd.localPosition = new Vector3((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f, 0f);
+            bd.localRotation = Quaternion.identity;
+            bd.localScale = new Vector3(size.x / sp.x, size.y / sp.y, 1f);
+        }
+        else bsr = bd.GetComponent<SpriteRenderer>();
+        if (bsr == null) return;
+        // Justo debajo de lo que dibuja la fila (sus Sorting Groups, o sus renderers si no tiene)
+        int low = int.MaxValue;
+        var groups = stats.GetComponentsInChildren<UnityEngine.Rendering.SortingGroup>(true);
+        foreach (var sg in groups) if (sg != null) low = Mathf.Min(low, sg.sortingOrder);
+        if (low == int.MaxValue)
+            foreach (var r in stats.GetComponentsInChildren<Renderer>(true)) if (r != null && r != bsr) low = Mathf.Min(low, r.sortingOrder);
+        if (low == int.MaxValue) low = main.sortingOrder + 1;
+        bsr.sortingLayerID = main.sortingLayerID;
+        bsr.sortingOrder = low - 1;
+        bsr.maskInteraction = SpriteMaskInteraction.None;
+    }
+
+    private static Sprite s_roundedBar;
+    private static Sprite RoundedBarSprite()
+    {
+        if (s_roundedBar != null) return s_roundedBar;
+        const int W = 64, H = 32; const float R = 12f;
+        var tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color32[W * H];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                float cx = Mathf.Clamp(x + 0.5f, R, W - R), cy = Mathf.Clamp(y + 0.5f, R, H - R);
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(cx, cy));
+                byte a = (byte)(Mathf.Clamp01(R - d + 0.5f) * 255f);
+                px[y * W + x] = new Color32(255, 255, 255, a);
+            }
+        tex.SetPixels32(px); tex.Apply();
+        s_roundedBar = Sprite.Create(tex, new Rect(0, 0, W, H), new Vector2(0.5f, 0.5f), 100f);
+        return s_roundedBar;
+    }
+
     /// <summary>Gus: baja la fila de estadísticas (vida/dado/ataque) para que quede justo debajo de la carta.</summary>
     private static void MoveStatsBelowCard(GameObject cardObj)
     {
@@ -232,7 +624,7 @@ public class MonsterSlotManager : MonoBehaviour
     /// </summary>
     public void PlaceOverlayMonster(MonsterSlot slot, CardData monsterCard)
     {
-        if (slot == null || monsterCard == null || slot.IsRoomSlot) return; // Gus: no se le pone nada encima
+        if (slot == null || monsterCard == null || slot.IsSpecialSlot) return; // Gus: no se le pone nada encima
         var obj = CreateMonsterCardObject(monsterCard);
         if (obj == null) return;
         slot.SetMonsterOverlay(monsterCard, obj);
@@ -285,7 +677,7 @@ public class MonsterSlotManager : MonoBehaviour
             Debug.LogWarning("[MonsterSlotManager] Slot es null");
             return;
         }
-        if (slot.IsRoomSlot) return; // el espacio de la habitación nunca se repone del mazo de monstruos
+        if (slot.IsSpecialSlot) return; // el espacio de la habitación nunca se repone del mazo de monstruos
 
         if (GameManager.Instance == null)
         {
@@ -349,7 +741,7 @@ public class MonsterSlotManager : MonoBehaviour
     /// </summary>
     public void SetMonsterDirect(MonsterSlot slot, CardData monsterCard)
     {
-        if (slot == null || monsterCard == null || slot.IsRoomSlot) return;
+        if (slot == null || monsterCard == null || slot.IsSpecialSlot) return;
         if (slot.HasMonster() && slot.GetMonsterData().cardId == monsterCard.cardId) return;
 
         slot.ClearMonster();
@@ -386,6 +778,7 @@ public class MonsterSlotManager : MonoBehaviour
         if (GameManager.Instance != null && GameManager.Instance.IsMonsterDying(defeatedMonster)) return; // ya murió: espera su efecto
         if (GameManager.Instance != null && GameManager.Instance.TryPreventMonsterDeath(slot, defeatedMonster)) return; // Headless Horseman
         if (slot.IsRoomSlot) { GameManager.Instance?.DefeatRoomMonster(slot, playerWhoDefeated); return; } // Gus
+        if (slot.IsItemSlot) { GameManager.Instance?.DefeatItemMonster(slot, playerWhoDefeated); return; } // The Revenant (Anima Sola)
         bool wasOverlay = false;
         bool deferRefill = false;
         // Determinar si el derrotado es un overlay comparando con el campo interno (si expuesto)
@@ -595,6 +988,7 @@ public class MonsterSlotManager : MonoBehaviour
     {
         var list = new List<MonsterSlot>(monsterSlots);
         if (_roomSlot != null) list.Add(_roomSlot); // Gus: siempre al final (mismo índice en servidor y clientes)
+        foreach (var s in _itemSlots) if (s != null) list.Add(s); // The Revenant: después de Gus, por orden de asiento del dueño
         return list;
     }
 

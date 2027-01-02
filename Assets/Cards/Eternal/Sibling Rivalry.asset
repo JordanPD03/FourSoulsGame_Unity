@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Sibling Rivalry
+  m_EditorClassIdentifier: 
+  cardId: 2097
+  cardName: "Sibling Rivalry"
+  cardType: 1
+  description: "Tap: elige a un jugador no activo. La próxima vez que el jugador activo declare un ataque en este turno, el jugador elegido debe realizar una tirada de ataque después de cada tirada de ataque que el jugador activo realice por el ataque. Si ese monstruo muere en este ataque, el jugador elegido también gana las recompensas."
+  frontSprite: {fileID: 21300000, guid: 7a5bc0de0000000000000000000000a3, type: 3}
+  backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isEternal: 1
+  autoAssignBackSprite: 1
+  itemActivationType: 1
+  abilities:
+  - label: "Elegir a un jugador no activo"
+    activationType: 1
+    cardRegionTop: 0.6
+    cardRegionBottom: 0.9
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    effects:
+    - {fileID: 11400000, guid: 7a5bc0de000000000000000000000002, type: 2}

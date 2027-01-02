@@ -11,7 +11,7 @@ public partial class GameManager
     {
         if (p == null || p.activeItems == null || p.health <= 0) return false;
         foreach (var item in p.activeItems)
-            if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) return true;
+            if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul && !item.rechargeOnlyBySelf) return true;
         return false;
     }
 
@@ -21,7 +21,7 @@ public partial class GameManager
         if (player == null || remaining <= 0 || NetworkPrototypeHelper.IsRemoteClient) return;
         var options = new List<KeyValuePair<PlayerData, CardData>>();
         foreach (var item in player.activeItems)
-            if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) options.Add(new KeyValuePair<PlayerData, CardData>(player, item));
+            if (item != null && !item.isPassive && !item.isReady && item.cardType != CardType.Soul && !item.rechargeOnlyBySelf) options.Add(new KeyValuePair<PlayerData, CardData>(player, item));
         if (options.Count == 0) return;
         BeginItemPick(player, options, index =>
         {

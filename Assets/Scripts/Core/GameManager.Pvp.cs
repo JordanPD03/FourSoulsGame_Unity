@@ -384,7 +384,7 @@ public partial class GameManager
             if (owner == null || (ownItemsOnly && owner != player)) continue;
             if (owner.health <= 0 || IsRoundOneDead(owner)) continue; // jugador muerto (o que aún no jugó su primer turno): sus objetos no se recargan
             foreach (var item in owner.activeItems)
-                if (item != null && item != except && !item.isPassive && !item.isReady && item.cardType != CardType.Soul) options.Add(new KeyValuePair<PlayerData, CardData>(owner, item)); // except: The Battery ("otro objeto")
+                if (item != null && item != except && !item.isPassive && !item.isReady && item.cardType != CardType.Soul && !item.rechargeOnlyBySelf) options.Add(new KeyValuePair<PlayerData, CardData>(owner, item)); // except: The Battery ("otro objeto")
         }
         if (options.Count == 0) return;
         BeginItemPick(player, options, index =>
@@ -403,13 +403,14 @@ public partial class GameManager
 
     private static int AttackBonusOf(CardData item, PlayerData owner = null)
     {
-        if (item == null) return 0;
+        if (item == null || item.silenced) return 0; // Dead Weight: silenciado, sin habilidades
         int n = 0;
         if (item.attackBonusIfEmptyHand > 0 && owner != null && LootInHand(owner).Count == 0) n += item.attackBonusIfEmptyHand; // Empty Vessel
         if (item.passiveModifiers != null)
             foreach (var m in item.passiveModifiers)
                 if (m != null && m.modifierType == PassiveModifierType.StatModifier && m.statType == StatType.AttackDamage) n += m.modifierValue;
         if (item.attackBonusAtCounters > 0 && item.counters >= item.attackBonusAtCounters) n += 1; // Bum-Bo! nivel 10+
+        if (item.attackPerCounters > 0) n += item.counters / item.attackPerCounters; // Abyss: +1 por cada 2 contadores
         return n;
     }
 
@@ -425,6 +426,7 @@ public partial class GameManager
         foreach (var it in p.passiveItems) bonus += AttackBonusOf(it, p);
         foreach (var it in p.activeItems) bonus += AttackBonusOf(it, p);
         bonus += RoomAttackBonusOf(p); // Samson's Blessing / Might for the Meek
+        bonus += BalefulAttackBonus(p); // The Baleful: +1 con 1-2 almas, +2 con 3 o más
         return bonus;
     }
 

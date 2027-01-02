@@ -1,0 +1,48 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Lemegeton
+  m_EditorClassIdentifier: 
+  cardId: 2111
+  cardName: "Lemegeton"
+  cardType: 1
+  description: "Tap: gana +1 tesoro. La próxima vez que tu turno termine, destruye un objeto no eterno que controles."
+  frontSprite: {fileID: 21300000, guid: 5d5df68765d36bd45a4d26aa2554921e, type: 3}
+  backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 0
+  isEternal: 1
+  autoAssignBackSprite: 1
+  treasureDestroyable: 0
+  itemActivationType: 1
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 0
+  counters: 0
+  abilities:
+  - label: "Gana +1 tesoro"
+    activationType: 1
+    costType: 0
+    costAmount: 0
+    cardRegionTop: 0.625
+    cardRegionBottom: 0.82
+    cardRegionLeft: 0
+    cardRegionRight: 0
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    showAsButton: 0
+    effects:
+    - {fileID: 11400000, guid: 7a5cc0de0000000000000000000001b2, type: 2}

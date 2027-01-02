@@ -469,6 +469,13 @@ public partial class GameManager
 
     private static Sprite s_clayIcon;
     /// <summary>Icono de Modeling Clay (el bloque de plastilina, sin fondo) para la vista previa de sus copias.</summary>
+    private static Sprite s_glitchIcon;
+    public static Sprite GlitchIconSprite()
+    {
+        if (s_glitchIcon == null) s_glitchIcon = Resources.Load<Sprite>("Elementos/icon_glitch");
+        return s_glitchIcon;
+    }
+
     public static Sprite ClayIconSprite()
     {
         if (s_clayIcon == null) s_clayIcon = Resources.Load<Sprite>("Elementos/icon_modeling_clay");

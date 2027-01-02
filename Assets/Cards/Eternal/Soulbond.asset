@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Soulbond
+  m_EditorClassIdentifier: 
+  cardId: 2096
+  cardName: "Soulbond"
+  cardType: 1
+  description: "Cada vez que mueras, elige a otro jugador. Ese jugador muere. No pierdes ¢ ni descartas cartas de Loot cuando pagues la pena de muerte."
+  frontSprite: {fileID: 21300000, guid: 7a5bc0de0000000000000000000000a2, type: 3}
+  backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isEternal: 1
+  autoAssignBackSprite: 1
+  isPassive: 1
+  noDeathLootCoinPenalty: 1
+  passiveTriggers:
+  - trigger: 11
+    effects:
+    - {fileID: 11400000, guid: 7a5bc0de000000000000000000000001, type: 2}
+    description: "Soulbond: elige a otro jugador, ese jugador muere"

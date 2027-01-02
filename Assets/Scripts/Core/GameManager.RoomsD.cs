@@ -24,6 +24,8 @@ public partial class GameManager
     private void ClearGusCombatState()
     {
         _gusHelpers.Clear();
+        _siblingCombat = false;
+        ClearSiblingAttacking(); // Sibling Rivalry: fin del ataque (o se canceló)
         foreach (var kv in _gusHelperAttackBonus) ClearGusHelperBonus(kv.Key, kv.Value);
         _gusHelperAttackBonus.Clear();
     }
@@ -32,6 +34,7 @@ public partial class GameManager
     private void OnGusHelperDied(PlayerData p)
     {
         if (p == null || !_gusHelpers.Remove(p)) return;
+        if (p.siblingAttacking) { p.siblingAttacking = false; OnPlayerLootStateChanged?.Invoke(p); }
         if (_gusHelperAttackBonus.TryGetValue(p, out var b)) { ClearGusHelperBonus(p, b); _gusHelperAttackBonus.Remove(p); }
     }
 
@@ -87,7 +90,7 @@ public partial class GameManager
     /// <summary>¿El combate actual es contra Gus con jugadores unidos?</summary>
     private bool GusHasHelpers()
     {
-        if (!isInCombat || combatSlot == null || !combatSlot.IsRoomSlot) return false;
+        if (!isInCombat || combatSlot == null || (!combatSlot.IsRoomSlot && !_siblingCombat)) return false; // Sibling Rivalry: contra cualquier monstruo
         foreach (var h in _gusHelpers) if (h != null && h.health > 0) return true;
         return false;
     }
@@ -136,9 +139,12 @@ public partial class GameManager
             if (dmg <= 0) return;
             var ownedBeforeHit = ItemsSnapshot(h);
             int splashN = OtherMonstersSplashCount(h, v, out var splashSrc); // contados antes del golpe (no los de la recompensa)
+            var hitSlot = combatSlot;
             MonsterDamageSourceOverride = h; // Splash Damage: el daño lo causa el unido
             try { MonsterSlotManager.Instance.DamageMonster(combatSlot, dmg); } // el alma igual la gana el activo (DamageMonster → DefeatMonster con el activo)
             finally { MonsterDamageSourceOverride = null; }
+            // Sibling Rivalry: si este golpe lo mató, el unido también gana las recompensas
+            if (_siblingCombat && hitSlot != null && (!hitSlot.HasMonster() || hitSlot.CurrentMonster != gus || IsMonsterDying(gus))) GrantSiblingRewards(h, gus, hitSlot);
             FireCombatDamageTrigger(h, ownedBeforeHit); // Brimstone del unido
             FireMomsKnife(h, gus, v, splashN, splashSrc); // Mom's Knife del unido
         }

@@ -29,7 +29,7 @@ public partial class GameManager
         "_gusHelperAttackBonus", "_meekGranted", "_roomHpBuffed", "_roomHpInPlay", "_roomHpGone", "_pityUsed", "_heavyHeadPending",
         "_turnLootPlays", "_turnAbilities", "_turnCountsSerial", "_mirrorPlayer", "_mirrorBadgeTurn", "_mirrorCard", "_mirrorTurn",
         "_socialGoals", "_socialGoalsRewarded", "_crystalPredictions", "_rollSerial", "_itemCopies", "_hostHatShields",
-        "_forcedAttackMonster", "_forcedAttackAlt", "_purchasesThisTurn",
+        "_forcedAttackMonster", "_forcedAttackAlt", "_purchasesThisTurn", "_siblingCombat", "_characterVariant",
     };
 
     // ============================================================ ¿Se puede guardar ahora?
@@ -116,7 +116,7 @@ public partial class GameManager
             snap.activeMonsterSlots = mgr.ActiveSlotCount;
             foreach (var s in mgr.GetAllSlots())
             {
-                if (s == null || s.IsRoomSlot) continue;
+                if (s == null || s.IsSpecialSlot) continue;
                 snap.slots.Add(new SlotState { baseCard = Uid(s.GetBaseMonster()), over = Uids(s.GetOverlayMonsters()) });
             }
         }
@@ -145,14 +145,14 @@ public partial class GameManager
             if (isCopy)
             {
                 cs.copySrc = Uid(c.copySource);
-                cs.copyMode = c.copyPermanent ? 2 : 1;
+                cs.copyMode = c.copyPermanent ? 2 : c.IsGlitchCopy ? 3 : 1;
                 cs.copyOneShot = c.copyOneShot;
             }
             var names = new List<string>(); var vals = new List<string>();
             foreach (var fi in ValueFields(typeof(CardData)))
             {
                 if (fi.Name == "cardId") continue;
-                var cur = fi.GetValue(c);
+                var cur = TryGetSilencedOriginal(c, fi, out var orig) ? orig : fi.GetValue(c); // Dead Weight: se guarda el valor real
                 if (!isCopy && fresh != null && Equals(cur, fi.GetValue(fresh))) continue; // igual que el asset: no hace falta
                 names.Add(fi.Name); vals.Add(EncodeScalar(cur));
             }
@@ -218,7 +218,9 @@ public partial class GameManager
             if (c == null) continue;
             if (cs.copySrc >= 0 && C(cs.copySrc) != null)
             {
-                if (cs.copyMode == 2) c.BecomeFullCopyOf(C(cs.copySrc)); else c.BecomeCopyOf(C(cs.copySrc));
+                if (cs.copyMode == 2) c.BecomeFullCopyOf(C(cs.copySrc));
+                else if (cs.copyMode == 3) { c.BecomeFullCopyOf(C(cs.copySrc)); c.copyPermanent = false; } // Glitch
+                else c.BecomeCopyOf(C(cs.copySrc));
                 c.copyOneShot = cs.copyOneShot;
             }
             ApplyFields(c, cs.f, cs.v, cardFields);
@@ -268,6 +270,7 @@ public partial class GameManager
             try { ctx.DecodeInto(this, fi, fs.v); }
             catch (Exception e) { Debug.LogWarning($"[Save] No se pudo restaurar '{fs.n}': {e.Message}"); }
         }
+        ApplyCharacterVariant(); // Eden: el mismo frente que tenía al guardar
 
         // 6) Turno (sin efectos: los pone el servidor después)
         currentPlayerIndex = Mathf.Clamp(snap.turnPlayer, 0, players.Count - 1);
@@ -294,8 +297,8 @@ public partial class GameManager
         if (mgr != null)
         {
             mgr.SetActiveSlotCount(snap.activeMonsterSlots);
-            var slots = mgr.GetAllSlots().Where(s => s != null && !s.IsRoomSlot).ToList();
-            while (slots.Count < snap.slots.Count && mgr.AddMonsterSlot(false)) slots = mgr.GetAllSlots().Where(s => s != null && !s.IsRoomSlot).ToList();
+            var slots = mgr.GetAllSlots().Where(s => s != null && !s.IsSpecialSlot).ToList();
+            while (slots.Count < snap.slots.Count && mgr.AddMonsterSlot(false)) slots = mgr.GetAllSlots().Where(s => s != null && !s.IsSpecialSlot).ToList();
             for (int i = 0; i < slots.Count; i++)
             {
                 var sl = slots[i];

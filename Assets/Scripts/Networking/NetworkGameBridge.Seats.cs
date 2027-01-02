@@ -162,7 +162,11 @@ public partial class NetworkGameBridge
     {
         yield return new WaitForSecondsRealtime(TurnOrderIntroUI.PlaceDuration);
         var gm = GameManager.Instance;
-        bool started = IsServer ? (gm != null && gm.SetupIntroRunning) || _gameRunning : _setupBroadcastReceived;
-        if (!started && !CardDecisionPromptUI.IsOpen) _awaitingOtherPlayersCharacterChoice = true;
+        System.Func<bool> started = () => IsServer ? (gm != null && gm.SetupIntroRunning) || _gameRunning : _setupBroadcastReceived;
+        // El reparto del servidor sale justo al terminar SU animación: al cliente le llega un instante después. Se le da un margen
+        // antes de mostrar "esperando a los demás" (antes aparecía ~1 s en los clientes aunque nadie estuviera eligiendo nada)
+        float grace = 0f;
+        while (!started() && grace < 2.5f) { grace += Time.unscaledDeltaTime; yield return null; }
+        if (!started() && !CardDecisionPromptUI.IsOpen) _awaitingOtherPlayersCharacterChoice = true;
     }
 }

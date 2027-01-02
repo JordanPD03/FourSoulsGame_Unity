@@ -130,6 +130,26 @@ public class PlayerBoardDisplay : MonoBehaviour
         }
     }
 
+    public PlayerData BoundPlayer => boundPlayer;
+
+    private Sequence _charFlipSeq;
+    private float _charFlipBaseX;
+
+    /// <summary>Flip (The Enigma): la carta de personaje gira (se angosta hasta desaparecer) y del otro lado aparece su nueva cara.</summary>
+    public void PlayCharacterFlip(PlayerData player, CharacterDataSO to)
+    {
+        if (characterCardRenderer == null || !characterCardRenderer.enabled) { Bind(player, to); return; }
+        var t = characterCardRenderer.transform;
+        if (_charFlipSeq != null && _charFlipSeq.IsActive()) _charFlipSeq.Complete(true); // otro giro en curso: termina primero
+        else _charFlipBaseX = t.localScale.x;
+        float sx = _charFlipBaseX;
+        _charFlipSeq = DOTween.Sequence()
+            .Append(t.DOScaleX(0f, 0.2f).SetEase(Ease.InQuad))
+            .AppendCallback(() => Bind(player, to))
+            .Append(t.DOScaleX(sx, 0.2f).SetEase(Ease.OutQuad))
+            .OnKill(() => { if (t != null) t.localScale = new Vector3(sx, t.localScale.y, t.localScale.z); });
+    }
+
     public void Bind(PlayerData player, CharacterDataSO charSO)
     {
         if (boundPlayer != player) _itemOrder.Clear();
@@ -211,6 +231,7 @@ public class PlayerBoardDisplay : MonoBehaviour
         _nextAttackHighlightCheck = Time.unscaledTime + 0.25f;
         UpdateAttackableHighlight();
         UpdateStatusBadges(); // también reposiciona si cambió el texto del nombre o del ataque
+        UpdateGlitchLoop();
         UpdateCurseHover();
     }
 
@@ -283,6 +304,10 @@ public class PlayerBoardDisplay : MonoBehaviour
     private SpriteRenderer _shieldHeartA, _shieldHeartB, _preventHeart;
     private TextMeshPro _preventText;
     private SpriteRenderer _tempHpHeart, _extraTurnSun, _skipTurnBadge;
+    private SpriteRenderer _counterHpHeart; private TextMeshPro _counterHpText; private string _counterHpSource; // Hypercoagulation: +1♥ por contador
+    private SpriteRenderer _counterAtkSword; private TextMeshPro _counterAtkText; private string _counterAtkSource; // Abyss: +1 de daño por cada 2 contadores
+    private SpriteRenderer _roomAtkSword; private TextMeshPro _roomAtkText; // Samson's Blessing / Might for the Meek: +1 de ataque de la habitación (para todos los que lo reciben)
+    private SpriteRenderer _roomHpHeart; private TextMeshPro _roomHpText; // Maggy's Blessing: +1♥ mientras la habitación esté activa
     private SpriteRenderer _extraAttackSword; private TMPro.TextMeshPro _extraAttackText; // puede atacar veces adicionales: espada dorada (la de los monstruos)
     private SpriteRenderer _mustAttackBadge; private TMPro.TextMeshPro _mustAttackText; // debe atacar (Ambush, Conquest, Monster Manual): vena de enfado
     private SpriteRenderer _doubleLootBadge; private TMPro.TextMeshPro _doubleLootText; // Two of Clubs: reverso de Loot con "x2"
@@ -292,6 +317,8 @@ public class PlayerBoardDisplay : MonoBehaviour
     private bool _lemonWasOn;
     private SpriteRenderer _spiderBadge; // Mutant Spider: la próxima tirada se hace con 4 dados
     private bool _spiderWasOn;
+    private SpriteRenderer _siblingBadge; // Sibling Rivalry: se une al próximo ataque del jugador activo (debufo)
+    private bool _siblingWasOn;
     private SpriteRenderer _turnShieldBadge; // Trinity Shield / Get Out of Jail Card: los otros no juegan Loot ni activan objetos
     private bool _turnShieldWasOn;
     private SpriteRenderer _compostBadge, _crystalBadge;          // Compost (mosca con aura verde) / Crystal Ball (bola de cristal con el número)
@@ -307,6 +334,118 @@ public class PlayerBoardDisplay : MonoBehaviour
     private static Sprite s_softDot;
 
     /// <summary>Punto suave (radial) para partículas.</summary>
+    // ---------------------------------------------------------------- Resplandor de los bufos/debufos
+
+    private struct GlowInfo { public Sprite sprite; public Color color; }
+    private static readonly Dictionary<Sprite, GlowInfo> s_glows = new Dictionary<Sprite, GlowInfo>();
+
+    /// <summary>
+    /// Resplandor con la FORMA del icono: su silueta (alfa) engordada y difuminada, en blanco (se tiñe con el color del icono),
+    /// y el color representativo del icono (promedio de sus píxeles más vivos). Se calcula una vez por sprite; no necesita Read/Write en la textura.
+    /// </summary>
+    private static GlowInfo IconGlow(Sprite s)
+    {
+        if (s == null) return default;
+        if (s_glows.TryGetValue(s, out var cached)) return cached;
+        var info = new GlowInfo { color = new Color(1f, 0.9f, 0.5f) };
+        RenderTexture rt = null, prev = RenderTexture.active;
+        try
+        {
+            var r = s.textureRect; var t = s.texture;
+            const int Long = 64, Pad = 18;
+            float aspect = r.width / Mathf.Max(1f, r.height);
+            int w = aspect >= 1f ? Long : Mathf.Max(8, Mathf.RoundToInt(Long * aspect));
+            int h = aspect >= 1f ? Mathf.Max(8, Mathf.RoundToInt(Long / aspect)) : Long;
+            rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(t, rt, new Vector2(r.width / t.width, r.height / t.height), new Vector2(r.x / t.width, r.y / t.height));
+            RenderTexture.active = rt;
+            var read = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            read.ReadPixels(new Rect(0, 0, w, h), 0, 0); read.Apply();
+            var px = read.GetPixels();
+            Object.Destroy(read);
+
+            // Color
+            float wr = 0, wg = 0, wb = 0, wt = 0;
+            foreach (var c in px)
+            {
+                if (c.a < 0.5f) continue;
+                Color.RGBToHSV(c, out _, out float sat, out float val);
+                float wgt = c.a * (0.05f + sat * sat) * val; // pesan los colores vivos, no los contornos negros ni el blanco
+                wr += c.r * wgt; wg += c.g * wgt; wb += c.b * wgt; wt += wgt;
+            }
+            if (wt > 0f)
+            {
+                Color.RGBToHSV(new Color(wr / wt, wg / wt, wb / wt), out float hh, out float sa, out float v);
+                info.color = sa < 0.15f ? new Color(1f, 0.95f, 0.75f) : Color.HSVToRGB(hh, Mathf.Max(sa, 0.75f), 1f); // gris/blanco → halo claro
+            }
+
+            // Silueta con margen, engordada y difuminada
+            int W = w + Pad * 2, H = h + Pad * 2;
+            var a = new float[W * H];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) a[(y + Pad) * W + x + Pad] = px[y * w + x].a;
+            a = MaxPass(a, W, H, 3);
+            for (int i = 0; i < 3; i++) a = BoxBlur(a, W, H, 4);
+            var outPx = new Color32[W * H];
+            for (int i = 0; i < a.Length; i++) outPx[i] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(a[i] * 1.7f) * 255f));
+            var tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            tex.SetPixels32(outPx); tex.Apply();
+            float ppu = w / Mathf.Max(0.0001f, s.bounds.size.x); // el icono interior mide lo mismo que el sprite original
+            info.sprite = Sprite.Create(tex, new Rect(0, 0, W, H), new Vector2(0.5f, 0.5f), ppu);
+        }
+        catch (System.Exception) { }
+        finally { RenderTexture.active = prev; if (rt != null) RenderTexture.ReleaseTemporary(rt); }
+        s_glows[s] = info;
+        return info;
+    }
+
+    private static float[] MaxPass(float[] a, int W, int H, int rad)
+    {
+        var tmp = new float[a.Length]; var o = new float[a.Length];
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { float m = 0; for (int k = -rad; k <= rad; k++) { int xx = x + k; if (xx >= 0 && xx < W) m = Mathf.Max(m, a[y * W + xx]); } tmp[y * W + x] = m; }
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { float m = 0; for (int k = -rad; k <= rad; k++) { int yy = y + k; if (yy >= 0 && yy < H) m = Mathf.Max(m, tmp[yy * W + x]); } o[y * W + x] = m; }
+        return o;
+    }
+
+    private static float[] BoxBlur(float[] a, int W, int H, int rad)
+    {
+        var tmp = new float[a.Length]; var o = new float[a.Length]; float n = rad * 2 + 1;
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { float sum = 0; for (int k = -rad; k <= rad; k++) { int xx = Mathf.Clamp(x + k, 0, W - 1); sum += a[y * W + xx]; } tmp[y * W + x] = sum / n; }
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { float sum = 0; for (int k = -rad; k <= rad; k++) { int yy = Mathf.Clamp(y + k, 0, H - 1); sum += tmp[yy * W + x]; } o[y * W + x] = sum / n; }
+        return o;
+    }
+
+    /// <summary>Pone (una vez por icono) un resplandor con la forma y el color del icono detrás del indicador, con un leve latido.</summary>
+    private const float GlowMaxAlpha = 0.7f, GlowMinAlpha = 0.4f; // resplandor más suave (antes 1 → 0,65)
+    private static void EnsureBadgeGlow(SpriteRenderer sr)
+    {
+        if (sr == null || sr.sprite == null) return;
+        var info = IconGlow(sr.sprite);
+        if (info.sprite == null) return;
+        var t = sr.transform.Find("Glow");
+        SpriteRenderer g;
+        if (t == null)
+        {
+            var go = new GameObject("Glow");
+            go.transform.SetParent(sr.transform, false);
+            g = go.AddComponent<SpriteRenderer>();
+            t = go.transform;
+        }
+        else g = t.GetComponent<SpriteRenderer>();
+        if (g == null) return;
+        g.sortingLayerID = sr.sortingLayerID;
+        g.sortingOrder = sr.sortingOrder - 1;
+        t.localPosition = new Vector3(sr.sprite.bounds.center.x, sr.sprite.bounds.center.y, 0.001f);
+        t.localScale = Vector3.one;
+        var c = info.color * new Color(sr.color.r, sr.color.g, sr.color.b, 1f);
+        if (g.sprite != info.sprite || g.color.r != c.r || g.color.g != c.g || g.color.b != c.b || !DOTween.IsTweening(g))
+        {
+            g.sprite = info.sprite;
+            g.DOKill();
+            g.color = new Color(c.r, c.g, c.b, GlowMaxAlpha);
+            g.DOFade(GlowMinAlpha, 0.9f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetLink(g.gameObject); // latido suave
+        }
+    }
+
     private static Sprite SoftDotSprite()
     {
         if (s_softDot != null) return s_softDot;
@@ -422,6 +561,46 @@ public class PlayerBoardDisplay : MonoBehaviour
     [Tooltip("Separación entre indicadores (mundo)")]
     public float statusBadgeGap = 0.08f;
 
+    /// <summary>Vida máxima extra por contadores (Hypercoagulation: +1♥ por contador) y el nombre del objeto que la da.</summary>
+    private static int CounterHealthBonus(PlayerData p, out string source)
+    {
+        source = null;
+        int total = 0;
+        if (p == null) return 0;
+        foreach (var list in new[] { p.activeItems, p.passiveItems })
+        {
+            if (list == null) continue;
+            foreach (var it in list)
+            {
+                if (it == null || it.maxHealthPerCounter <= 0 || it.counters <= 0) continue;
+                total += it.maxHealthPerCounter * it.counters;
+                source = source == null ? it.cardName : source + " / " + it.cardName;
+            }
+        }
+        return total;
+    }
+
+    /// <summary>Daño extra por contadores (Abyss: +1 por cada 2 contadores) y el nombre del objeto que lo da.</summary>
+    private static int CounterAttackBonus(PlayerData p, out string source)
+    {
+        source = null;
+        int total = 0;
+        if (p == null) return 0;
+        foreach (var list in new[] { p.activeItems, p.passiveItems })
+        {
+            if (list == null) continue;
+            foreach (var it in list)
+            {
+                if (it == null || it.silenced || it.attackPerCounters <= 0) continue;
+                int n = it.counters / it.attackPerCounters;
+                if (n <= 0) continue;
+                total += n;
+                source = source == null ? it.cardName : source + " / " + it.cardName;
+            }
+        }
+        return total;
+    }
+
     private static SpriteRenderer NewBadgeSprite(Transform parent, string name, Sprite sprite, Renderer like, int orderOffset)
     {
         var go = new GameObject(name);
@@ -468,6 +647,7 @@ public class PlayerBoardDisplay : MonoBehaviour
     {
         sr.gameObject.SetActive(true);
         FitHeight(sr, height);
+        EnsureBadgeGlow(sr);
         float w = sr.sprite.bounds.size.x * sr.transform.lossyScale.x;
         sr.transform.position = new Vector3(cursor + dir * (statusBadgeGap + w * 0.5f), y, z);
         cursor += dir * (statusBadgeGap + w);
@@ -577,6 +757,10 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (_shieldHeartA != null) { _shieldHeartA.gameObject.SetActive(false); _shieldHeartB.gameObject.SetActive(false); }
         if (_preventHeart != null) _preventHeart.gameObject.SetActive(false);
         if (_tempHpHeart != null) _tempHpHeart.gameObject.SetActive(false);
+        if (_roomHpHeart != null) _roomHpHeart.gameObject.SetActive(false);
+        if (_counterHpHeart != null) _counterHpHeart.gameObject.SetActive(false);
+        if (_counterAtkSword != null) _counterAtkSword.gameObject.SetActive(false);
+        if (_roomAtkSword != null) _roomAtkSword.gameObject.SetActive(false);
         if (_extraTurnSun != null) _extraTurnSun.gameObject.SetActive(false);
         if (_skipTurnBadge != null) _skipTurnBadge.gameObject.SetActive(false);
         int skipN = boundPlayer.skipTurns;
@@ -590,7 +774,9 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (_lemonBadge != null) _lemonBadge.gameObject.SetActive(false);
         bool lemonOn = boundPlayer.lemonMishapActive; // Lemon Mishap
         if (_spiderBadge != null) _spiderBadge.gameObject.SetActive(false);
+        if (_siblingBadge != null) _siblingBadge.gameObject.SetActive(false);
         bool spiderOn = boundPlayer.mutantSpiderPending > 0; // Mutant Spider
+        bool siblingOn = boundPlayer.siblingMarked || boundPlayer.siblingAttacking; // Sibling Rivalry: marcado, o tirando en el ataque en curso
         if (_turnShieldBadge != null) _turnShieldBadge.gameObject.SetActive(false);
         bool turnShieldOn = boundPlayer.health > 0 && isTurn && gm != null && gm.TurnShieldActive(boundPlayer); // Trinity Shield / Get Out of Jail Card (solo en su turno)
         if (_doubleLootBadge != null) _doubleLootBadge.gameObject.SetActive(false);
@@ -607,9 +793,13 @@ public class PlayerBoardDisplay : MonoBehaviour
         if (_redCandleBadge != null) _redCandleBadge.gameObject.SetActive(false);
         int telepathyN = boundPlayer.telepathyNumber, redCandleN = boundPlayer.redCandleNumber;
         int tempHp = boundPlayer.tempHealthBonus;
+        int roomHp = GameManager.Instance != null && boundPlayer.health > 0 ? GameManager.Instance.RoomMaxHealthBonusOf(boundPlayer) : 0; // Maggy's Blessing
+        int counterHp = CounterHealthBonus(boundPlayer, out _counterHpSource); // Hypercoagulation
+        int counterAtk = CounterAttackBonus(boundPlayer, out _counterAtkSource); // Abyss
+        int roomAtk = boundPlayer.health > 0 ? GameManager.RoomAttackBonusOf(boundPlayer) : 0; // habitación: también para quien no está en su turno
         int extraTurns = boundPlayer.extraTurns;
         bool boxOn = boundPlayer.unlimitedLootPlays, blankOn = boundPlayer.blankCardPending;
-        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && extraTurns <= 0 && skipN <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && dblLoot <= 0 && !mustOn && extraAtkN <= 0 && !mirrorOn && !holyOn && !lemonOn && !turnShieldOn && telepathyN <= 0 && redCandleN <= 0 && !spiderOn && curses.Count == 0) { HideCursePanel(); _holyWasOn = false; _lemonWasOn = false; _turnShieldWasOn = false; return; } // sin bufos: no hay fila
+        if (!showLoot && rollBonus == 0 && atkBonus == 0 && !shield && prevent <= 0 && !braOn && tempHp <= 0 && roomHp <= 0 && counterHp <= 0 && counterAtk <= 0 && roomAtk <= 0 && extraTurns <= 0 && skipN <= 0 && !boxOn && !blankOn && !compostOn && crystalN <= 0 && dblLoot <= 0 && !mustOn && extraAtkN <= 0 && !mirrorOn && !holyOn && !lemonOn && !turnShieldOn && telepathyN <= 0 && redCandleN <= 0 && !spiderOn && !siblingOn && curses.Count == 0) { HideCursePanel(); _holyWasOn = false; _lemonWasOn = false; _turnShieldWasOn = false; return; } // sin bufos: no hay fila
 
         // Bordes del texto del nombre (no del cuadro entero): si el nombre cambió, primero se regenera su malla
         if (playerNameText3D.havePropertiesChanged) playerNameText3D.ForceMeshUpdate();
@@ -668,6 +858,71 @@ public class PlayerBoardDisplay : MonoBehaviour
                 _atkBuffText.text = atkBonus > 0 ? $"+{atkBonus}" : atkBonus.ToString();
                 PlaceInRow(_atkBuffSword, ref cursor, dir, y, z, h);
                 AddHover(new[] { _atkBuffSword }, "Bonificación de ataque", $"{(atkBonus > 0 ? "+" : "")}{atkBonus} de ataque" + (isTurn && AvailableRollAttackBonus(boundPlayer) > 0 ?  $" ({RollAttackBonusSources(boundPlayer)} en tu primera tirada de ataque del turno)." : " hasta el final del turno."), new Color(1f, 0.3f, 0.3f));
+            }
+        }
+        if (roomHp > 0)
+        {
+            if (_roomHpHeart == null)
+            {
+                _roomHpHeart = NewBadgeSprite(transform, "RoomHpHeart", Resources.Load<Sprite>("Elementos/Icon_Large_HeartFull_WhiteOutline"), nameR, 2);
+                _roomHpText = NewBadgeText(_roomHpHeart, attackText3D, nameR, 3);
+            }
+            if (_roomHpHeart.sprite != null)
+            {
+                _roomHpText.text = $"+{roomHp}";
+                PlaceInRow(_roomHpHeart, ref cursor, dir, y, z, h);
+                float hs = Mathf.Max(0.0001f, _roomHpHeart.transform.lossyScale.y);
+                _roomHpText.transform.localScale = Vector3.one * (h * 1.6f / hs);
+                _roomHpText.transform.localPosition = Vector3.zero;
+                AddHover(new[] { _roomHpHeart }, "Maggy's Blessing", $"+{roomHp} de vida mientras esta habitación esté activa.", new Color(1f, 0.35f, 0.35f));
+            }
+        }
+        if (counterHp > 0)
+        {
+            if (_counterHpHeart == null)
+            {
+                _counterHpHeart = NewBadgeSprite(transform, "CounterHpHeart", Resources.Load<Sprite>("Elementos/Icon_Large_HeartFull_WhiteOutline"), nameR, 2);
+                _counterHpText = NewBadgeText(_counterHpHeart, attackText3D, nameR, 3);
+            }
+            if (_counterHpHeart.sprite != null)
+            {
+                _counterHpText.text = $"+{counterHp}";
+                PlaceInRow(_counterHpHeart, ref cursor, dir, y, z, h);
+                float hs = Mathf.Max(0.0001f, _counterHpHeart.transform.lossyScale.y);
+                _counterHpText.transform.localScale = Vector3.one * (h * 1.6f / hs);
+                _counterHpText.transform.localPosition = Vector3.zero;
+                AddHover(new[] { _counterHpHeart }, _counterHpSource ?? "Vida extra", $"+{counterHp} de vida por los contadores sobre este objeto.", new Color(1f, 0.35f, 0.35f));
+            }
+        }
+        if (roomAtk > 0)
+        {
+            if (_roomAtkSword == null)
+            {
+                _roomAtkSword = NewBadgeSprite(transform, "RoomAtkSword", Resources.Load<Sprite>("Elementos/icon_weapon"), nameR, 2);
+                _roomAtkSword.color = new Color(1f, 0.15f, 0.15f, 1f); // espada roja: ataque
+                _roomAtkText = NewBadgeText(_roomAtkSword, attackText3D, nameR, 3);
+            }
+            if (_roomAtkSword.sprite != null)
+            {
+                _roomAtkText.text = $"+{roomAtk}";
+                PlaceInRow(_roomAtkSword, ref cursor, dir, y, z, h);
+                string roomName = gm != null && gm.CurrentRoom != null ? gm.CurrentRoom.cardName : "Habitación";
+                AddHover(new[] { _roomAtkSword }, roomName, $"+{roomAtk} de ataque mientras esta habitación esté activa.", new Color(1f, 0.3f, 0.3f));
+            }
+        }
+        if (counterAtk > 0)
+        {
+            if (_counterAtkSword == null)
+            {
+                _counterAtkSword = NewBadgeSprite(transform, "CounterAtkSword", Resources.Load<Sprite>("Elementos/icon_weapon"), nameR, 2);
+                _counterAtkSword.color = new Color(1f, 0.15f, 0.15f, 1f); // espada roja: daño
+                _counterAtkText = NewBadgeText(_counterAtkSword, attackText3D, nameR, 3);
+            }
+            if (_counterAtkSword.sprite != null)
+            {
+                _counterAtkText.text = $"+{counterAtk}";
+                PlaceInRow(_counterAtkSword, ref cursor, dir, y, z, h);
+                AddHover(new[] { _counterAtkSword }, _counterAtkSource ?? "Daño extra", $"+{counterAtk} de daño por los contadores sobre este objeto (+1 por cada 2).", new Color(1f, 0.3f, 0.3f));
             }
         }
         if (tempHp > 0)
@@ -927,6 +1182,19 @@ public class PlayerBoardDisplay : MonoBehaviour
             }
         }
         _spiderWasOn = spiderOn;
+        if (siblingOn)
+        {
+            if (_siblingBadge == null) _siblingBadge = NewBadgeSprite(transform, "SiblingRivalry", Resources.Load<Sprite>("Elementos/sibling_rivalry_icon"), nameR, 2);
+            if (_siblingBadge.sprite != null)
+            {
+                PlaceInRow(_siblingBadge, ref cursor, dir, y, z, h * 1.3f);
+                if (!_siblingWasOn) { var sbt = _siblingBadge.transform; sbt.DOKill(true); sbt.DOPunchScale(sbt.localScale * 0.6f, 0.45f, 6, 0.6f).SetLink(sbt.gameObject); } // aparece con un salto
+                AddHover(new[] { _siblingBadge }, "Sibling Rivalry", boundPlayer.siblingAttacking && !boundPlayer.siblingMarked
+                    ? "Este jugador ataca junto al jugador activo: hace una tirada de ataque después de cada tirada del activo. Si da el golpe final, también gana las recompensas."
+                    : "La próxima vez que el jugador activo declare un ataque en este turno, este jugador hace una tirada de ataque después de cada tirada de ataque del activo. Si da el golpe final, también gana las recompensas.", new Color(1f, 0.5f, 0.4f), new Color(0.35f, 0.08f, 0.08f));
+            }
+        }
+        _siblingWasOn = siblingOn;
         if (turnShieldOn)
         {
             if (_turnShieldBadge == null) _turnShieldBadge = NewBadgeSprite(transform, "TurnShield", Resources.Load<Sprite>("Elementos/trinity_shield_icon"), nameR, 2);
@@ -1678,6 +1946,15 @@ public class PlayerBoardDisplay : MonoBehaviour
         return s_counterCircleSprite;
     }
 
+    /// <summary>Glitch: mientras su eterno está transformado en otro objeto, la carta del tablero se ve constantemente glitcheada.</summary>
+    private void UpdateGlitchLoop()
+    {
+        if (eternalItemRenderer == null) return;
+        var pv = eternalItemRenderer.GetComponent<PlayerItemPreview>();
+        bool on = eternalItemRenderer.enabled && pv != null && pv.Card != null && pv.Card.IsGlitchCopy;
+        GlitchFx.SetLooping(eternalItemRenderer, on);
+    }
+
     private void UpdateEternalItem()
     {
         if (eternalItemRenderer == null) return;
@@ -1716,8 +1993,11 @@ public class PlayerBoardDisplay : MonoBehaviour
             CardData runtimeEternal = null;
             if (boundPlayer != null)
             {
-                runtimeEternal = boundPlayer.activeItems.Find(c => c != null && c.isEternal && c.cardName == eternalName)
-                    ?? boundPlayer.passiveItems.Find(c => c != null && c.isEternal && c.cardName == eternalName);
+                // Glitch: mientras copia otro objeto cambia de nombre; se reconoce por su nombre original
+                System.Predicate<CardData> isMine = c => c != null && c.isEternal && (c.cardName == eternalName || (c.copyOriginal != null && c.copyOriginal.cardName == eternalName));
+                runtimeEternal = boundPlayer.activeItems.Find(isMine) ?? boundPlayer.passiveItems.Find(isMine);
+                if (runtimeEternal != null && runtimeEternal.copyOriginal != null && runtimeEternal.frontSprite != null)
+                    eternalItemRenderer.sprite = runtimeEternal.frontSprite; // se ve el objeto copiado
             }
 
             var go = eternalItemRenderer.gameObject;
@@ -2004,7 +2284,7 @@ private void UpdateStats()
     {
         if (l == null || l.card == null || boundPlayer == null || l.owner != boundPlayer) return;
         if (l.kind != ChainLinkKind.ItemAbility && l.kind != ChainLinkKind.Trigger) return;
-        var t = GetItemTransform(l.card);
+        var t = l.card.cardId == GameManager.CharacterCardId && characterCardRenderer != null ? characterCardRenderer.transform : GetItemTransform(l.card); // The Capricious: su carta de personaje
         if (t == null) // en los clientes la carta del eslabón es otra instancia: buscar por id
             foreach (var pv in GetComponentsInChildren<PlayerItemPreview>(false))
                 if (pv != null && pv.Card != null && pv.Card.cardId == l.card.cardId) { t = pv.transform; break; }

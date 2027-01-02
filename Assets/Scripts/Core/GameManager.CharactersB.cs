@@ -64,7 +64,7 @@ public partial class GameManager
         var list = new List<int>();
         var all = MonsterSlotManager.Instance != null ? MonsterSlotManager.Instance.GetAllSlots() : null;
         if (all == null) return list;
-        foreach (var i in SpiderModSlots()) if (i >= 0 && i < all.Count && all[i] != null && !all[i].IsRoomSlot) list.Add(i);
+        foreach (var i in SpiderModSlots()) if (i >= 0 && i < all.Count && all[i] != null && !all[i].IsSpecialSlot) list.Add(i);
         return list;
     }
 
@@ -98,7 +98,7 @@ public partial class GameManager
         });
     }
 
-    private void BeginVoidShop(PlayerData owner)
+    internal void BeginVoidShop(PlayerData owner, int kind = KindVoidShop) // también The Capricious
     {
         var slots = RestockSlots();
         if (slots.Count == 0) return;
@@ -109,9 +109,9 @@ public partial class GameManager
             int s = slots[i];
             if (shopRevealed != null && s < shopRevealed.Count && shopRevealed[s] != null) DiscardShopSlot(s);
         };
-        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = new List<KeyValuePair<PlayerData, CardData>>(), shopSlotOptions = slots, onPick = onPick, kind = KindVoidShop, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
+        _cardDecision = new CardDecision { player = owner, card = first, itemOptions = new List<KeyValuePair<PlayerData, CardData>>(), shopSlotOptions = slots, onPick = onPick, kind = kind, deadline = GameClock.Now + CardDecisionTimeoutSeconds };
         PauseTurnTimer();
         OnCardDecisionChanged?.Invoke(owner, first, true);
-        ShowCardDecisionLocal(owner, first, KindVoidShop, null, null, _cardDecision.itemOptions, CardDecisionOptionIds);
+        ShowCardDecisionLocal(owner, first, kind, null, null, _cardDecision.itemOptions, CardDecisionOptionIds);
     }
 }

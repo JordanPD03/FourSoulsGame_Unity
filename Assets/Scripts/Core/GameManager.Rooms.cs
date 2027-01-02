@@ -180,6 +180,7 @@ public partial class GameManager
         if (IsPityFree(buyer, fromDeck)) return 0; // Pity for the Poor
         if (!fromDeck && CreditCardActive) return 0; // Credit Card: el primer objeto de la tienda de este turno
         int price = BaseTreasurePrice;
+        if (!fromDeck) price = Mathf.Max(1, price - KeepersBargainDiscount(buyer)); // Keeper's Bargain: -3¢ ANTES de los descuentos a la mitad (10 → 7 → 4)
         for (int i = 0; i < discounts; i++) price = (price + 1) / 2;
         return Mathf.Max(1, price);
     }
@@ -314,11 +315,16 @@ public partial class GameManager
     {
         if (NetworkPrototypeHelper.IsRemoteClient) return;
         FireMonsterDiedTriggers(); // The Midas Touch
+        FireBookOfVirtuesKill(rewardPlayer); // Book of Virtues: tú y otro jugador lootean 1
+        FireLootOnKill(rewardPlayer); // Ceremonial Blade: lootea 1
+        FireBerserkKill(rewardPlayer); // Berserk: +1♥ hasta el final del turno
+        AddBonusSoulCounter(BonusSoulCondition.KillCounters); // Soul of Lust
         FireHeadOfKeeper(rewardPlayer, 2, "mató a un monstruo"); // Head of the Keeper
         FireRoomMonsterDied(rewardPlayer); // Challenge Room / Conjoined Twin
         FireMirrorMonsterDied(); // The Mirror (pagado este turno)
         AddSocialGoal(1); // Social Goals: mata 3 monstruos
         if (rewardPlayer == null || currentRoom == null) return;
+        if (_killIsItemMonster) return; // The Revenant es un objeto: matarlo no deja pasar de habitación
         if (IsRoomMonsterDying(currentRoom)) return; // Gus acaba de morir: ya se revela otra habitación sola
         if (rewardPlayer.health <= 0) return; // ya está muerto: se mantiene la habitación actual
         if (currentRoom.roomDiscardAtEndOfTurn) return; // las habitaciones que se descartan al final del turno no se pueden cambiar
@@ -516,6 +522,9 @@ public partial class GameManager
     /// Objetos con "+N♥" (Breakfast...): suma/resta su bonus a la vida máxima de cada jugador. Cada proceso lo deriva de los
     /// objetos que ve (la vida máxima no viaja por red); solo el servidor (u offline) cura al ganar vida máxima.
     /// </summary>
+    /// <summary>Frame en que la vida bajó solo porque bajó la vida máxima (fin de un bufo de vida): el audio no lo trata como daño.</summary>
+    public int MaxHealthClampFrame { get; private set; } = -1;
+
     private void ReconcilePassiveMaxHealth()
     {
         if (players == null) return;
@@ -533,15 +542,16 @@ public partial class GameManager
             p.maxHealthBonusApplied = bonus;
             p.maxHealth += delta;
             if (authority && delta > 0 && p.health > 0) p.health += delta; // la vida ganada también se cura
-            if (p.health > p.maxHealth) p.health = p.maxHealth;
+            if (p.health > p.maxHealth) { p.health = p.maxHealth; MaxHealthClampFrame = Time.frameCount; } // se acabó un "+N♥": no es daño (sin sonido de golpe)
             OnPlayerHealthChanged?.Invoke(p, p.health); // el servidor lo replica a los clientes; en un cliente solo refresca la UI
         }
     }
 
     private static int MaxHealthBonusOf(CardData item)
     {
-        if (item == null || item.passiveModifiers == null) return 0;
-        int n = 0;
+        if (item == null || item.silenced) return 0; // Dead Weight: silenciado
+        int n = item.maxHealthPerCounter > 0 ? item.maxHealthPerCounter * item.counters : 0; // Hypercoagulation: +1♥ por contador
+        if (item.passiveModifiers == null) return n;
         foreach (var m in item.passiveModifiers)
             if (m != null && m.modifierType == PassiveModifierType.StatModifier && m.statType == StatType.MaxHealth) n += m.modifierValue;
         return n;
@@ -606,7 +616,7 @@ public partial class GameManager
         var mgr = MonsterSlotManager.Instance;
         if (mgr == null) return;
         var candidates = new List<MonsterSlot>();
-        foreach (var s in mgr.GetAllSlots()) if (s != null && s.HasMonster() && !s.IsRoomSlot) candidates.Add(s);
+        foreach (var s in mgr.GetAllSlots()) if (s != null && s.HasMonster() && !s.IsSpecialSlot) candidates.Add(s);
         if (candidates.Count == 0) return;
         ReplaceMonsterInSlot(mgr, candidates[UnityEngine.Random.Range(0, candidates.Count)]);
     }
@@ -614,7 +624,7 @@ public partial class GameManager
     /// <summary>El monstruo del slot va al descarte y el slot se repone con la cima del mazo de monstruos.</summary>
     private void ReplaceMonsterInSlot(MonsterSlotManager mgr, MonsterSlot slot)
     {
-        if (slot == null || slot.IsRoomSlot) return; // Gus: no se le saca de su espacio
+        if (slot == null || slot.IsSpecialSlot) return; // Gus: no se le saca de su espacio
         var old = slot.GetMonsterData();
         bool wasOverlay = false;
         try { wasOverlay = slot.HasOverlay(); } catch { wasOverlay = false; }

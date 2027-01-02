@@ -22,8 +22,8 @@ public partial class GameManager
     {
         if (p == null) return 0;
         int n = 0;
-        foreach (var c in p.passiveItems) if (c != null && c.cardName == name && c.cardType != CardType.Soul) n++;
-        foreach (var c in p.activeItems) if (c != null && c.cardName == name && c.cardType != CardType.Soul) n++;
+        foreach (var c in p.passiveItems) if (c != null && !c.silenced && c.cardName == name && c.cardType != CardType.Soul) n++;
+        foreach (var c in p.activeItems) if (c != null && !c.silenced && c.cardName == name && c.cardType != CardType.Soul) n++;
         return n;
     }
 

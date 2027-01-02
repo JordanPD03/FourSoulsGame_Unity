@@ -16,8 +16,10 @@ public class CancelLinkPromptEffect : CancelLinkEffect
         gameManager.BeginCancelLinkPick(player, card, allowedKinds);
     }
 
-    public override bool CanPlayNow(GameManager gameManager) => true;
-    public override bool CanPlayNow(GameManager gameManager, PlayerData owner) => true;
+    [Tooltip("Solo se puede usar si YA hay un eslabón cancelable de esos tipos (IBS: no se paga por nada). Pills! lo deja en false: su tirada va primero")]
+    public bool requireCancellableNow = false;
+    public override bool CanPlayNow(GameManager gameManager) => !requireCancellableNow || (gameManager != null && gameManager.HasCancellableLink(allowedKinds));
+    public override bool CanPlayNow(GameManager gameManager, PlayerData owner) => CanPlayNow(gameManager);
 
     public override string GetDescription() => "Cancela la habilidad de un Loot siendo jugado";
 }

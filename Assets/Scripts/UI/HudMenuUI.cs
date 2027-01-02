@@ -19,7 +19,7 @@ public class HudMenuUI : MonoBehaviour
     private CanvasGroup _capsuleGroup;
     private static Sprite s_capsuleSprite;
     private CanvasGroup _listGroup;
-    private Image _bg, _dot;
+    private Image _bg, _dot, _greenDot;
     private float _lastHover = -10f;
     private bool _open;
 
@@ -115,6 +115,16 @@ public class HudMenuUI : MonoBehaviour
         _dot.color = new Color(0.86f, 0.12f, 0.12f, 1f);
         _dot.raycastTarget = false;
         _dot.gameObject.SetActive(false);
+        // Punto verde: un alma global sumó contadores y el jugador aún no abrió el menú de almas
+        var gdot = NewRect("GreenDot", _button, typeof(CanvasRenderer), typeof(Image));
+        gdot.anchorMin = gdot.anchorMax = new Vector2(0f, 1f);
+        gdot.sizeDelta = new Vector2(22f, 22f);
+        gdot.anchoredPosition = new Vector2(12f, -12f);
+        _greenDot = gdot.GetComponent<Image>();
+        _greenDot.sprite = PlayerBoardDisplay.GetCounterCircleSprite();
+        _greenDot.color = new Color(0.25f, 0.9f, 0.3f, 1f);
+        _greenDot.raycastTarget = false;
+        _greenDot.gameObject.SetActive(false);
 
         // Lista desplegable debajo del botón
         var listGo = new GameObject("HudMenuList", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter), typeof(CanvasGroup));
@@ -180,8 +190,10 @@ public class HudMenuUI : MonoBehaviour
 
         int available = 0;
         foreach (Transform c in _list) if (c.gameObject.activeSelf) available++;
-        bool chain = ChainUI.Instance != null && ChainUI.Instance.ToggleVisible;
+        bool chain = (ChainUI.Instance != null && ChainUI.Instance.ToggleVisible) || (DeckRearrangeUI.Instance != null && DeckRearrangeUI.Instance.ToggleVisible);
         if (_dot.gameObject.activeSelf != chain) _dot.gameObject.SetActive(chain);
+        bool fresh = !_open && BonusSoulsUI.Instance != null && BonusSoulsUI.Instance.HasUnseen; // con el menú abierto ya se ve el del botón de almas
+        if (_greenDot.gameObject.activeSelf != fresh) _greenDot.gameObject.SetActive(fresh);
         _bg.color = new Color(0.06f, 0.06f, 0.1f, available > 0 ? 0.92f : 0.55f);
 
         // Hover sobre el botón o sobre la lista abierta: se despliega; al salir, se cierra con un pequeño margen
@@ -214,12 +226,17 @@ public class HudMenuUI : MonoBehaviour
         // Atajos (no mientras se escribe en el chat o hay un menú encima)
         if (blocked || ChatUI.IsTyping)
         {
-            if (Input.GetKeyDown(KeyCode.Tab)) Debug.Log($"[HudMenu][DIAG] Tab ignorado: pausa={PauseMenuUI.IsOpen}, aviso={PauseMenuUI.NoticeOpen}, escribiendoEnChat={ChatUI.IsTyping}");
+            if (KeyBindings.Down(KeyBindings.Action.BonusSouls)) Debug.Log($"[HudMenu][DIAG] Tecla de almas ignorada: pausa={PauseMenuUI.IsOpen}, aviso={PauseMenuUI.NoticeOpen}, escribiendoEnChat={ChatUI.IsTyping}");
             BonusSoulsUI.Instance?.SetHeld(false);
             return;
         }
-        BonusSoulsUI.Instance?.SetHeld(Input.GetKey(KeyCode.Tab));
-        if (Input.GetKeyDown(KeyCode.E)) ChainUI.Instance?.ToggleMinimized();
+        BonusSoulsUI.Instance?.SetHeld(KeyBindings.Held(KeyBindings.Action.BonusSouls));
+        if (KeyBindings.Down(KeyBindings.Action.ChainToggle))
+        {
+            // La ventana de efecto abierta (reordenar el mazo...) tiene prioridad; si no hay, la cadena
+            if (DeckRearrangeUI.Instance != null && DeckRearrangeUI.Instance.ToggleVisible) DeckRearrangeUI.Instance.ToggleMinimized();
+            else ChainUI.Instance?.ToggleMinimized();
+        }
     }
 
     private static RectTransform NewRect(string name, Transform parent, params System.Type[] components)

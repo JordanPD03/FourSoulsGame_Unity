@@ -31,8 +31,33 @@ public class CharacterDataSO : ScriptableObject
     [Header("Objetos Eternos")]
     [Tooltip("Lista de objetos eternos que este personaje comienza con")]
     public List<CardDataSO> eternalItems = new List<CardDataSO>();
+
+    [Tooltip("Flip (The Enigma): personaje del otro lado de la carta. Se voltea al morir; el otro lado no se puede elegir al empezar.")]
+    public CharacterDataSO flipSideCharacter;
     
     [Header("Habilidad Especial")]
     [TextArea(3, 5)]
     public string abilityDescription;
+
+    [Header("Variantes")]
+    [Tooltip("Otros frentes de la misma carta (Eden): al repartirse se usa uno al azar. Sigue habiendo una sola carta en el mazo")]
+    public List<Sprite> alternateFronts = new List<Sprite>();
+
+    [System.NonSerialized] private Sprite _baseFront;
+    [System.NonSerialized] private bool _baseSaved;
+
+    public int VariantCount => 1 + (alternateFronts != null ? alternateFronts.Count : 0);
+
+    /// <summary>Usa el frente 'v' (0 = el normal) en esta partida. No cambia el asset guardado: se restaura al salir.</summary>
+    public void SetVariant(int v)
+    {
+        if (!_baseSaved) { _baseFront = characterCardFront; _baseSaved = true; Application.quitting += RestoreBaseFront; }
+        Sprite s = _baseFront;
+        if (v > 0 && alternateFronts != null && v <= alternateFronts.Count && alternateFronts[v - 1] != null) s = alternateFronts[v - 1];
+        characterCardFront = s;
+    }
+
+    private void RestoreBaseFront() { if (_baseSaved) characterCardFront = _baseFront; }
+
+    private void OnDisable() { RestoreBaseFront(); }
 }

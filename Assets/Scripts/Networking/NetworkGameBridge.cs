@@ -132,10 +132,20 @@ public partial class NetworkGameBridge : NetworkBehaviour
         base.OnNetworkDespawn();
     }
 
+    private float _phaseBeatAt;
+
     private void Update()
     {
-        // Atajo para pruebas rápidas: barra espaciadora termina el turno (si es el mío).
-        if (Input.GetKeyDown(KeyCode.Space) && !ChatUI.IsTyping && !GameClock.Paused && !PauseMenuUI.IsOpen && NetworkPrototypeHelper.IsMyTurn() && GameManager.Instance != null && !GameManager.Instance.WarnIfAttackBlocksEndTurn())
+        // Latido de la fase: el aviso de cambio de fase del arranque de la partida podía llegar antes de que el cliente terminara
+        // su setup (que la pisaba con "Robo"): el jugador del turno quedaba en Robo y no podía jugar cartas ni activar objetos.
+        if (IsServer && IsSpawned && _gameRunning && GameManager.Instance != null && Time.unscaledTime >= _phaseBeatAt)
+        {
+            _phaseBeatAt = Time.unscaledTime + 1f;
+            PhaseBeatClientRpc((int)GameManager.Instance.GetCurrentPhase());
+        }
+
+        // Terminar el turno con su tecla (Espacio por defecto; configurable en Opciones → Controles), si es el mío.
+        if (KeyBindings.Down(KeyBindings.Action.EndTurn) && !ChatUI.IsTyping && !GameClock.Paused && !PauseMenuUI.IsOpen && NetworkPrototypeHelper.IsMyTurn() && GameManager.Instance != null && !GameManager.Instance.WarnIfAttackBlocksEndTurn())
         {
             if (NetworkPrototypeHelper.IsRemoteClient)
             {
@@ -350,6 +360,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         }
         Debug.Log($"[NetworkGameBridge][DIAG] Mazo repartido: [{string.Join(", ", dealtCharacterTypes.Select(t => (CharacterType)t))}]");
 
+        if (GameManager.Instance != null) CharacterVariantClientRpc(GameManager.Instance.RollCharacterVariant()); // Eden: el mismo frente al azar para todos
         StartLocalCharacterSelectionClientRpc(dealtCharacterTypes);
 
         yield return new WaitUntil(() =>
@@ -426,6 +437,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         // reflejarían dos veces (una por el mirror, otra porque el cliente corrió su
         // propio ContinueGameSetup de forma independiente y determinista).
         SubscribeGameplayMirrors();
+        StartCoroutine(Server_ResendLootStatesSoon()); // el primer turno empezó antes de suscribirse: sin esto el cliente no veía sus ataques (espada) ni otros bufos de ese turno
         StartCoroutine(Server_AutosaveWhenIdle()); // primer guardado de la partida (el primer turno empezó antes de suscribirse)
         SendChatHistory(); // el registro del reparto inicial (habitación, primer turno...) no pasaba por los mirrors: se manda entero
     }
@@ -436,6 +448,13 @@ public partial class NetworkGameBridge : NetworkBehaviour
     /// solo jugador (el que este cliente controla), para que cada uno elija desde su
     /// propia pantalla reutilizando la UI existente (arte de cartas, timer, etc.).
     /// </summary>
+    [ClientRpc]
+    private void CharacterVariantClientRpc(int variant)
+    {
+        if (IsServer) return;
+        if (GameManager.Instance != null) GameManager.Instance.SetCharacterVariant(variant);
+    }
+
     [ClientRpc]
     private void StartLocalCharacterSelectionClientRpc(int[] dealtCharacterTypes)
     {
@@ -707,6 +726,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnItemCountersChanged += Server_OnItemCountersChanged;
         gm.OnCoinsToItem += Server_OnCoinsToItem;
         gm.OnItemCopyChanged += Server_OnItemCopyChanged;
+        SubscribeRequiem(gm);
         gm.OnItemTransferred += Server_OnItemTransferred;
         gm.OnMonsterDiscardFlight += Server_OnMonsterDiscardFlight;
         gm.OnPvpMarkerChanged += Server_OnPvpMarkerChanged;
@@ -714,6 +734,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnSoulLost += Server_OnSoulLost;
         gm.OnDeathPenaltyStatus += Server_OnDeathPenaltyStatus;
         gm.OnBonusSoulWon += Server_OnBonusSoulWon;
+        gm.OnBonusSoulCounterChanged += Server_OnBonusSoulCounterChanged;
         gm.OnPlayerDamaged += Server_OnPlayerDamaged;
         gm.OnPlayerDied += Server_OnPlayerDied;
         gm.OnPlayerWon += Server_OnPlayerWon;
@@ -810,6 +831,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnItemCountersChanged -= Server_OnItemCountersChanged;
         gm.OnCoinsToItem -= Server_OnCoinsToItem;
         gm.OnItemCopyChanged -= Server_OnItemCopyChanged;
+        UnsubscribeRequiem(gm);
         gm.OnItemTransferred -= Server_OnItemTransferred;
         gm.OnMonsterDiscardFlight -= Server_OnMonsterDiscardFlight;
         gm.OnPvpMarkerChanged -= Server_OnPvpMarkerChanged;
@@ -817,6 +839,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnSoulLost -= Server_OnSoulLost;
         gm.OnDeathPenaltyStatus -= Server_OnDeathPenaltyStatus;
         gm.OnBonusSoulWon -= Server_OnBonusSoulWon;
+        gm.OnBonusSoulCounterChanged -= Server_OnBonusSoulCounterChanged;
         gm.OnPlayerDamaged -= Server_OnPlayerDamaged;
         gm.OnPlayerDied -= Server_OnPlayerDied;
         gm.OnPlayerWon -= Server_OnPlayerWon;
@@ -871,6 +894,17 @@ public partial class NetworkGameBridge : NetworkBehaviour
         gm.OnMirrorBuffChanged -= Server_OnMirrorBuffChanged;
         gm.OnRoomDeniedPulse -= Server_OnRoomDeniedPulse;
         gm.OnHandToHandFlight -= Server_OnHandToHandFlight;
+    }
+
+    /// <summary>Reenvía a los clientes el estado de turno de cada jugador (ataques disponibles, jugadas de Loot, bufos) un par de frames
+    /// después de empezar a reflejar la partida: lo que cambió antes (inicio del primer turno) no les llegaba.</summary>
+    private System.Collections.IEnumerator Server_ResendLootStatesSoon()
+    {
+        yield return null;
+        yield return null; // deja correr ReconcileExtraAttacks (Berserk, Champion Belt...) del primer turno
+        var gm = GameManager.Instance;
+        if (!IsServer || gm == null) yield break;
+        foreach (var p in gm.GetAllPlayers()) if (p != null) Server_OnPlayerLootStateChanged(p);
     }
 
     private void Server_OnReadyForNetworkSync()
@@ -951,6 +985,14 @@ public partial class NetworkGameBridge : NetworkBehaviour
 
     // ---- Almas globales ----
     private void Server_OnBonusSoulWon(int index, PlayerData p) => BonusSoulWonClientRpc(index, PlayerIndex(p));
+    private void Server_OnBonusSoulCounterChanged(int index, int value) { if (IsServer) BonusSoulCounterClientRpc(index, value); }
+
+    [ClientRpc]
+    private void BonusSoulCounterClientRpc(int index, int value)
+    {
+        if (IsServer) return;
+        GameManager.Instance?.Network_MirrorBonusSoulCounter(index, value);
+    }
 
     [ClientRpc]
     private void BonusSoulWonClientRpc(int index, int playerIndex)
@@ -2239,13 +2281,13 @@ public partial class NetworkGameBridge : NetworkBehaviour
         List<KeyValuePair<PlayerData, CardData>> itemOptions = null;
         if (optionIds != null && optionIds.Length > 0)
         {
-            if (kind == 1 || kind == 2 || kind == 16 || kind == GameManager.KindDevilDestroy || kind == GameManager.KindDevilSteal
+            if (kind == 1 || kind == 2 || kind == 16 || kind == GameManager.KindDevilDestroy || kind == GameManager.KindDevilSteal || kind == GameManager.KindLemegetonDestroy
                 || kind == GameManager.KindContractDestroy || kind == GameManager.KindContractSteal || kind == GameManager.KindChaosDestroyItem
                 || kind == GameManager.KindDecoySwap || kind == GameManager.KindDiplopiaPick
                 || kind == GameManager.KindGlassCannon || kind == GameManager.KindFingerMine || kind == GameManager.KindFingerTheirs
                 || kind == GameManager.KindMonstrosTooth || kind == GameManager.KindModelingClay
                 || kind == GameManager.KindDetonatorVote || kind == GameManager.KindPayToPlay || kind == GameManager.KindRestock || kind == GameManager.KindPlacebo
-                || kind == GameManager.KindShadowItem || kind == GameManager.KindD20Item || kind == GameManager.KindVoidShop || kind == GameManager.KindDeadHandSteal || kind == GameManager.KindEdensBlessing || kind == GameManager.KindHeavyHead || kind == GameManager.KindShadowOfWar || kind == GameManager.KindDivorceItem || kind == GameManager.KindGameBreakingBug || kind == GameManager.KindHourglass)
+                || kind == GameManager.KindShadowItem || kind == GameManager.KindD20Item || kind == GameManager.KindVoidShop || kind == GameManager.KindCapriciousShop || kind == GameManager.KindSpindownItem || kind == GameManager.KindSpindownShop || kind == GameManager.KindGlitchShop || kind == GameManager.KindDeadHandSteal || kind == GameManager.KindEdensBlessing || kind == GameManager.KindHeavyHead || kind == GameManager.KindShadowOfWar || kind == GameManager.KindDivorceItem || kind == GameManager.KindGameBreakingBug || kind == GameManager.KindHourglass || kind == GameManager.KindDeadWeight || kind == GameManager.KindAbyss)
             {
                 itemOptions = new List<KeyValuePair<PlayerData, CardData>>();
                 bool missing = false;
@@ -2268,7 +2310,9 @@ public partial class NetworkGameBridge : NetworkBehaviour
             {
                 // opciones de texto: no hay lista de cartas/jugadores, solo (conjunto, extra)
             }
-            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18 || kind == GameManager.KindJudgementPlayer || kind == GameManager.KindChaosKillPlayer || kind == GameManager.KindShovelPlayer || kind == GameManager.KindRazorBlade || kind == GameManager.KindD4Player || kind == GameManager.KindTwoOfClubs || kind == GameManager.KindDeathKill || kind == GameManager.KindDankGlobin || kind == GameManager.KindGreedling || kind == GameManager.KindGreedRichest || kind == GameManager.KindMulliboom || kind == GameManager.KindMomsEye || kind == GameManager.KindRingOfFlies || kind == GameManager.KindWizoob || kind == GameManager.KindLambPlayer || kind == GameManager.KindConjoinedKill || kind == GameManager.KindDivorcePlayer || kind == GameManager.KindAthamePlayer || kind == GameManager.KindAdmirationPlayer)
+            else if (kind == 3 || kind == 5 || kind == 6 || kind == 7 || kind == 15 || kind == 18 || kind == GameManager.KindJudgementPlayer || kind == GameManager.KindChaosKillPlayer || kind == GameManager.KindShovelPlayer || kind == GameManager.KindRazorBlade || kind == GameManager.KindD4Player || kind == GameManager.KindTwoOfClubs || kind == GameManager.KindDeathKill || kind == GameManager.KindDankGlobin || kind == GameManager.KindGreedling || kind == GameManager.KindGreedRichest || kind == GameManager.KindMulliboom || kind == GameManager.KindMomsEye || kind == GameManager.KindRingOfFlies || kind == GameManager.KindWizoob || kind == GameManager.KindLambPlayer || kind == GameManager.KindConjoinedKill || kind == GameManager.KindDivorcePlayer || kind == GameManager.KindAthamePlayer || kind == GameManager.KindAdmirationPlayer
+                || kind == GameManager.KindSoulbondPlayer || kind == GameManager.KindSiblingPlayer || kind == GameManager.KindClassicPlayer || kind == GameManager.KindVirtuesPlayer
+                || kind == GameManager.KindBonusSoulPlayer)
             {
                 playerOptions = new List<PlayerData>();
                 foreach (var id in optionIds) playerOptions.Add(gm.GetPlayer(id)); // en este caso los ids son índices de jugador
@@ -2849,6 +2893,14 @@ public partial class NetworkGameBridge : NetworkBehaviour
     // ---- Handlers en el cliente (todos se ignoran en el host: ya vivió el resultado real) ----
 
     [ClientRpc] private void PhaseChangedClientRpc(int phase) { if (IsServer) return; GameManager.Instance.Network_MirrorPhase((GamePhase)phase); }
+    [ClientRpc]
+    private void PhaseBeatClientRpc(int phase)
+    {
+        var gm = GameManager.Instance;
+        if (IsServer || gm == null || gm.SetupIntroRunning || gm.GetCurrentPhase() == (GamePhase)phase) return;
+        Debug.Log($"[NetworkGameBridge][DIAG] Fase desincronizada ({gm.GetCurrentPhase()} ≠ {(GamePhase)phase} del host): se corrige");
+        gm.Network_MirrorPhase((GamePhase)phase);
+    }
     [ClientRpc] private void TurnChangedClientRpc(int playerIndex) { if (IsServer) return; GameManager.Instance.Network_MirrorTurn(playerIndex); }
     [ClientRpc] private void DiceRolledClientRpc(int value) { if (IsServer) return; GameManager.Instance.Network_MirrorDiceRolled(value); }
     private void Server_OnMultiDiceRolled(int sides, int[] vals) { if (IsServer) MultiDiceRolledClientRpc(sides, vals); }
@@ -3016,7 +3068,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void Server_OnPlayerLootStateChanged(PlayerData p)
     {
         if (p == null) return;
-        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, (Mathf.Clamp(p.tempRollBonus, -400, 400) + 500) + (Mathf.Clamp(p.nextAttackRollMod, -400, 400) + 500) * 1000, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap, p.tempHealthBonus, (p.extraTurns & 0xFFFFF) | (p.jailShield ? 1 << 20 : 0) | (Mathf.Clamp(p.telepathyNumber, 0, 7) << 21) | (Mathf.Clamp(p.redCandleNumber, 0, 7) << 24), (p.unlimitedLootPlays ? 1 : 0) | (p.blankCardPending ? 2 : 0) | (p.compostPending > 0 ? 4 : 0) | (Mathf.Clamp(p.crystalBallNumber, 0, 7) << 4) | (p.damageReduceTo1 ? 128 : 0) | (Mathf.Clamp(p.doubleLootStacks, 0, 3) << 8) | (Mathf.Clamp(p.mustAttackAny, 0, 7) << 10) | (Mathf.Clamp(p.mustAttackDeck, 0, 7) << 13) | (Mathf.Clamp(p.skipTurns, 0, 3) << 16) | (Mathf.Clamp(p.extraAttacksBadge, 0, 15) << 18) | (p.holyCardShield ? 1 << 22 : 0) | ((Mathf.Clamp(p.attackedMonsterDiceMod, -7, 7) + 8) << 23) | (Mathf.Clamp(p.bonusLootPlays, 0, 7) << 27) | (p.lemonMishapActive ? 1 << 30 : 0) | (p.mutantSpiderPending > 0 ? 1 << 31 : 0));
+        PlayerLootStateClientRpc(PlayerIndex(p), p.lootPlaysRemaining, p.characterAbilityReady, (Mathf.Clamp(p.tempRollBonus, -400, 400) + 500) + (Mathf.Clamp(p.nextAttackRollMod, -400, 400) + 500) * 1000, p.tempAttackBonus, p.damagePrevention, p.damageInstanceCap, p.tempHealthBonus, (p.extraTurns & 0xFFFFF) | (p.jailShield ? 1 << 20 : 0) | (Mathf.Clamp(p.telepathyNumber, 0, 7) << 21) | (Mathf.Clamp(p.redCandleNumber, 0, 7) << 24) | (p.siblingMarked ? 1 << 27 : 0) | (p.siblingAttacking ? 1 << 28 : 0), (p.unlimitedLootPlays ? 1 : 0) | (p.blankCardPending ? 2 : 0) | (p.compostPending > 0 ? 4 : 0) | (Mathf.Clamp(p.crystalBallNumber, 0, 7) << 4) | (p.damageReduceTo1 ? 128 : 0) | (Mathf.Clamp(p.doubleLootStacks, 0, 3) << 8) | (Mathf.Clamp(p.mustAttackAny, 0, 7) << 10) | (Mathf.Clamp(p.mustAttackDeck, 0, 7) << 13) | (Mathf.Clamp(p.skipTurns, 0, 3) << 16) | (Mathf.Clamp(p.extraAttacksBadge, 0, 15) << 18) | (p.holyCardShield ? 1 << 22 : 0) | ((Mathf.Clamp(p.attackedMonsterDiceMod, -7, 7) + 8) << 23) | (Mathf.Clamp(p.bonusLootPlays, 0, 7) << 27) | (p.lemonMishapActive ? 1 << 30 : 0) | (p.mutantSpiderPending > 0 ? 1 << 31 : 0));
     }
 
     /// <summary>Estado de un objeto tras RESOLVER su eslabón (contadores, alma, tapeo) — sin repetir el aviso de "carta usada".</summary>
@@ -3038,10 +3090,11 @@ public partial class NetworkGameBridge : NetworkBehaviour
         if (cardId >= 0 && linkOwner != null)
             linkCard = linkOwner.passiveItems.Find(c => c != null && c.cardId == cardId && c.copyOriginal != null)
                 ?? linkOwner.activeItems.Find(c => c != null && c.cardId == cardId && c.copyOriginal != null); // también Modeling Clay
+        if (linkCard != null && linkCard.IsGlitchCopy && label != null && label.StartsWith("Glitch:")) linkCard = linkCard.copyOriginal; // el efecto de Glitch muestra a Glitch
         var link = new ChainLink
         {
             id = id, kind = (ChainLinkKind)kind, owner = linkOwner,
-            card = linkCard ?? (cardId >= 0 ? ResolveCard(cardId) : null),
+            card = cardId == GameManager.CharacterCardId ? gm.CharacterCardFor(linkOwner) : linkCard ?? (cardId >= 0 ? ResolveCard(cardId) : null),
             abilityIndex = abilityIdx, sides = sides, rollValue = rollValue, label = label, rollCategory = rollCategory,
             sourceCard = sourceCardId >= 0 ? ResolveCard(sourceCardId) : null
         };
@@ -3113,7 +3166,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
     private void Server_OnItemCopyChanged(PlayerData owner, CardData item, CardData src)
     {
         if (!IsServer || owner == null || item == null) return;
-        ItemCopyClientRpc(PlayerIndex(owner), item.cardId, src != null ? src.cardId : -1, item.IsClayCopy ? 1 : item.copyOneShot ? 2 : 0);
+        ItemCopyClientRpc(PlayerIndex(owner), item.cardId, src != null ? src.cardId : -1, item.IsClayCopy ? 1 : item.copyOneShot ? 2 : item.IsGlitch ? 3 : 0);
     }
 
     // Monster Manual: monstruo que el jugador activo debe atacar (-1: ninguno)
@@ -3149,6 +3202,14 @@ public partial class NetworkGameBridge : NetworkBehaviour
     {
         if (IsServer) return;
         GameManager.Instance.Network_MirrorPurchases(n);
+    }
+
+    /// <summary>The Capricious: un cliente usa su habilidad para poner un objeto de la tienda en el descarte.</summary>
+    [ServerRpc(RequireOwnership = false)]
+    public void RequestCapriciousDiscardServerRpc(ServerRpcParams rpcParams = default)
+    {
+        if (!TryGetSenderPlayer(rpcParams, out var p)) return;
+        GameManager.Instance?.UseCapriciousDiscard(p);
     }
 
     /// <summary>Guppy's Eye: un cliente pulsó el ojo sobre el personaje de otro jugador; solo él recibe esa mano (no se avisa a nadie).</summary>
@@ -3754,7 +3815,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         var ids = new List<int>();
         foreach (var sl in slots)
         {
-            if (sl != null && sl.IsRoomSlot) continue; // Gus: cada proceso lo arma con el cambio de habitación (siempre va al final)
+            if (sl != null && sl.IsSpecialSlot) continue; // Gus: cada proceso lo arma con el cambio de habitación (siempre va al final)
             if (sl == null) { counts.Add(1); ids.Add(-1); continue; }
             var baseCard = sl.GetBaseMonster();
             var over = sl.GetOverlayMonsters();
@@ -3785,7 +3846,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
             var over = new List<int>();
             for (int k = 1; k < n && p + k < ids.Length; k++) over.Add(ids[p + k]);
             p += n;
-            if (i >= slots.Count || slots[i] == null || slots[i].IsRoomSlot) continue;
+            if (i >= slots.Count || slots[i] == null || slots[i].IsSpecialSlot) continue;
             ApplySlotStack(mgr, slots[i], baseId, over);
         }
     }
@@ -3842,7 +3903,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
         }
         for (int i = 0; i < slots.Count && i < cardIds.Length; i++)
         {
-            if (slots[i] != null && slots[i].IsRoomSlot) continue; // Gus
+            if (slots[i] != null && slots[i].IsSpecialSlot) continue; // Gus
             var card = ResolveCard(cardIds[i]);
             if (card != null)
             {
@@ -3878,7 +3939,7 @@ public partial class NetworkGameBridge : NetworkBehaviour
             // al aplicar daño, pero eso solo corre en el servidor — este snapshot solo sincronizaba
             // el número. Se reproduce la misma animación acá cuando la vida bajó (y el monstruo
             // sigue vivo; si murió, DefeatMonster ya maneja su propia transición por separado).
-            if (newHealth < previousHealth && newHealth > 0)
+            if (newHealth < previousHealth && (newHealth > 0 || slot.IsItemSlot)) // The Revenant: también el golpe que lo mata (no sale del espacio)
             {
                 slot.PlayTakeDamageAnimation();
             }

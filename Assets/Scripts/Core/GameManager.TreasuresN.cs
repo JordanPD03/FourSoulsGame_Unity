@@ -12,8 +12,8 @@ public partial class GameManager
     private static bool HasItemNamed(PlayerData p, string name)
     {
         if (p == null) return false;
-        if (p.passiveItems != null) foreach (var c in p.passiveItems) if (c != null && c.cardName == name) return true;
-        if (p.activeItems != null) foreach (var c in p.activeItems) if (c != null && c.cardName == name) return true;
+        if (p.passiveItems != null) foreach (var c in p.passiveItems) if (c != null && !c.silenced && c.cardName == name) return true;
+        if (p.activeItems != null) foreach (var c in p.activeItems) if (c != null && !c.silenced && c.cardName == name) return true;
         return false;
     }
 
@@ -53,8 +53,8 @@ public partial class GameManager
         var target = combatSlot.GetMonsterData();
         if (target == null || IsMonsterDying(target)) return;
         CardData item = null;
-        foreach (var c in roller.passiveItems) if (c != null && c.cardName == "Euthanasia") { item = c; break; }
-        if (item == null) foreach (var c in roller.activeItems) if (c != null && c.cardName == "Euthanasia") { item = c; break; }
+        foreach (var c in roller.passiveItems) if (c != null && !c.silenced && c.cardName == "Euthanasia") { item = c; break; }
+        if (item == null) foreach (var c in roller.activeItems) if (c != null && !c.silenced && c.cardName == "Euthanasia") { item = c; break; }
         // Entra en la cadena (se puede responder) antes del golpe; al resolver mata al monstruo si sigue siendo el atacado
         var link = new ChainLink { kind = ChainLinkKind.Trigger, owner = roller, card = item, label = "Euthanasia: muere el monstruo atacado" };
         link.resolve = () =>

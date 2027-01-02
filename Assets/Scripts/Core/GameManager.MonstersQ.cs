@@ -34,7 +34,7 @@ public partial class GameManager
         for (int i = 0; i < all.Count && i < 16; i++)
         {
             var s = all[i];
-            if (s == null || s.IsRoomSlot) continue;
+            if (s == null || s.IsSpecialSlot) continue;
             if (isInCombat && s == combatSlot) continue; // "que no estén siendo atacados"
             if (eventCard != null && s.HasMonster() && s.CurrentMonster == eventCard) continue;
             if (s.HasMonster() && IsMonsterDying(s.GetMonsterData())) continue;

@@ -97,6 +97,9 @@ public class ChainManager
     public Func<bool> ResolutionHold = null;
     /// <summary>Animación de pantalla en curso (revelado de un tesoro ganado): la ventana de respuesta no se abre hasta que termine.</summary>
     public Func<bool> VisualHold = null;
+    /// <summary>Espera antes de abrir la primera ventana (si es null se usa VisualHold). No incluye la animación de bufos de una tirada:
+    /// esa se ve con la ventana ya abierta (antes la cadena quedaba ~5 s cerrada esperándola y nadie podía jugar cartas).</summary>
+    public Func<bool> StartHold = null;
     /// <summary>Mientras devuelva true no se abren ventanas de respuesta: lo apilado se resuelve directamente (efectos de fin de turno).</summary>
     public Func<bool> SuppressWindows = null;
 
@@ -178,6 +181,15 @@ public class ChainManager
         if (allowedKinds != null && allowedKinds.Length > 0 && Array.IndexOf(allowedKinds, target.kind) < 0) return false;
         target.state = ChainLinkState.Cancelled;
         OnLinkCancelled?.Invoke(target);
+        return true;
+    }
+
+    /// <summary>Dead Weight: cancela un eslabón pendiente sin importar su posición ni su tipo (la carta quedó silenciada).</summary>
+    public bool ForceCancel(ChainLink l)
+    {
+        if (l == null || l.state != ChainLinkState.Pending || !_links.Contains(l)) return false;
+        l.state = ChainLinkState.Cancelled;
+        OnLinkCancelled?.Invoke(l);
         return true;
     }
 
@@ -270,7 +282,8 @@ public class ChainManager
     {
         IsRunning = true;
         _extraResolutionDelay = 0f;
-        while (VisualHold != null && VisualHold()) yield return null;
+        var startHold = StartHold ?? VisualHold;
+        while (startHold != null && startHold()) yield return null;
 
         // Ventana de respuesta inicial (si alguien puede responder)
         var window = WindowPhase();

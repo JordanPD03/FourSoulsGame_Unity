@@ -113,7 +113,18 @@ public class CardData
     public bool combatDamageRollSideHit = false;   // Monstro II: cada vez que causa daño de combate, el activo tira (1-3 derecha, 4-6 izquierda)
     public bool soulGainMostSoulsWins = false;     // Mom's Heart!: quien gana esta alma elige al jugador con más almas; ese gana
     public bool mustBeAttackedEachTurn = false;
-    public int damageHitsNonActive = 0;            // Tumor: cada vez que recibe daño, N de daño a cada jugador no activo    // Krampus: el jugador activo debe atacarlo una vez cada turno si es capaz    // Isaac!: cada vez que recibe daño, el activo elige un jugador vivo y esto le causa 1 de daño   // Dingle: cada vez que el activo le causa daño, el activo tira (1-2 recibe 1, 3-4 cada jugador 1, 5-6 Dingle 1)
+    public int damageHitsNonActive = 0;
+    public bool killLootWithOther = false;         // Book of Virtues: cada vez que matas a un monstruo, eliges a otro jugador y los dos lootean 1
+    public bool noDeathLootCoinPenalty = false;    // Soulbond: no pierdes ¢ ni descartas Loot al pagar la pena de muerte
+    public int maxHealthPerCounter = 0;            // Hypercoagulation: +N♥ por cada contador sobre esto
+    public bool rechargeOnlyBySelf = false;        // Spindown Dice: solo se recarga por su propio efecto (no al inicio del turno ni con otros objetos)
+    public int lootOnKill = 0;                     // Ceremonial Blade: cada vez que matas a un monstruo, lootea N
+    [System.NonSerialized] public CardDataSO flipSideMonster; // Anima Sola: The Revenant
+    public bool flipped = false;                   // Anima Sola: está del lado del monstruo (The Revenant en su espacio atacable)
+    public bool silenced = false;                  // Dead Weight: sin habilidades (no se activa ni se dispara); monstruo: sus efectos se cancelan
+    public int attackPerCounters = 0;              // Abyss: +1 de ataque por cada N contadores sobre esto
+    public int noCombatDamageOnRoll = 0;           // Dead Weight: no recibes daño de combate con tiradas de ataque de N
+    public bool glitchShopCopy = false;            // Glitch: al inicio y al final de tu turno gana las habilidades de un objeto de la tienda            // Tumor: cada vez que recibe daño, N de daño a cada jugador no activo    // Krampus: el jugador activo debe atacarlo una vez cada turno si es capaz    // Isaac!: cada vez que recibe daño, el activo elige un jugador vivo y esto le causa 1 de daño   // Dingle: cada vez que el activo le causa daño, el activo tira (1-2 recibe 1, 3-4 cada jugador 1, 5-6 Dingle 1)
     public int attackGainOnDamage = 0;   // Dark One: +N de ataque hasta el final del turno cada vez que recibe daño
     public int mirrorDamageSeat = 0;     // Evil Twin (-1: a la izquierda del activo = anterior) / Dople (+1: a la derecha = siguiente): el daño que recibe también lo recibe ese jugador
     public int lowHealthAttackBonus = 0;     // Gemini: +N de ataque mientras esté a 1 de vida
@@ -152,6 +163,8 @@ public class CardData
     [System.NonSerialized] public bool copyOneShot; // Placebo: vuelve a ser él mismo al usar la habilidad copiada // Modeling Clay: la copia no termina al final del turno
     public bool IsTemporaryCopy => copyOriginal != null && !copyPermanent;
     public bool IsClayCopy => copyOriginal != null && copyPermanent;
+    public bool IsGlitchCopy => copyOriginal != null && !copyPermanent && copyOriginal.glitchShopCopy; // Glitch: copia completa temporal de un objeto de la tienda
+    public bool IsGlitch => glitchShopCopy || (copyOriginal != null && copyOriginal.glitchShopCopy);
 
     public int extraLootStep = 0;            // Mom's Purse / Mom's Coin Purse: lootea +N durante tu paso de looteo
     public bool entersDeactivated = false;   // Mom's Shovel: entra en juego desactivado
@@ -251,6 +264,15 @@ public class CardData
         to.soulGainMostSoulsWins = from.soulGainMostSoulsWins;
         to.mustBeAttackedEachTurn = from.mustBeAttackedEachTurn;
         to.damageHitsNonActive = from.damageHitsNonActive;
+        to.killLootWithOther = from.killLootWithOther;
+        to.noDeathLootCoinPenalty = from.noDeathLootCoinPenalty;
+        to.maxHealthPerCounter = from.maxHealthPerCounter;
+        to.rechargeOnlyBySelf = from.rechargeOnlyBySelf;
+        to.lootOnKill = from.lootOnKill;
+        to.glitchShopCopy = from.glitchShopCopy;
+        to.flipSideMonster = from.flipSideMonster;
+        to.attackPerCounters = from.attackPerCounters;
+        to.noCombatDamageOnRoll = from.noCombatDamageOnRoll;
         to.mirrorDamageSeat = from.mirrorDamageSeat;
         to.doubleRewardOnAttackRoll = from.doubleRewardOnAttackRoll;
         to.combatHitNextAttackMod = from.combatHitNextAttackMod;
@@ -359,7 +381,12 @@ public enum BonusSoulCondition
     None,
     Coins,          // tener N¢ o más (Soul of Greed)
     LootInHand,     // tener N o más cartas de Loot en la mano (Soul of Gluttony)
-    GuppyItems      // controlar N o más objetos de Guppy (Soul of Guppy)
+    GuppyItems,     // controlar N o más objetos de Guppy (Soul of Guppy)
+    TreasureCounters, // cada vez que un jugador gana un tesoro: +1 contador; con N, el jugador activo la gana (Soul of Pride)
+    KillCounters,     // cada vez que un jugador mata un monstruo: +1 contador (Soul of Lust)
+    DeathCounters,    // cada vez que un jugador muere: +1 contador (Soul of Wrath)
+    SoulsPickFewest,  // la primera vez que alguien controla N almas: el activo elige al que tiene menos almas (Soul of Envy)
+    ItemsPickFewest   // la primera vez que alguien controla N objetos: el activo elige al que tiene menos objetos (Soul of Sloth)
 }
 
 public enum CardType

@@ -102,7 +102,7 @@ public class ChatUI : MonoBehaviour
         }
 
         // Enter abre el chat y pone el cursor en el campo; Escape lo suelta (y con el campo vacío, cierra el panel)
-        if (!IsTyping && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && !_coinPopupOpen && Time.unscaledTime - _lastSendAt > 0.1f)
+        if (!IsTyping && KeyBindings.Down(KeyBindings.Action.Chat) && !_coinPopupOpen && Time.unscaledTime - _lastSendAt > 0.1f)
         {
             if (!_open) SetOpen(true);
             FocusInput();

@@ -194,7 +194,7 @@ public partial class GameManager
         var deck = GetDeck(DeckType.Monster); // Monstruos: la cima es el índice 0, el fondo el final
         foreach (var slot in new List<MonsterSlot>(mgr.GetAllSlots()))
         {
-            if (slot == null || slot.IsRoomSlot || !slot.HasMonster() || (isInCombat && slot == combatSlot)) continue;
+            if (slot == null || slot.IsSpecialSlot || !slot.HasMonster() || (isInCombat && slot == combatSlot)) continue;
             for (int guard = 0; guard < 12 && slot.HasMonster(); guard++)
             {
                 var m = slot.GetMonsterData();

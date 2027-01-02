@@ -67,7 +67,7 @@ public class DeckRearrangeUI : MonoBehaviour
 
         string deckName = deck == DeckType.Loot ? "Loot" : deck == DeckType.Treasure ? "Tesoros" : deck == DeckType.Room ? "Habitaciones" : "Monstruos";
         _title.text = pickOne ? $"Mazo de {deckName}: elige la carta de la cima" : $"{(string.IsNullOrEmpty(NextSourceName) ? "Sleight of Hand" : NextSourceName)}: mazo de {deckName}";
-        _hint.text = pickOne ? "Elige 1 carta: queda arriba del mazo y las demás van al fondo" : "Haz clic en las cartas en el orden que quieres: la 1 queda arriba del mazo";
+        _hint.text = pickOne ? "Elige 1 carta: queda arriba del mazo y las demás van al fondo" : "Haz clic en las cartas en el orden que quieres";
         _mode = NextSourceName == "Ouija Board" && pickOne ? 1 : NextSourceName == "More Options" && !pickOne ? 2 : 0;
         _ouijaHasEvent = false;
         if (_mode == 1) foreach (var c in cards) if (c != null && c.monsterKind == MonsterKind.Event) _ouijaHasEvent = true;
@@ -123,7 +123,8 @@ public class DeckRearrangeUI : MonoBehaviour
         if (_toggleIcon != null) _toggleIcon.sprite = FindSleightSprite() ?? Resources.Load<Sprite>(deck == DeckType.Loot ? "Cards/Back/Loot_Back" : deck == DeckType.Treasure ? "Cards/Back/Treasure_Back" : deck == DeckType.Room ? "Cards/Back/Room_Back" : "Cards/Back/Monster_Back");
         _root.gameObject.SetActive(true);
         _root.SetAsLastSibling();
-        if (_toggleRoot != null) { _toggleRoot.gameObject.SetActive(true); _toggleRoot.SetAsLastSibling(); }
+        if (_rootGroup != null) { _rootGroup.alpha = 0f; _root.localScale = Vector3.one * 0.94f; } // aparece con un fundido (como la cadena)
+        if (_toggleRoot != null) { _toggleRoot.gameObject.SetActive(true); if (!HudMenuUI.IsDocked(_toggleRoot)) _toggleRoot.SetAsLastSibling(); }
     }
 
     public void Hide()
@@ -192,8 +193,10 @@ public class DeckRearrangeUI : MonoBehaviour
         if (_root == null || !_root.gameObject.activeSelf) return;
         if (_rootGroup != null)
         {
-            _rootGroup.alpha = _minimized ? 0f : 1f;
-            _rootGroup.blocksRaycasts = !_minimized;
+            // Fundido + leve escala al mostrarse / ocultarse (minimizar con clic afuera, el botón del menú o la tecla E)
+            _rootGroup.alpha = Mathf.MoveTowards(_rootGroup.alpha, _minimized ? 0f : 1f, Time.unscaledDeltaTime / 0.2f);
+            _root.localScale = Vector3.one * Mathf.Lerp(0.94f, 1f, _rootGroup.alpha);
+            _rootGroup.blocksRaycasts = !_minimized && _rootGroup.alpha > 0.5f;
         }
         if (CardPreviewUI.Instance != null) CardPreviewUI.Instance.EnsureAbove(_root);
         bool previewOpen = PanelMinimizeUtil.IsAnyPreviewOpen();
@@ -230,6 +233,16 @@ public class DeckRearrangeUI : MonoBehaviour
         _toggleIcon.preserveAspect = true;
         _toggleIcon.raycastTarget = false;
         _toggleRoot.gameObject.SetActive(false);
+        HudMenuUI.Dock(_toggleRoot, 2, canvas); // dentro del menú desplegable, junto al de la cadena
+    }
+
+    /// <summary>¿Hay una ventana de reordenar abierta (visible o minimizada)?</summary>
+    public bool ToggleVisible => _toggleRoot != null && _toggleRoot.gameObject.activeSelf && _root != null && _root.gameObject.activeSelf;
+
+    /// <summary>Tecla E: muestra / oculta la ventana.</summary>
+    public void ToggleMinimized()
+    {
+        if (ToggleVisible) _minimized = !_minimized;
     }
 
     // ---------------------------------------------------------------- Acciones

@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3ae131153ddf9a4cabd4bba58140b6a, type: 3}
+  m_Name: Bag of Crafting
+  m_EditorClassIdentifier: 
+  cardId: 2110
+  cardName: "Bag of Crafting"
+  cardType: 1
+  description: "Descarta una carta de Loot: pon un contador sobre esto. Remueve 4 contadores de esto: gana +1 tesoro."
+  frontSprite: {fileID: 21300000, guid: 066dd58075cd14a4c8a91f1d2ae5c767, type: 3}
+  backSprite: {fileID: 21300000, guid: 1783794f60a09c84cb89a0d8cae4baf6, type: 3}
+  effects: []
+  isUnique: 1
+  canPlayOnOtherTurn: 1
+  isSingleUse: 0
+  isPassive: 0
+  isEternal: 1
+  autoAssignBackSprite: 1
+  treasureDestroyable: 0
+  itemActivationType: 2
+  activationCostType: 0
+  activationCostAmount: 0
+  passiveModifiers: []
+  rechargeAtEndOfOwnerTurn: 0
+  counters: 0
+  abilities:
+  - label: "Pon un contador (descarta 1 loot)"
+    activationType: 2
+    costType: 1
+    costAmount: 1
+    cardRegionTop: 0.625
+    cardRegionBottom: 0.745
+    cardRegionLeft: 0
+    cardRegionRight: 0
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    showAsButton: 0
+    effects:
+    - {fileID: 11400000, guid: 95763f26040642f79f92a9d0851a684d, type: 2}
+  - label: "Gana +1 tesoro (4 contadores)"
+    activationType: 2
+    costType: 4
+    costAmount: 4
+    cardRegionTop: 0.745
+    cardRegionBottom: 0.89
+    cardRegionLeft: 0
+    cardRegionRight: 0
+    usableInResponse: 1
+    usableOutsideResponse: 1
+    showAsButton: 0
+    effects:
+    - {fileID: 11400000, guid: 7a42c0de000000000000000000000005, type: 2}

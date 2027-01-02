@@ -205,6 +205,16 @@ public class CardDataSO : ScriptableObject
     public bool soulGainMostSoulsWins = false;
     public bool mustBeAttackedEachTurn = false;
     public int damageHitsNonActive = 0;
+    public bool killLootWithOther = false;
+    public bool noDeathLootCoinPenalty = false;
+    public int maxHealthPerCounter = 0;
+    public bool rechargeOnlyBySelf = false;
+    public int lootOnKill = 0;
+    public bool glitchShopCopy = false;
+    [Tooltip("Anima Sola: monstruo del otro lado de la carta (al activarla se da vuelta y aparece como monstruo atacable)")]
+    public CardDataSO flipSideMonster;
+    public int attackPerCounters = 0;        // Abyss: +1 de ataque por cada N contadores sobre esto
+    public int noCombatDamageOnRoll = 0;     // Dead Weight: no recibes daño de combate con tiradas de ataque de N
     public int mirrorDamageSeat = 0;
     public int doubleRewardOnAttackRoll = 0;
     public int combatHitNextAttackMod = 0;
@@ -323,6 +333,15 @@ public class CardDataSO : ScriptableObject
     data.soulGainMostSoulsWins = soulGainMostSoulsWins;
     data.mustBeAttackedEachTurn = mustBeAttackedEachTurn;
     data.damageHitsNonActive = damageHitsNonActive;
+    data.killLootWithOther = killLootWithOther;
+    data.noDeathLootCoinPenalty = noDeathLootCoinPenalty;
+    data.maxHealthPerCounter = maxHealthPerCounter;
+    data.rechargeOnlyBySelf = rechargeOnlyBySelf;
+    data.lootOnKill = lootOnKill;
+    data.glitchShopCopy = glitchShopCopy;
+    data.flipSideMonster = flipSideMonster;
+    data.attackPerCounters = attackPerCounters;
+    data.noCombatDamageOnRoll = noCombatDamageOnRoll;
     data.mirrorDamageSeat = mirrorDamageSeat;
     data.doubleRewardOnAttackRoll = doubleRewardOnAttackRoll;
     data.combatHitNextAttackMod = combatHitNextAttackMod;
